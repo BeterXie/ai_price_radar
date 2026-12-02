@@ -82,13 +82,14 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
     <article className="shell py-8">
       {/* Breadcrumb & Top Bar */}
       <div className="flex items-center justify-between gap-4 border-b border-[color:var(--line)] pb-4 text-xs">
-        <Link
+        {/* Keep the escape route independent of a stalled client navigation. */}
+        <a
           href="/skills"
           className="inline-flex items-center gap-1.5 font-medium text-[color:var(--muted)] transition hover:text-[color:var(--foreground)]"
         >
           <ArrowLeft size={14} />
           <span>返回技能与实验室</span>
-        </Link>
+        </a>
 
         <SharePageButton path={`/skills/${encodeURIComponent(skill.slug)}`} />
       </div>

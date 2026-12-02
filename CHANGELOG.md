@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.115] - 2026-12-02
+
+- Make the skill/article return link and skill error-page return link native browser navigations, so a stalled client router cannot leave these exits unresponsive.
+- Show an accessible loading state while the skills directory or detail page waits for data. No database migration or collector changes.
+- Refresh the QQ bridge's transitive `ws` lock to 8.23.0 within its existing supported range, resolving GHSA-37g9-w4hg-h9qr found by the release security gate.
+
 ## [3.9.114] - 2026-11-28
 
 - 16688 官方入口切换为 `https://www.16688.store`，同步更新店铺收录示例、来源发现、检测及商品采集；已有旧域名地址直接规范到新域名，保留商户和商品编号。
