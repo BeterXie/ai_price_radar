@@ -6,6 +6,7 @@ All notable changes to AI Price Memory are documented in this file.
 
 - Make the skill/article return link and skill error-page return link native browser navigations, so a stalled client router cannot leave these exits unresponsive.
 - Show an accessible loading state while the skills directory or detail page waits for data. No database migration or collector changes.
+- Refresh the QQ bridge's transitive `ws` lock to 8.23.0 within its existing supported range, resolving GHSA-37g9-w4hg-h9qr found by the release security gate.
 
 ## [3.9.114] - 2026-11-28
 
