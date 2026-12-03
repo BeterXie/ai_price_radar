@@ -107,10 +107,29 @@ def test_oracle_candidate_qualification_receives_full_network_budget(monkeypatch
     monkeypatch.setattr(worker,'_request',request)
     def qualify(url,hint,*,client):
         assert 59 < client.deadline-time.monotonic() <= 60 and client.request_timeout==20
+        assert client.max_response_bytes == 5 * 1024 * 1024
+        assert client.remaining_bytes == 20 * 1024 * 1024
         return QualificationResult('no_match','16688',url,url,0,0,[],[],90)
     monkeypatch.setattr(worker,'qualify_candidate',qualify)
     assert worker.run_once()==1
     assert calls[0]['status']=='no_match'
+
+
+def test_official_large_shop_budget_does_not_expand_untrusted_source_limits(monkeypatch):
+    calls=[]
+    def probe(url, **kwargs):
+        calls.append(kwargs)
+        if 'client' in kwargs:
+            client=kwargs['client']
+            # The observed AISO listing is 4,446,090 bytes; qualification may
+            # read it again after resolving the merchant identity.
+            assert 4_446_090 < client.max_response_bytes <= 5 * 1024 * 1024
+            assert client.remaining_bytes == 20 * 1024 * 1024
+        return 'checked'
+    monkeypatch.setattr(worker,'probe_source',probe)
+    assert worker._probe_with_timeout('https://www.16688.store/shop/S440585') == 'checked'
+    assert worker._probe_with_timeout('https://untrusted.example/shop/S440585') == 'checked'
+    assert len(calls)==2 and 'client' in calls[0] and calls[1]=={}
 
 
 def test_rejected_result_does_not_abandon_other_claims(monkeypatch):
