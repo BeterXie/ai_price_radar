@@ -12,3 +12,5 @@ def test_subscription_cannot_replace_local_rules_ports_or_tls_policy():
     assert result['rules'][-1]=='MATCH,REJECT'
     assert 'IP-CIDR,169.254.0.0/16,REJECT,no-resolve' in result['rules']
     assert all('16688-egress' not in rule or 'DST-PORT,443' in rule for rule in result['rules'])
+    assert 'AND,((DOMAIN,www.16688.com.cn),(DST-PORT,443)),16688-egress' in result['rules']
+    assert not any('DOMAIN-SUFFIX' in rule for rule in result['rules'])

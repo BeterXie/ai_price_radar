@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from price_radar_http import PinnedHTTPSClient
-from price_radar_http.platform_16688 import HOSTS, canonical_url
+from price_radar_http.platform_16688 import API_ORIGIN, HOSTS, canonical_url
 
 from .base import SourceFetchError, SourceUnavailableError, validate_record
 
@@ -172,7 +172,7 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
     if requested_shop_no is None:
         goods_detail = _post_json(
             client,
-            f"{origin}{GOODS_DETAIL_PATH}",
+            f"{API_ORIGIN}{GOODS_DETAIL_PATH}",
             {"goods_no": requested_goods_no},
         )
         goods_data = goods_detail.get("data")
@@ -184,7 +184,7 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
 
     detail = _post_json(
         client,
-        f"{origin}{SHOP_DETAIL_PATH}",
+        f"{API_ORIGIN}{SHOP_DETAIL_PATH}",
         {"shop_no": requested_shop_no},
     )
     shop = detail.get("data")
@@ -199,7 +199,7 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
 
     listing = _post_json(
         client,
-        f"{origin}{GOODS_LIST_PATH}",
+        f"{API_ORIGIN}{GOODS_LIST_PATH}",
         {"shop_no": shop_no, "sort": "default"},
     )
     data = listing.get("data")
@@ -211,7 +211,7 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
     if any(isinstance(item, dict) and item.get("goods_category_no") for item in items):
         category_listing = _post_json(
             client,
-            f"{origin}{GOODS_CATEGORY_LIST_PATH}",
+            f"{API_ORIGIN}{GOODS_CATEGORY_LIST_PATH}",
             {"shop_no": shop_no},
         )
         category_items = category_listing.get("data")

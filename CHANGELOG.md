@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.116] - 2026-12-03
+
+- Read 16688 shop APIs directly from their verified official `.com.cn` endpoint after `.store` began returning redirects. Preserve `.store` source identities, existing merchant IDs and the no-redirect policy.
+- Permit the exact official API hostname through the isolated collector proxy's TLS rules; preserve credential, public-IP, port and certificate checks.
+- Complete LDXP intake transitions after successful inventory publication, including the single-source publication command; dry runs and failed publications cannot mark shops onboarded.
+
 ## [3.9.115] - 2026-12-02
 
 - Make the skill/article return link and skill error-page return link native browser navigations, so a stalled client router cannot leave these exits unresponsive.

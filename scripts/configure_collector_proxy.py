@@ -40,6 +40,7 @@ def configuration(subscription, secret):
             'IP-CIDR,129.146.71.73/32,REJECT,no-resolve', 'IP-CIDR,120.26.109.131/32,REJECT,no-resolve',
             'AND,((DOMAIN,16688.store),(DST-PORT,443)),16688-egress',
             'AND,((DOMAIN,www.16688.store),(DST-PORT,443)),16688-egress',
+            'AND,((DOMAIN,www.16688.com.cn),(DST-PORT,443)),16688-egress',
             'MATCH,REJECT',
         ],
     }

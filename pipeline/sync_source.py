@@ -7,12 +7,15 @@ from pathlib import Path
 
 from common import ImportLockUnavailable, session_for
 from connectors import CONNECTORS
+from ldxp_intake import collect_intake_metadata
 from publish_catalog import (
     SourceSpec,
     UNREVIEWED_DUJIAO_ENV,
+    onboard_validated_ldxp_intakes,
     publish_sources,
     validate_dujiao_source_access,
 )
+from sync_ldxp import load_records as load_ldxp_records
 
 
 def main() -> int:
@@ -54,7 +57,12 @@ def main() -> int:
             parser.error(str(exc))
 
     db = session_for(args.database_url)
+    onboarding_errors = []
     try:
+        intake_tokens, intake_attempts = (
+            collect_intake_metadata(load_ldxp_records(Path(args.source)))
+            if args.connector == "ldxp" else ({}, {})
+        )
         result = publish_sources(
             db,
             [SourceSpec(args.connector, args.source)],
@@ -62,6 +70,15 @@ def main() -> int:
             carry_forward_current=True,
             dry_run=args.dry_run,
         )
+        if not args.dry_run and intake_tokens:
+            onboarding_errors = onboard_validated_ldxp_intakes(
+                db,
+                snapshot_id=result.snapshot_id,
+                intake_tokens=intake_tokens,
+                intake_attempts=intake_attempts,
+                api_url=os.getenv("INTAKE_API_URL", ""),
+                worker_key=os.getenv("INTAKE_WORKER_KEY", ""),
+            )
     except ImportLockUnavailable as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False))
         return 3
@@ -84,8 +101,10 @@ def main() -> int:
         "dry_run": args.dry_run,
         "snapshot_id": result.snapshot_id,
         "offer_count": result.offer_count,
+        "onboarding_failed": len(onboarding_errors),
+        "onboarding_errors": onboarding_errors,
     }, ensure_ascii=False))
-    return 0
+    return 2 if onboarding_errors else 0
 
 
 if __name__ == "__main__":

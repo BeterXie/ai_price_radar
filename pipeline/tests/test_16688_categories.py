@@ -55,6 +55,9 @@ def source_api(monkeypatch, tmp_path):
             pass
 
         def post_json(self, url, payload):
+            # The public .store entry now redirects: APIs must use the verified
+            # origin directly, while output records retain their source identity.
+            assert url.startswith("https://www.16688.com.cn/shopApi/")
             state["calls"].append((url, payload))
             status = 200
             if url.endswith(platform_16688.SHOP_DETAIL_PATH):
