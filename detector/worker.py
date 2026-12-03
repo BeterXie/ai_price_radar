@@ -10,11 +10,13 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any
 
-from probe import MAX_TASK_SECONDS, MAX_RESPONSE_BYTES, MAX_TASK_BYTES, PLATFORM_16688_HOSTS, probe_source
+from probe import MAX_TASK_SECONDS, PLATFORM_16688_HOSTS, probe_source
 from price_radar_http import PinnedHTTPSClient
-from qualify import QualificationResult, qualify_candidate, MAX_TASK_BYTES as QUALIFICATION_MAX_BYTES
+from qualify import QualificationResult, qualify_candidate
 from price_radar_http.pacing import OriginCoolingDown
 
+PLATFORM_16688_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+PLATFORM_16688_MAX_TASK_BYTES = 20 * 1024 * 1024
 
 API_URL = os.getenv("DETECTOR_API_URL", "http://api:8000").rstrip("/")
 def _secret(name):
@@ -67,8 +69,8 @@ def _probe_with_timeout(source_url: str, *, timeout_seconds: float | None = None
         timeout_seconds = 60.0 if remote_16688 else MAX_TASK_SECONDS
     def probe():
         if remote_16688:
-            return probe_source(source_url, client=PinnedHTTPSClient(max_response_bytes=MAX_RESPONSE_BYTES,
-                max_task_bytes=MAX_TASK_BYTES, max_task_seconds=timeout_seconds, request_timeout=20,
+            return probe_source(source_url, client=PinnedHTTPSClient(max_response_bytes=PLATFORM_16688_MAX_RESPONSE_BYTES,
+                max_task_bytes=PLATFORM_16688_MAX_TASK_BYTES, max_task_seconds=timeout_seconds, request_timeout=20,
                 user_agent='AI-Price-Radar-Detector/1'))
         return probe_source(source_url)
     if not hasattr(signal, "setitimer"):
@@ -156,8 +158,8 @@ def run_once() -> int:
             try:
                 qualification_options = {}
                 if is_16688(task['canonical_url']):
-                    qualification_options['client'] = PinnedHTTPSClient(max_response_bytes=MAX_RESPONSE_BYTES,
-                        max_task_bytes=QUALIFICATION_MAX_BYTES, max_task_seconds=60, request_timeout=20,
+                    qualification_options['client'] = PinnedHTTPSClient(max_response_bytes=PLATFORM_16688_MAX_RESPONSE_BYTES,
+                        max_task_bytes=PLATFORM_16688_MAX_TASK_BYTES, max_task_seconds=60, request_timeout=20,
                         user_agent='AI-Price-Radar-Detector/3.7')
                 result: QualificationResult = qualify_candidate(
                     task["canonical_url"],
