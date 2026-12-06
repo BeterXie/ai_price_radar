@@ -16,15 +16,9 @@ URLS = (
     "https://pricememo.cn/shops/submit",
     "https://ai.pricememo.cn/products",
     "https://ai.pricememo.cn/health",
-    "https://aiprice.si/",
-    "https://aisi.plus/",
-    "https://pricein.cc/",
-    "https://openprice.in/",
 )
 CONTAINERS = (
     "ai-price-radar-api-1", "ai-price-radar-web-1", "ai-price-radar-db-1",
-    "ai-price-radar-web-aiprice-1", "ai-price-radar-web-aisi-1",
-    "ai-price-radar-web-pricein-1", "ai-price-radar-web-openprice-1",
 )
 MAX_SNAPSHOT_AGE_SECONDS = 2 * 60 * 60
 
