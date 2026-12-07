@@ -7,7 +7,7 @@ import { buildSearchHref, normalizeSearchQuery } from "@/lib/search";
 
 export function SearchBox({
   defaultValue = "", filters = {}, action = "/products", compact = false,
-  placeholder = "搜索商品、品牌或店铺",
+  placeholder = "搜索商品、店铺或详情关键词（如 真机cdk）",
 }: {
   defaultValue?: string;
   filters?: Record<string, string>;

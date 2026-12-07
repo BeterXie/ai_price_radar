@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.126] - 2026-12-08
+
+- Add plain-text offer description indexing (`raw_products.description_text` with HTML/CSS stripping, `content` fallback, and PostgreSQL `pg_trgm` GIN indexes via idempotent v31 migration `scripts/migrate_search_description_v31.py`) so queries match inside product details as well as titles, products, and shop custom names.
+- Upgrade search parsing and ranking with mixed CJK+ASCII token splitting (e.g. `真机cdk`), CDK/卡密/兑换码/激活码 and 反重力/Antigravity alias matching, 3-tier relevance ranking (title/product/shop matches ahead of description-only matches), clickable highlighted plain-text description match snippets (`match_snippet` / `match_terms`), automatic zero-result widening to related offers when comparable scope is implicit, and escaped multi-word shop search across `name`, `custom_name`, and `description`.
+- Overhaul the quote filter UX across `/products`, `/brands/*`, and `/products/[slug]` with one-click quick filter pills (`仅看有货`, `自动发货`, `有质保`, `卡密 / CDK`, `月付`, `含相关商品`), quote sort selector (`默认低价`/`相关优先`, `价格从低到高`, `价格从高到低`, `最新更新`, `近期热度`), removable active filter chips, in-place price presets, title exclude keywords (`exclude`), and Escape focus-restoring filter drawer behavior.
+
 ## [3.9.125] - 2026-12-08
 
 - Shorten the 2FA bulk-import button label to “批量导入” by removing the compatibility parenthetical. Import parsing and saved entries are unchanged.

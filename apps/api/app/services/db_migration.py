@@ -96,6 +96,7 @@ def ensure_db_schema(engine: Engine) -> None:
         ensure_relay_benchmark(conn)
         ensure_qq_group_subscriptions(conn)
         ensure_user_2fa_and_selfservice(conn)
+        ensure_search_description(conn)
         _hide_retired_products(conn)
 
 
@@ -168,6 +169,124 @@ def ensure_user_2fa_and_selfservice(conn) -> None:
             Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
             UniqueConstraint("user_id", "secret_fingerprint", name="uq_user_totp_user_secret"),
         ).create(conn, checkfirst=True)
+
+
+def ensure_search_description(conn) -> None:
+    """Add plain-text description column to raw_products for fast HTML-free search."""
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    if "raw_products" not in set(inspector.get_table_names()):
+        return
+    cols = {row["name"] for row in inspector.get_columns("raw_products")}
+    if "description_text" not in cols:
+        conn.execute(text("ALTER TABLE raw_products ADD COLUMN description_text TEXT NOT NULL DEFAULT ''"))
+
+
+def ensure_search_description_indexes(conn) -> bool:
+    """Create pg_trgm GIN indexes on PostgreSQL when the extension is available."""
+    if conn.dialect.name != "postgresql":
+        return False
+    from sqlalchemy import inspect
+
+    if "raw_products" not in set(inspect(conn).get_table_names()):
+        return False
+    try:
+        with conn.begin_nested():
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_raw_products_description_trgm "
+                "ON raw_products USING gin (description_text gin_trgm_ops)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_raw_products_original_name_trgm "
+                "ON raw_products USING gin (original_name gin_trgm_ops)"
+            ))
+        return True
+    except Exception as exc:
+        logger.warning("Skipping pg_trgm GIN indexes on raw_products: %s", exc)
+        return False
+
+
+def backfill_search_descriptions(engine: Engine, *, batch_size: int = 1000) -> tuple[int, int]:
+    """Backfill raw_products.description_text in bounded id-ordered batches.
+
+    Returns (scanned_rows, updated_rows). Idempotent: rows already carrying
+    non-empty description_text are skipped.
+    """
+    import json
+    from sqlalchemy import inspect
+    from .offer_text import extract_raw_description
+
+    with engine.connect() as probe_conn:
+        if "raw_products" not in set(inspect(probe_conn).get_table_names()):
+            return 0, 0
+        cols = {row["name"] for row in inspect(probe_conn).get_columns("raw_products")}
+        if "description_text" not in cols:
+            return 0, 0
+
+    is_pg = engine.dialect.name == "postgresql"
+    select_sql = (
+        """
+        SELECT id, raw_json
+        FROM raw_products
+        WHERE id > :last_id
+          AND (description_text IS NULL OR description_text = '')
+          AND (
+              COALESCE(raw_json->>'description', '') <> ''
+              OR COALESCE(raw_json->>'content', '') <> ''
+          )
+        ORDER BY id ASC
+        LIMIT :batch_size
+        FOR UPDATE
+        """
+        if is_pg
+        else """
+        SELECT id, raw_json
+        FROM raw_products
+        WHERE id > :last_id
+          AND (description_text IS NULL OR description_text = '')
+        ORDER BY id ASC
+        LIMIT :batch_size
+        """
+    )
+
+    last_id = 0
+    scanned = 0
+    updated = 0
+    while True:
+        with engine.begin() as conn:
+            if is_pg:
+                conn.execute(text("SET LOCAL lock_timeout='15s'"))
+            rows = conn.execute(
+                text(select_sql),
+                {"last_id": last_id, "batch_size": batch_size},
+            ).fetchall()
+            if not rows:
+                break
+            updates: list[dict[str, object]] = []
+            for row_id, raw_val in rows:
+                last_id = int(row_id)
+                scanned += 1
+                parsed = raw_val
+                if isinstance(parsed, str):
+                    try:
+                        parsed = json.loads(parsed)
+                    except (TypeError, ValueError):
+                        parsed = {}
+                plain = extract_raw_description(parsed)
+                if plain:
+                    updates.append({"row_id": last_id, "description_text": plain})
+            if updates:
+                result = conn.execute(
+                    text(
+                        "UPDATE raw_products SET description_text = :description_text "
+                        "WHERE id = :row_id AND (description_text IS NULL OR description_text = '')"
+                    ),
+                    updates,
+                )
+                updated += result.rowcount if result.rowcount is not None and result.rowcount >= 0 else len(updates)
+    return scanned, updated
 
 
 def ensure_relay_monitoring(conn) -> None:

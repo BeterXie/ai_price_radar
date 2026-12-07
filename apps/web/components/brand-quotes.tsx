@@ -10,6 +10,7 @@ import { WARRANTY_LABELS } from "@/lib/catalog";
 import { fetchGroupShopOffers } from "@/lib/group-offers";
 import { PlatformIcon } from "@/components/platform-icon";
 import { handleShopOutboundAuxClick, handleShopOutboundClick } from "@/components/shop-risk-modal";
+import { highlightMatchSegments } from "@/lib/search";
 import type { ContextualAds, Offer, OfferGroup } from "@/lib/types";
 import { SponsorGroup } from "@/components/sponsor-group";
 
@@ -162,7 +163,22 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
     })().catch(() => { if (!controller.signal.aborted) setHeatFailed(true); }).finally(() => clearTimeout(timeout));
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [activityKey, grouped]);
-  const identity = (quote: Quote) => <div className="quote-identity"><div className="quote-product-label">{quote.slug ? <Link prefetch={false} href={quoteProductHref(quote.slug, filterQuery)}>{quote.name || quoteBrand(quote.slug)}</Link> : <span>商品报价</span>}<span>{quoteCategory(quote.offer)}</span></div><h3>{quote.offer.original_name}</h3><Caution offer={quote.offer} />{isMarketTable && <span className="quote-inline-shop">{shop(quote)}</span>}</div>;
+  const matchSnippet = (quote: Quote) => quote.offer.match_snippet ? (
+    <button
+      type="button"
+      className="quote-match-snippet"
+      onClick={() => setSelected({ quote, view: "description" })}
+      title="点击查看完整商品原文"
+    >
+      <span className="quote-match-tag">详情</span>
+      <span className="quote-match-text">
+        {highlightMatchSegments(quote.offer.match_snippet, quote.offer.match_terms || []).map((segment, index) =>
+          segment.matched ? <mark key={index}>{segment.text}</mark> : <span key={index}>{segment.text}</span>
+        )}
+      </span>
+    </button>
+  ) : null;
+  const identity = (quote: Quote) => <div className="quote-identity"><div className="quote-product-label">{quote.slug ? <Link prefetch={false} href={quoteProductHref(quote.slug, filterQuery)}>{quote.name || quoteBrand(quote.slug)}</Link> : <span>商品报价</span>}<span>{quoteCategory(quote.offer)}</span></div><h3>{quote.offer.original_name}</h3>{matchSnippet(quote)}<Caution offer={quote.offer} />{isMarketTable && <span className="quote-inline-shop">{shop(quote)}</span>}</div>;
   const shop = (quote: Quote) => <Link prefetch={false} className="quote-shop" href={`/shops/${encodeURIComponent(quote.offer.shop_token)}`}>{quote.offer.shop_name}</Link>;
   const stock = (quote: Quote) => <span className={`quote-stock ${quote.offer.stock_status === "in_stock" ? "is-available" : ""}`}>{quoteInventory(quote.offer).split(/(\d+)/).map((part, index) => index % 2 ? <b className="quote-stock-count" key={index}>{part}</b> : part)}</span>;
   const heat = (quote: Quote) => <Heat activity={activity[quote.offer.id]} grouped={grouped} failed={heatFailed} />;

@@ -9,7 +9,6 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 import unicodedata
 from decimal import Decimal, InvalidOperation
-from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Float, Numeric, Row, Text, and_, case, cast, false, func, literal, not_, or_, select
@@ -30,6 +29,7 @@ from ..schemas import (
 )
 from .account_plans import canonical_product_slug
 from .catalog_vocabulary import BRAND_ALIASES, PRODUCT_ALIASES
+from .offer_text import extract_match_snippet, extract_raw_description, plain_text
 from .official_pricing import official_reference_for
 from .pricing import MIN_TRUSTED_PRICE, is_trusted_price, low_price_warning, price_median
 from .source_health import source_health
@@ -75,41 +75,11 @@ class OfferFilters:
     in_stock: bool = False
     min_price: Decimal | None = None
     max_price: Decimal | None = None
-
-
-class _DescriptionParser(HTMLParser):
-    block_tags = {"br", "div", "li", "p", "section", "table", "tr"}
-    ignored_tags = {"script", "style"}
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self.ignored_depth = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in self.ignored_tags:
-            self.ignored_depth += 1
-        elif self.ignored_depth == 0 and tag in self.block_tags:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in self.ignored_tags:
-            self.ignored_depth = max(0, self.ignored_depth - 1)
-        elif self.ignored_depth == 0 and tag in self.block_tags:
-            self.parts.append("\n")
-
-    def handle_data(self, data: str) -> None:
-        if self.ignored_depth == 0:
-            self.parts.append(data)
+    sort: str = ""
 
 
 def _plain_text(value: Any, limit: int = 4000) -> str:
-    if not isinstance(value, str) or not value.strip():
-        return ""
-    parser = _DescriptionParser()
-    parser.feed(value)
-    lines = [" ".join(line.split()) for line in "".join(parser.parts).splitlines()]
-    return "\n".join(line for line in lines if line)[:limit]
+    return plain_text(value, limit)
 
 
 def _raw_decimal(value: Any) -> Decimal | None:
@@ -343,57 +313,187 @@ def _account_search_scope(stmt, query: str, scope: str):
         # In an account search the provider describes delivery. A provider in
         # the shop name alone is not evidence that this account uses its mail.
         variants = [alias for alias, target in _MAILBOX_WORDS.items() if target == slug]
-        stmt = stmt.where(or_(*(RawProduct.original_name.ilike(_literal_pattern(term), escape="\\")
-                                for term in {word, *variants})))
+        stmt = stmt.where(or_(*(
+            field.ilike(_literal_pattern(term), escape="\\")
+            for term in {word, *variants}
+            for field in (RawProduct.original_name, RawProduct.description_text)
+        )))
     return stmt, remaining
 
 
-def _apply_search(stmt, query: str, scope: str = ""):
-    # AND between words, OR between fields/brand aliases. Wildcards are literal.
-    aliases = {
-        "openai": ("openai", "chatgpt", "codex"),
-        "gpt": ("chatgpt", "gpt"),
-        "克劳德": ("claude",),
-        "谷歌": ("gemini", "google ai", "google one ai"),
-        "谷歌ai": ("gemini", "google ai", "google one ai"),
-        "google": ("gemini", "google ai", "google one ai"),
-        "gemini": ("gemini", "google ai", "google one ai", "谷歌 ai", "谷歌ai"),
-    }
-    brand_aliases = {"推特": "X", "twitter": "X", "xai": "Grok", "x.ai": "Grok"}
+_SEARCH_ALIASES: dict[str, tuple[str, ...]] = {
+    "openai": ("openai", "chatgpt", "codex"),
+    "gpt": ("chatgpt", "gpt"),
+    "chatgpt": ("chatgpt", "gpt"),
+    "claude": ("claude", "克劳德"),
+    "克劳德": ("claude", "克劳德"),
+    "谷歌": ("gemini", "google ai", "google one ai"),
+    "谷歌ai": ("gemini", "google ai", "google one ai"),
+    "google": ("gemini", "google ai", "google one ai"),
+    "gemini": ("gemini", "google ai", "google one ai", "谷歌 ai", "谷歌ai"),
+    "grok": ("grok", "supergrok", "xai"),
+    "supergrok": ("supergrok", "super grok", "grok"),
+    "cdk": ("cdk", "cdkey", "cd-key", "卡密", "兑换码", "激活码"),
+    "cdkey": ("cdk", "cdkey", "cd-key", "卡密", "兑换码", "激活码"),
+    "cd-key": ("cdk", "cdkey", "cd-key", "卡密", "兑换码", "激活码"),
+    "卡密": ("卡密", "cdk", "cdkey", "兑换码", "激活码"),
+    "兑换码": ("兑换码", "cdk", "cdkey", "卡密", "激活码"),
+    "激活码": ("激活码", "cdk", "cdkey", "兑换码", "卡密"),
+    "反重力": ("反重力", "antigravity"),
+    "antigravity": ("antigravity", "反重力"),
+    "2fa": ("2fa", "二步验证", "两步验证", "双重验证", "totp"),
+    "苹果": ("苹果", "apple"),
+    "apple": ("apple", "苹果"),
+}
+_BRAND_SEARCH_ALIASES: dict[str, str] = {"推特": "X", "twitter": "X", "xai": "Grok", "x.ai": "Grok"}
+_SEARCH_SEPARATORS_RE = re.compile(r"[，。、；：！？【】（）()「」『』|/·]+")
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_ASCII_LETTER_RE = re.compile(r"[a-z]")
+_MIXED_BOUNDARY_RE = re.compile(r"(?<=[\u4e00-\u9fff])(?=[a-z0-9])|(?<=[a-z0-9])(?=[\u4e00-\u9fff])")
+_MAX_SEARCH_TERMS = 8
+_EXCLUDE_SPLIT_RE = re.compile(r"[,，;\n]+")
+
+
+def _normalize_text_query(query: str) -> str:
+    """Generic NFKC/casefold/punctuation normalization without product-alias rewrites."""
     normalized = unicodedata.normalize("NFKC", query).casefold()
     normalized = re.sub(r"[\u200b-\u200d\ufeff]", "", normalized)
+    return _SEARCH_SEPARATORS_RE.sub(" ", normalized)
+
+
+def _normalize_search_query(query: str) -> str:
+    normalized = _normalize_text_query(query)
     # Treat a multiword brand name as one term, rather than requiring a
     # standalone "ai" match on a product whose canonical name is Gemini.
-    normalized = re.sub(r"(?<!\w)(?:谷歌\s+ai|google\s+(?:one\s+)?ai)(?!\w)", "gemini", normalized)
-    stmt, terms = _account_search_scope(stmt, normalized, scope)
-    for term in dict.fromkeys(terms):
-        # Keep the original spelling too: an alias may also be part of a shop name.
-        variants = tuple(dict.fromkeys((term, *aliases.get(term, ()))))
-        product_matches = [
+    return re.sub(r"(?<!\w)(?:谷歌\s+ai|google\s+(?:one\s+)?ai)(?!\w)", "gemini", normalized)
+
+
+def _split_mixed_term(term: str) -> list[str]:
+    """Split mixed CJK+ASCII terms such as '真机cdk' into ['真机', 'cdk']."""
+    if (
+        not term
+        or term in _SEARCH_ALIASES
+        or term in _BRAND_SEARCH_ALIASES
+        or term in BRAND_ALIASES
+        or term in PRODUCT_ALIASES
+        or any(ch in term for ch in ("%", "_", "\\"))
+    ):
+        return [term]
+    if not (_CJK_RE.search(term) and _ASCII_LETTER_RE.search(term)):
+        return [term]
+    raw_parts = [part for part in _MIXED_BOUNDARY_RE.split(term) if part]
+    if len(raw_parts) <= 1:
+        return [term]
+    merged: list[str] = []
+    idx = 0
+    while idx < len(raw_parts):
+        part = raw_parts[idx]
+        if part.isdigit() and idx + 1 < len(raw_parts) and _CJK_RE.search(raw_parts[idx + 1]):
+            merged.append(part + raw_parts[idx + 1])
+            idx += 2
+        else:
+            merged.append(part)
+            idx += 1
+    if len(merged) <= 1:
+        return [term]
+    if any(not _CJK_RE.search(part) and len(part) < 2 for part in merged):
+        return [term]
+    return merged
+
+
+def _expand_search_terms(terms: Iterable[str]) -> list[tuple[str, tuple[str, ...]]]:
+    expanded: list[str] = []
+    for raw_term in terms:
+        for part in _split_mixed_term(raw_term):
+            if part and part not in expanded:
+                expanded.append(part)
+            if len(expanded) >= _MAX_SEARCH_TERMS:
+                break
+        if len(expanded) >= _MAX_SEARCH_TERMS:
+            break
+    return [
+        (term, tuple(dict.fromkeys((term, *_SEARCH_ALIASES.get(term, ())))))
+        for term in expanded
+    ]
+
+
+def _search_term_conditions(term: str, variants: tuple[str, ...]):
+    product_matches = [
+        field.ilike(_literal_pattern(variant), escape="\\")
+        for variant in variants for field in (Product.display_name, Product.slug, Product.platform)
+    ]
+    for variant in variants:
+        compact = variant.replace(" ", "").replace("-", "")
+        if len(compact) >= 3 and re.fullmatch(r"[a-z0-9.]+", compact):
+            product_matches.extend(
+                func.replace(func.replace(field, " ", ""), "-", "").ilike(_literal_pattern(compact), escape="\\")
+                for field in (Product.display_name, Product.slug, Product.platform)
+            )
+    if term in _BRAND_SEARCH_ALIASES:
+        product_matches.append(Product.platform == _BRAND_SEARCH_ALIASES[term])
+    matching_products = select(Product.id).where(or_(*product_matches)).correlate(None)
+    direct_cond = or_(
+        Offer.product_id.in_(matching_products),
+        *(
             field.ilike(_literal_pattern(variant), escape="\\")
-            for variant in variants for field in (Product.display_name, Product.slug, Product.platform)
-        ]
-        for variant in variants:
-            # Match chatgptplus / max5x against canonical names and slugs, without
-            # relaxing word order or turning %, _ and backslashes into wildcards.
-            compact = variant.replace(" ", "").replace("-", "")
-            if len(compact) >= 3 and re.fullmatch(r"[a-z0-9.]+", compact):
-                product_matches.extend(
-                    func.replace(func.replace(field, " ", ""), "-", "").ilike(_literal_pattern(compact), escape="\\")
-                    for field in (Product.display_name, Product.slug, Product.platform)
-                )
-        if term in brand_aliases:
-            product_matches.append(Product.platform == brand_aliases[term])
-        matching_products = select(Product.id).where(or_(*product_matches)).correlate(None)
-        stmt = stmt.where(or_(Offer.product_id.in_(matching_products), *(
-            field.ilike(_literal_pattern(variant), escape="\\")
-            for variant in variants for field in (RawProduct.original_name, Shop.name)
-        )))
+            for variant in variants for field in (RawProduct.original_name, Shop.name, Shop.custom_name)
+        ),
+    )
+    desc_cond = or_(*(
+        RawProduct.description_text.ilike(_literal_pattern(variant), escape="\\")
+        for variant in variants
+    ))
+    return direct_cond, desc_cond
+
+
+def _prepare_search(stmt, query: str, scope: str = ""):
+    normalized = _normalize_search_query(query)
+    stmt, raw_terms = _account_search_scope(stmt, normalized, scope)
+    term_pairs = _expand_search_terms(raw_terms)
+    direct_conditions = []
+    for term, variants in term_pairs:
+        direct_cond, desc_cond = _search_term_conditions(term, variants)
+        direct_conditions.append(direct_cond)
+        stmt = stmt.where(or_(direct_cond, desc_cond))
+    if not direct_conditions:
+        match_rank_expr = literal(0)
+    else:
+        direct_hits = sum(case((cond, 1), else_=0) for cond in direct_conditions)
+        match_rank_expr = case(
+            (direct_hits >= len(direct_conditions), 0),
+            (direct_hits > 0, 1),
+            else_=2,
+        )
+    snippet_groups = [variants for _, variants in term_pairs]
+    return stmt, match_rank_expr, snippet_groups
+
+
+def _search_snippet_groups(query: str, scope: str = "") -> list[tuple[str, ...]]:
+    if not query or not query.strip():
+        return []
+    normalized = _normalize_search_query(query)
+    normalized, _ = _FINISHED_ACCOUNT.subn(" ", normalized)
+    normalized = re.sub(r"(谷歌|google|微软|microsoft|edu|教育|学校)\s+(?=邮箱|邮件)", r"\1", normalized)
+    return [variants for _, variants in _expand_search_terms(normalized.split())]
+
+
+def _apply_search(stmt, query: str, scope: str = ""):
+    # AND between words, OR between fields/brand aliases/description. Wildcards are literal.
+    stmt, _, _ = _prepare_search(stmt, query, scope)
     return stmt
 
 
-def _apply_offer_filters(stmt, filters: OfferFilters, search_scope: str = ""):
-    if filters.search:
+def _normalize_sort(value: str) -> str:
+    cleaned = (value or "").strip().casefold()
+    if cleaned in {"price", "price_asc"}:
+        return "price_asc"
+    if cleaned in {"price_desc", "updated", "heat", "relevance"}:
+        return cleaned
+    return "default"
+
+
+def _apply_offer_filters(stmt, filters: OfferFilters, search_scope: str = "", *, apply_search: bool = True):
+    if apply_search and filters.search:
         stmt = _apply_search(stmt, filters.search, search_scope)
     if filters.source_platform:
         stmt = stmt.where(public_source_platform_column(Shop.platform, Shop.source_url).in_(source_platform_filter_values(filters.source_platform)))
@@ -422,17 +522,61 @@ def _apply_offer_filters(stmt, filters: OfferFilters, search_scope: str = ""):
         stmt = stmt.where(Offer.price >= filters.min_price)
     if filters.max_price is not None:
         stmt = stmt.where(Offer.price <= filters.max_price)
-    for term in [value.strip() for value in filters.exclude.split(",") if value.strip()]:
+    exclude_terms = [value.strip() for value in _EXCLUDE_SPLIT_RE.split(filters.exclude) if value.strip()][:10]
+    for term in exclude_terms:
         stmt = stmt.where(not_(RawProduct.original_name.ilike(_literal_pattern(term), escape="\\")))
     return stmt
 
 
-def _offer_ordering():
+def _offer_ordering(sort: str = "default", match_rank_expr=None):
+    mode = _normalize_sort(sort)
+    stock_rank = case((Offer.stock_status == "in_stock", 0), else_=1)
+    currency_rank = case((Offer.currency == PRICE_CURRENCY, 0), else_=1)
+    price_missing_rank = case((Offer.price.is_(None), 1), else_=0)
+    if mode == "price_desc":
+        return (
+            stock_rank,
+            currency_rank,
+            Offer.currency.asc(),
+            price_missing_rank,
+            Offer.price.desc(),
+            Offer.observed_at.desc(),
+            Offer.id.asc(),
+        )
+    if mode == "updated":
+        return (
+            stock_rank,
+            Offer.observed_at.desc(),
+            price_missing_rank,
+            Offer.price.asc(),
+            Offer.id.asc(),
+        )
+    if mode == "heat":
+        return (
+            stock_rank,
+            func.coalesce(Offer.click_count, 0).desc(),
+            currency_rank,
+            price_missing_rank,
+            Offer.price.asc(),
+            Offer.observed_at.desc(),
+            Offer.id.asc(),
+        )
+    if match_rank_expr is not None and mode in {"default", "relevance"}:
+        return (
+            stock_rank,
+            match_rank_expr,
+            currency_rank,
+            Offer.currency.asc(),
+            price_missing_rank,
+            Offer.price.asc(),
+            Offer.observed_at.desc(),
+            Offer.id.asc(),
+        )
     return (
-        case((Offer.stock_status == "in_stock", 0), else_=1),
-        case((Offer.currency == PRICE_CURRENCY, 0), else_=1),
+        stock_rank,
+        currency_rank,
         Offer.currency.asc(),
-        case((Offer.price.is_(None), 1), else_=0),
+        price_missing_rank,
         Offer.price.asc(),
         Offer.observed_at.desc(),
         Offer.id.asc(),
@@ -484,17 +628,38 @@ def _offer_public(
     include_description: bool = False,
     median_price: Decimal | None = None,
     product: Product | None = None,
+    search_term_groups: Sequence[tuple[str, ...]] = (),
+    direct_context_extra: str = "",
 ) -> OfferPublic:
     raw_json = offer.raw_product.raw_json if isinstance(offer.raw_product.raw_json, dict) else {}
+    stored_desc = getattr(offer.raw_product, "description_text", "") or ""
     raw_description = raw_json.get("description")
-    description = _plain_text(raw_description) if include_description else ""
+    raw_content = raw_json.get("content")
+    description = (stored_desc or extract_raw_description(raw_json)) if include_description else ""
+    has_text_desc = (
+        bool(stored_desc)
+        or (isinstance(raw_description, str) and bool(raw_description.strip()))
+        or (isinstance(raw_content, str) and bool(raw_content.strip()))
+    )
+    shop_display_name = offer.shop.custom_name or offer.shop.name or offer.shop.token
+    match_snippet = ""
+    match_terms: list[str] = []
+    if search_term_groups and has_text_desc:
+        desc_for_snippet = stored_desc or extract_raw_description(raw_json)
+        visible_product = product.display_name if product and product.is_visible else direct_context_extra
+        direct_context = " ".join(part for part in (visible_product, offer.raw_product.original_name, shop_display_name) if part)
+        match_snippet, match_terms = extract_match_snippet(
+            desc_for_snippet,
+            search_term_groups,
+            title=direct_context,
+        )
     warning = _low_price_warning(offer.price, median_price, offer.currency)
     return OfferPublic(
         id=offer.id,
         product_slug=product.slug if product and product.is_visible else "",
         product_name=product.display_name if product and product.is_visible else "",
         shop_token=offer.shop.token,
-        shop_name=offer.shop.custom_name or offer.shop.name or offer.shop.token,
+        shop_name=shop_display_name,
         source_platform=public_source_platform(offer.shop.platform, offer.shop.source_url),
         source_platform_label=source_platform_label(offer.shop.platform, offer.shop.source_url),
         source_kind=source_kind(offer.shop.platform),
@@ -503,7 +668,9 @@ def _offer_public(
         original_category=_plain_text(offer.raw_product.original_category, 300),
         original_description=description if include_description else "",
         description_images=_description_images(raw_json) if include_description else [],
-        description_available=(isinstance(raw_description, str) and bool(raw_description.strip())) or bool(_description_images(raw_json)),
+        description_available=has_text_desc or bool(_description_images(raw_json)),
+        match_snippet=match_snippet,
+        match_terms=match_terms,
         goods_type=_plain_text(raw_json.get("goods_type"), 120),
         price=offer.price,
         market_price=_raw_decimal(raw_json.get("market_price")),
@@ -563,26 +730,69 @@ def _trusted_offer_sort_key(offer: Offer | Row, medians: dict[tuple[int | None, 
 def _group_offers(
     offers: Iterable[Offer | Row],
     medians: dict[tuple[int | None, str, str], Decimal] | None = None,
+    *,
+    sort: str = "default",
+    use_relevance: bool = False,
 ) -> list[tuple[str, list[Offer | Row]]]:
     grouped: dict[str, list[Offer | Row]] = defaultdict(list)
     for offer in offers:
         grouped[offer.item_fingerprint or f"offer-{offer.id}"].append(offer)
+    mode = _normalize_sort(sort)
+
+    def _rep_key(offer: Offer | Row):
+        rank = int(getattr(offer, "match_rank", 0) or 0) if use_relevance and mode in {"default", "relevance"} else 0
+        return (
+            offer.stock_status != "in_stock",
+            rank,
+            not offer.is_comparable,
+            offer.currency != PRICE_CURRENCY,
+            offer.currency,
+            offer.price is None,
+            offer.price if offer.price is not None else Decimal("0"),
+            -offer.observed_at.timestamp(),
+            offer.id,
+        )
+
     groups = [
-        (fingerprint, sorted(group, key=lambda offer: _trusted_offer_sort_key(offer, medians)))
+        (fingerprint, sorted(group, key=_rep_key))
         for fingerprint, group in grouped.items()
     ]
-    groups.sort(key=lambda item: _trusted_offer_sort_key(item[1][0], medians))
+
+    def _group_sort_key(item: tuple[str, list[Offer | Row]]):
+        _, group = item
+        rep = group[0]
+        stock_rank = rep.stock_status != "in_stock"
+        comparable_rank = not rep.is_comparable
+        currency_rank = rep.currency != PRICE_CURRENCY
+        price_missing = rep.price is None
+        price_val = rep.price if rep.price is not None else Decimal("0")
+        latest_ts = max(o.observed_at.timestamp() for o in group)
+        total_clicks = sum(int(getattr(o, "click_count", 0) or 0) for o in group)
+        if mode == "price_desc":
+            return (stock_rank, comparable_rank, currency_rank, rep.currency, price_missing, -price_val, -rep.observed_at.timestamp(), rep.id)
+        if mode == "updated":
+            return (stock_rank, -latest_ts, price_missing, price_val, rep.id)
+        if mode == "heat":
+            return (stock_rank, -total_clicks, comparable_rank, currency_rank, price_missing, price_val, -rep.observed_at.timestamp(), rep.id)
+        if use_relevance and mode in {"default", "relevance"}:
+            best_rank = min(int(getattr(o, "match_rank", 0) or 0) for o in group)
+            return (stock_rank, best_rank, comparable_rank, currency_rank, rep.currency, price_missing, price_val, -rep.observed_at.timestamp(), rep.id)
+        return _trusted_offer_sort_key(rep, medians)
+
+    groups.sort(key=_group_sort_key)
     return groups
 
 
-def _offer_statistics_query(stmt):
+def _offer_statistics_query(stmt, *, match_rank_expr=None):
     """Read aggregation fields without materializing ORM graphs or descriptions."""
-    return stmt.with_only_columns(
+    columns = [
         Offer.id, Offer.product_id, Offer.shop_id, Offer.price, Offer.currency,
         Offer.stock_status, Offer.is_comparable, Offer.delivery_type,
         Offer.observed_at, Offer.item_fingerprint, Offer.click_count, Offer.tags,
-        maintain_column_froms=True,
-    )
+    ]
+    if match_rank_expr is not None:
+        columns.append(match_rank_expr.label("match_rank"))
+    return stmt.with_only_columns(*columns, maintain_column_froms=True)
 
 
 def get_product_recommendations(
@@ -850,14 +1060,19 @@ def get_product_group_page(
         return [], 0, 0
     snapshot = snapshot or get_current_snapshot(db)
     cutoff = _snapshot_cutoff(db, snapshot)
-    stmt = _apply_offer_filters(
+    stmt = (
         _base_public_offer_query(db, include_details=False, snapshot=snapshot, cutoff=cutoff)
-        .where(Offer.product_id == product_id),
-        filters, product.slug,
+        .join(Product, Offer.product_id == Product.id)
+        .where(Offer.product_id == product_id)
     )
-    offers = list(db.execute(_offer_statistics_query(stmt)))
+    match_rank_expr = None
+    snippet_groups: list[tuple[str, ...]] = []
+    if filters.search:
+        stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, filters.search, product.slug)
+    stmt = _apply_offer_filters(stmt, filters, product.slug, apply_search=False)
+    offers = list(db.execute(_offer_statistics_query(stmt, match_rank_expr=match_rank_expr)))
     medians = _median_prices(offers, comparable_only=True)
-    grouped = _group_offers(offers, medians)
+    grouped = _group_offers(offers, medians, sort=filters.sort, use_relevance=bool(filters.search))
     selected = grouped[offset:offset + limit]
     representative_ids = [group[0].id for _, group in selected]
     representatives: dict[int, Offer] = {}
@@ -888,6 +1103,8 @@ def get_product_group_page(
             representative=_offer_public(
                 representative,
                 median_price=medians.get(_median_key(representative)),
+                search_term_groups=snippet_groups,
+                direct_context_extra=product.display_name,
             ),
             offer_count=len(group),
             shop_count=len({offer.shop_id for offer in group}),
@@ -921,11 +1138,16 @@ def get_catalog_group_page(
     )
     if platform:
         stmt = stmt.where(Product.platform == platform)
-    if q:
-        stmt = _apply_search(stmt, q, product_slug or platform)
+    effective_search = q or filters.search
+    match_rank_expr = literal(0)
+    snippet_groups: list[tuple[str, ...]] = []
+    if effective_search:
+        stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, effective_search, product_slug or platform)
     if product_slug:
         stmt = stmt.where(Product.slug == canonical_product_slug(product_slug))
-    filtered_stmt = _apply_offer_filters(stmt, filters, product_slug or platform)
+    filtered_stmt = _apply_offer_filters(stmt, filters, product_slug or platform, apply_search=False)
+    sort_mode = _normalize_sort(filters.sort)
+    use_relevance = bool(effective_search) and sort_mode in {"default", "relevance"}
     fingerprint = func.coalesce(
         func.nullif(Offer.item_fingerprint, ""),
         literal("offer-") + cast(Offer.id, Text),
@@ -935,14 +1157,28 @@ def get_catalog_group_page(
     currency_rank = case((Offer.currency == PRICE_CURRENCY, 0), else_=1)
     price_missing_rank = case((Offer.price.is_(None), 1), else_=0)
     representative_order = (
-        stock_rank,
-        comparable_rank,
-        currency_rank,
-        Offer.currency.asc(),
-        price_missing_rank,
-        Offer.price.asc(),
-        Offer.observed_at.desc(),
-        Offer.id.asc(),
+        (
+            stock_rank,
+            match_rank_expr,
+            comparable_rank,
+            currency_rank,
+            Offer.currency.asc(),
+            price_missing_rank,
+            Offer.price.asc(),
+            Offer.observed_at.desc(),
+            Offer.id.asc(),
+        )
+        if use_relevance
+        else (
+            stock_rank,
+            comparable_rank,
+            currency_rank,
+            Offer.currency.asc(),
+            price_missing_rank,
+            Offer.price.asc(),
+            Offer.observed_at.desc(),
+            Offer.id.asc(),
+        )
     )
     ranked = filtered_stmt.with_only_columns(
         Offer.id.label("offer_id"),
@@ -960,6 +1196,7 @@ def get_catalog_group_page(
         comparable_rank.label("comparable_rank"),
         currency_rank.label("currency_rank"),
         price_missing_rank.label("price_missing_rank"),
+        match_rank_expr.label("match_rank"),
         func.row_number().over(
             partition_by=(Offer.product_id, fingerprint),
             order_by=representative_order,
@@ -984,6 +1221,7 @@ def get_catalog_group_page(
         representative_value(ranked.c.price_missing_rank).label("representative_price_missing_rank"),
         representative_value(ranked.c.price).label("representative_price"),
         representative_value(ranked.c.observed_at).label("representative_observed_at"),
+        func.min(ranked.c.match_rank).label("best_match_rank"),
         func.count().label("offer_count"),
         func.count(func.distinct(ranked.c.shop_id)).label("shop_count"),
         func.sum(case((in_stock, 1), else_=0)).label("in_stock_count"),
@@ -999,10 +1237,50 @@ def get_catalog_group_page(
         func.max(ranked.c.observed_at).label("latest_observed_at"),
     ).group_by(ranked.c.product_id, ranked.c.fingerprint).subquery()
 
-    total_groups = int(db.scalar(select(func.count()).select_from(grouped)) or 0)
-    selected = list(db.execute(
-        select(grouped)
-        .order_by(
+    if sort_mode == "price_desc":
+        group_order = (
+            grouped.c.representative_stock_rank,
+            grouped.c.representative_comparable_rank,
+            grouped.c.representative_currency_rank,
+            grouped.c.representative_currency,
+            grouped.c.representative_price_missing_rank,
+            grouped.c.representative_price.desc(),
+            grouped.c.representative_observed_at.desc(),
+            grouped.c.representative_id,
+        )
+    elif sort_mode == "updated":
+        group_order = (
+            grouped.c.representative_stock_rank,
+            grouped.c.latest_observed_at.desc(),
+            grouped.c.representative_price_missing_rank,
+            grouped.c.representative_price,
+            grouped.c.representative_id,
+        )
+    elif sort_mode == "heat":
+        group_order = (
+            grouped.c.representative_stock_rank,
+            grouped.c.click_count.desc(),
+            grouped.c.representative_comparable_rank,
+            grouped.c.representative_currency_rank,
+            grouped.c.representative_price_missing_rank,
+            grouped.c.representative_price,
+            grouped.c.representative_observed_at.desc(),
+            grouped.c.representative_id,
+        )
+    elif use_relevance:
+        group_order = (
+            grouped.c.representative_stock_rank,
+            grouped.c.best_match_rank,
+            grouped.c.representative_comparable_rank,
+            grouped.c.representative_currency_rank,
+            grouped.c.representative_currency,
+            grouped.c.representative_price_missing_rank,
+            grouped.c.representative_price,
+            grouped.c.representative_observed_at.desc(),
+            grouped.c.representative_id,
+        )
+    else:
+        group_order = (
             grouped.c.representative_stock_rank,
             grouped.c.representative_comparable_rank,
             grouped.c.representative_currency_rank,
@@ -1012,6 +1290,11 @@ def get_catalog_group_page(
             grouped.c.representative_observed_at.desc(),
             grouped.c.representative_id,
         )
+
+    total_groups = int(db.scalar(select(func.count()).select_from(grouped)) or 0)
+    selected = list(db.execute(
+        select(grouped)
+        .order_by(*group_order)
         .offset(offset)
         .limit(limit)
     ).mappings())
@@ -1076,6 +1359,8 @@ def get_catalog_group_page(
             representative=_offer_public(
                 representative,
                 median_price=medians.get(_median_key(representative)),
+                search_term_groups=snippet_groups,
+                direct_context_extra=product.display_name,
             ),
             offer_count=int(row["offer_count"] or 0),
             shop_count=int(row["shop_count"] or 0),
@@ -1492,15 +1777,21 @@ def get_product_offer_page(
     filters: OfferFilters = OfferFilters(),
     snapshot_id: int | None = None,
 ) -> list[OfferPublic] | None:
-    product_id = db.scalar(select(Product.id).where(Product.slug == canonical_product_slug(slug), Product.is_visible.is_(True)))
-    if product_id is None:
+    product = db.scalar(select(Product).where(Product.slug == canonical_product_slug(slug), Product.is_visible.is_(True)))
+    if product is None:
         return None
+    product_id = product.id
     snapshot = _snapshot_for_query(db, snapshot_id)
-    scope = _apply_offer_filters(
+    scope = (
         _base_public_offer_query(db, include_details=False, snapshot=snapshot)
-        .where(Offer.product_id == product_id),
-        filters, slug,
+        .join(Product, Offer.product_id == Product.id)
+        .where(Offer.product_id == product_id)
     )
+    match_rank_expr = None
+    snippet_groups: list[tuple[str, ...]] = []
+    if filters.search:
+        scope, match_rank_expr, snippet_groups = _prepare_search(scope, filters.search, slug)
+    scope = _apply_offer_filters(scope, filters, slug, apply_search=False)
     # One SQL statement keeps prices and details in the same read view even
     # when publication moves offers to a new snapshot. Only page rows join
     # full merchant JSON; all other rows carry the small median inputs.
@@ -1508,7 +1799,7 @@ def get_product_offer_page(
         Offer.id.label("quote_id"),
         Offer.product_id, Offer.delivery_type, Offer.currency,
         Offer.stock_status, Offer.price, Offer.is_comparable,
-        func.row_number().over(order_by=_offer_ordering()).label("position"),
+        func.row_number().over(order_by=_offer_ordering(filters.sort, match_rank_expr)).label("position"),
         maintain_column_froms=True,
     ).subquery("ranked_offer_prices")
     page = (
@@ -1522,7 +1813,12 @@ def get_product_offer_page(
     rows = list(db.execute(page).unique())
     medians = _median_prices(rows, comparable_only=True)
     return [
-        _offer_public(row.Offer, median_price=medians.get(_median_key(row.Offer)))
+        _offer_public(
+            row.Offer,
+            median_price=medians.get(_median_key(row.Offer)),
+            search_term_groups=snippet_groups,
+            direct_context_extra=product.display_name,
+        )
         for row in rows if row.Offer is not None
     ]
 
@@ -1536,9 +1832,10 @@ def get_group_offers(
     filters: OfferFilters = OfferFilters(),
     snapshot_id: int | None = None,
 ) -> list[OfferPublic] | None:
-    product_id = db.scalar(select(Product.id).where(Product.slug == canonical_product_slug(slug), Product.is_visible.is_(True)))
-    if product_id is None:
+    product = db.scalar(select(Product).where(Product.slug == canonical_product_slug(slug), Product.is_visible.is_(True)))
+    if product is None:
         return None
+    product_id = product.id
     snapshot = _snapshot_for_query(db, snapshot_id) if snapshot_id is not None else None
     fingerprint_condition = Offer.item_fingerprint == fingerprint
     if fingerprint.startswith("offer-") and fingerprint[6:].isdigit():
@@ -1548,6 +1845,7 @@ def get_group_offers(
         )
     stmt = _apply_offer_filters(
         _base_public_offer_query(db, snapshot=snapshot)
+        .join(Product, Offer.product_id == Product.id)
         .where(
             Offer.product_id == product_id,
             fingerprint_condition,
@@ -1558,7 +1856,16 @@ def get_group_offers(
         stmt = stmt.where(Offer.currency == currency.upper())
     offers = list(db.scalars(stmt.order_by(*_group_offer_ordering())).unique())
     medians = _median_prices(offers, comparable_only=True)
-    return [_offer_public(offer, median_price=medians.get(_median_key(offer))) for offer in offers]
+    snippet_groups = _search_snippet_groups(filters.search, slug) if filters.search else []
+    return [
+        _offer_public(
+            offer,
+            median_price=medians.get(_median_key(offer)),
+            search_term_groups=snippet_groups,
+            direct_context_extra=product.display_name,
+        )
+        for offer in offers
+    ]
 
 
 def get_offer_detail(db: Session, offer_id: int) -> OfferPublic | None:
@@ -1614,7 +1921,11 @@ def get_offer_description(db: Session, offer_id: int) -> dict | None:
     if offer is None:
         return None
     raw_json = offer.raw_product.raw_json if isinstance(offer.raw_product.raw_json, dict) else {}
-    return {"original_description": _plain_text(raw_json.get("description")), "description_images": _description_images(raw_json)}
+    stored = getattr(offer.raw_product, "description_text", "") or ""
+    return {
+        "original_description": stored or extract_raw_description(raw_json),
+        "description_images": _description_images(raw_json),
+    }
 
 
 def get_shop_detail(
@@ -1808,7 +2119,14 @@ def list_public_shops(
         base = base.where(public_source_platform_column(Shop.platform, Shop.source_url).in_(source_platform_filter_values(platform_filter)))
 
     if q:
-        base = base.where(Shop.name.ilike(f"%{q}%"))
+        normalized_q = _normalize_text_query(q)
+        for term in dict.fromkeys(normalized_q.split()):
+            pattern = _literal_pattern(term)
+            base = base.where(or_(
+                Shop.name.ilike(pattern, escape="\\"),
+                Shop.custom_name.ilike(pattern, escape="\\"),
+                Shop.description.ilike(pattern, escape="\\"),
+            ))
 
     # Count total before pagination
     count_stmt = select(sqlfunc.count()).select_from(base.subquery())
@@ -1816,11 +2134,12 @@ def list_public_shops(
 
     # Sorting
     offer_count = sqlfunc.count(Offer.id.distinct())
+    display_shop_name = func.coalesce(func.nullif(Shop.custom_name, ""), Shop.name)
     sort_columns = {
-        "offer_count": [offer_count.desc(), Shop.name.asc().nulls_last(), Shop.token.asc()],
-        "name": [Shop.name.asc().nulls_last(), Shop.token.asc()],
+        "offer_count": [offer_count.desc(), display_shop_name.asc().nulls_last(), Shop.token.asc()],
+        "name": [display_shop_name.asc().nulls_last(), Shop.token.asc()],
         "last_seen": [Shop.last_seen_at.desc().nulls_last(), Shop.token.asc()],
-    }.get(sort, [offer_count.desc(), Shop.name.asc().nulls_last(), Shop.token.asc()])
+    }.get(sort, [offer_count.desc(), display_shop_name.asc().nulls_last(), Shop.token.asc()])
     base = base.order_by(*sort_columns).offset(offset).limit(limit)
 
     rows = db.execute(base).all()
@@ -1851,7 +2170,7 @@ def list_public_shops(
     items = [
         ShopCard(
             token=row.Shop.token,
-            name=row.Shop.name,
+            name=row.Shop.custom_name or row.Shop.name or row.Shop.token,
             source_url=public_https_url_or_empty(row.Shop.source_url),
             source_platform=public_source_platform(row.Shop.platform, row.Shop.source_url),
             source_platform_label=source_platform_label(row.Shop.platform, row.Shop.source_url),

@@ -168,6 +168,7 @@ def _offer_filters(
     in_stock: bool = False,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
+    sort: str = "",
 ) -> OfferFilters:
     return OfferFilters(
         search=search,
@@ -182,6 +183,7 @@ def _offer_filters(
         in_stock=in_stock,
         min_price=min_price,
         max_price=max_price,
+        sort=sort,
     )
 
 
@@ -431,6 +433,7 @@ def catalog_groups(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> CatalogOfferGroupPageResponse:
@@ -454,6 +457,7 @@ def catalog_groups(
             in_stock=in_stock,
             min_price=min_price,
             max_price=max_price,
+            sort=sort,
         ),
         snapshot=current,
     )
@@ -485,6 +489,7 @@ def product_detail(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> ProductDetail:
@@ -505,6 +510,7 @@ def product_detail(
             in_stock=in_stock,
             min_price=min_price,
             max_price=max_price,
+            sort=sort,
         ),
         snapshot_id=current.id if current else None,
     )
@@ -546,6 +552,7 @@ def product_offers(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> OfferPageResponse:
@@ -560,6 +567,7 @@ def product_offers(
             period=period, warranty=warranty, auto_delivery=auto_delivery,
             updated_within_hours=updated_within_hours, comparable=comparable,
             exclude=exclude, in_stock=in_stock, min_price=min_price, max_price=max_price,
+            sort=sort,
         ),
         snapshot_id=current.id if current else None,
     )
@@ -585,6 +593,7 @@ def product_groups(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> OfferGroupPageResponse:
@@ -610,6 +619,7 @@ def product_groups(
             in_stock=in_stock,
             min_price=min_price,
             max_price=max_price,
+            sort=sort,
         ),
         snapshot=current,
     )

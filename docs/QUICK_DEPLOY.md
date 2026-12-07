@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.126 包含 v31 数据库迁移（`raw_products.description_text` 纯文本描述搜索列、批量回填与 PostgreSQL `pg_trgm` GIN 索引）及 `pipeline` 导入同步写入 `description_text` 改动。切换 API 前使用新 API 镜像只读挂载源码，先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_search_description_v31.py` 验证幂等与中文 JSON 解码回填，再对生产执行迁移；同步重建 `api`、`web`、`importer`、`source-detector` 并完成一次完整刷新门禁。发布期间同时暂停已有的 `ai-price-radar-snapshot-retention.timer`（若存在）。应用回滚不删除 v31 新增列与索引，旧版代码不读取新列，无须回滚 PostgreSQL。
+
 v3.9.124 无数据库、crawler 或 pipeline 变更。按 STORAGE_MAINTENANCE.md 安装快照清理 service/timer，公开快照只保留 24 小时，当前目录与警报引用始终保护。首次运行先预览并核对当前快照，恢复原有调度后再启用每 15 分钟的清理任务。发布期间同时暂停已有的 snapshot-retention.timer（若存在）。
 
 v3.9.123 包含 v30 数据库迁移（新增 `user_totp_entries` 表及 `shops.custom_name` / `shops.description`、`source_intakes.submitted_by` / `source_intakes.shop_description` 字段）与 `pipeline` 导入保留自定义店名改动。切换 API 前使用新 API 镜像只读挂载源码，先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_user_2fa_and_selfservice_v30.py` 验证幂等，再对生产执行迁移；同步重建 `api`、`web`、`importer`、`source-detector` 并完成一次完整刷新门禁。应用回滚不删除 v30 新增表与字段，旧版代码不读取新字段，无须回滚 PostgreSQL。

@@ -3,7 +3,7 @@ import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
 import { BrandCatalogFrame } from "@/components/brand-catalog";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { notFound } from "next/navigation";
-import { ArrowRight, ArrowUpRight, Check } from "@phosphor-icons/react/ssr";
+import { ArrowRight, ArrowUpRight } from "@phosphor-icons/react/ssr";
 import { AdSlot } from "@/components/ad-slot";
 import { SponsorGroup } from "@/components/sponsor-group";
 import { OfferGroupTable } from "@/components/offer-table";
@@ -30,7 +30,7 @@ function withQuery(path: string, query: URLSearchParams) {
   return value ? `${path}${path.includes("?") ? "&" : "?"}${value}` : path;
 }
 
-const NARROWING_KEYS = ["source_platform", "delivery_type", "period", "warranty", "auto_delivery", "updated_within_hours", "min_price", "max_price", "in_stock"] as const;
+const NARROWING_KEYS = ["source_platform", "delivery_type", "period", "warranty", "auto_delivery", "updated_within_hours", "min_price", "max_price", "exclude", "in_stock"] as const;
 
 /** True when the URL narrows the offer scope beyond the default comparable filter. */
 export function hasNarrowingFilters(rawParams: RawSearchParams) {
@@ -64,7 +64,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
     product &&
     product.offer_group_count === 0 &&
     single(rawParams, "comparable") === "" &&
-    !hasNarrowingFilters(rawParams)
+    (Boolean(searchQuery) || !hasNarrowingFilters(rawParams))
   ) {
     const widened = new URLSearchParams(detailQuery);
     widened.delete("comparable");
@@ -79,12 +79,12 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const activeBrand = product?.brand || single(rawParams, "brand") || single(rawParams, "platform");
   const isJevCatalog = IS_PRIMARY_SITE && catalogBrand === "JEV" && !product;
   const activeSourcePlatform = single(rawParams, "source_platform");
-  const catalogQuery = new URLSearchParams(detailQuery);
+  let catalogQuery = new URLSearchParams(detailQuery);
   catalogQuery.delete("platform");
   if (activeBrand) catalogQuery.set("brand", activeBrand);
   if (searchQuery) catalogQuery.set("q", searchQuery);
   let catalogLoadFailed = false;
-  const [contextAds, catalog, jevRelays] = await Promise.all([
+  const [contextAds, initialCatalog, jevRelays] = await Promise.all([
     isJevCatalog ? Promise.resolve<ContextualAds>({}) : getContextualAds(activeBrand, IS_PRIMARY_SITE ? (product ? "product_offers" : "catalog_top") : undefined),
     product || isJevCatalog ? Promise.resolve(null) : getCatalogGroups(catalogQuery.toString()).catch(() => {
       catalogLoadFailed = true;
@@ -92,6 +92,25 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
     }),
     isJevCatalog ? getRelayStations().catch(() => null) : Promise.resolve(null),
   ]);
+  let catalog = initialCatalog;
+  let catalogScopeExpanded = false;
+  if (
+    !product &&
+    !isJevCatalog &&
+    catalog &&
+    catalog.total === 0 &&
+    Boolean(searchQuery) &&
+    single(rawParams, "comparable") === ""
+  ) {
+    const widened = new URLSearchParams(catalogQuery);
+    widened.delete("comparable");
+    const fallback = await getCatalogGroups(widened.toString()).catch(() => null);
+    if (fallback && fallback.total > 0) {
+      catalog = fallback;
+      catalogQuery = widened;
+      catalogScopeExpanded = true;
+    }
+  }
   const productTabBrand = PRODUCT_CATEGORIES.includes(activeBrand as ProductCategory)
     ? activeBrand as ProductCategory
     : null;
@@ -100,7 +119,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const otherTabs = productTabs.filter((tab) => tab.other);
   const officialSource = productTabBrand ? OFFICIAL_PLAN_SOURCES[productTabBrand] : undefined;
   const filters = filterValues(rawParams);
-  if (scopeExpanded) filters.comparable = "false";
+  if (scopeExpanded || catalogScopeExpanded) filters.comparable = "false";
   // Page URLs retain comparable=false; the API intentionally omits it when
   // including related offers. Reusing the API query here would lose that choice.
   const scopeQuery = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
@@ -129,10 +148,10 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const relatedQuery = new URLSearchParams(scopeQuery);
   relatedQuery.set("comparable", "false");
   const relatedHref = withQuery(brandCatalogPath(activeBrand), relatedQuery);
-  const stockQuery = new URLSearchParams(scopeQuery);
-  if (activeBrand && !catalogBrand) stockQuery.set("brand", activeBrand);
-  if (filters.in_stock === "true") stockQuery.delete("in_stock");
-  else stockQuery.set("in_stock", "true");
+  const comparableOnlyQuery = new URLSearchParams(scopeQuery);
+  if (activeBrand && !catalogBrand) comparableOnlyQuery.set("brand", activeBrand);
+  comparableOnlyQuery.set("comparable", "true");
+  const comparableOnlyHref = withQuery(basePath, comparableOnlyQuery);
   const hiddenFields = {
     ...(!product && activeBrand && !catalogBrand ? { brand: activeBrand } : {}),
     ...(activeSourcePlatform ? { source_platform: activeSourcePlatform } : {}),
@@ -219,7 +238,8 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
                 compact
                 showDeliveryShortcuts={!isAuxiliaryCategory(activeBrand)}
                 toolbarHeader={toolbarHeader}
-                quickFilter={<Link prefetch={false} href={withQuery(basePath, stockQuery)} className="catalog-stock-toggle" aria-current={filters.in_stock === "true" ? "page" : undefined}><span aria-hidden="true">{filters.in_stock === "true" ? <Check size={12} weight="bold" /> : null}</span>仅看有货</Link>}
+                explicitComparable={single(rawParams, "comparable") === "true"}
+                scopeExpanded={catalogScopeExpanded}
               />
               {catalog ? (
                 <>
@@ -229,6 +249,12 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
                       <h2 id="catalog-results-title">{filters.comparable === "false" ? "全部报价" : "可比报价"}<span>{catalog.total.toLocaleString("zh-CN")} 组</span></h2>
                       <time dateTime={catalog.last_updated_at || undefined} title={exactTime(catalog.last_updated_at)}>{catalog.last_updated_at ? `${relativeTime(catalog.last_updated_at)}更新` : "暂无更新"}</time>
                     </div>
+                    {catalogScopeExpanded ? (
+                      <p role="status" className="mb-4 rounded-[9px] border border-[color:var(--warning)]/40 bg-[color:var(--warning-soft)] px-4 py-2.5 text-sm leading-6 text-[color:var(--warning)]">
+                        可比报价中无匹配，已自动包含相关商品。
+                        <Link prefetch={false} href={comparableOnlyHref} className="ml-1.5 underline underline-offset-4">只看可比</Link>
+                      </p>
+                    ) : null}
                     {catalog.items.length > 0 ? (
                       <OfferGroupTable key={`${activeBrand || "all"}:${catalog.snapshot_id || "current"}:${catalogQuery.toString()}`} groups={catalog.items} totalCount={catalog.total} snapshotId={catalog.snapshot_id} filterQuery={catalogQuery.toString()} loadMorePath="/api/v1/catalog/groups" contextAds={contextAds} />
                     ) : (
