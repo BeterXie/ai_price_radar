@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.122 增加历史公开快照的 gzip 存储读取，原 JSON URL 与解压后字节保持一致，无数据库迁移和采集发布流程变更。先切换并验证 API，再按 STORAGE_MAINTENANCE.md 压缩历史文件。回滚到更早 API 前须恢复历史 `.json` 文件。源码备份排除 `apps/web/public/data`，它是独立的持久公开数据卷，不是源码。
+
 v3.9.120 无数据库迁移：按 ARTICLE_PUBLICATION.md 配置独立 CONTENT_REVALIDATE_KEY（API/Web 相同，至少32个可打印非空白ASCII字符），CONTENT_WEB_URL=http://172.18.0.4:3000。
 切换 Web 后通过管理接口 `/api/v1/admin/skill-publications/rebuild` 排队生成历史文章，等待 `/api/v1/admin/skill-publications` 的 pending 清空。
 执行 DStar 赞助配置脚本前保存其要求的独立备份，核对首页第三、中转站第四与 OpenAI/Gemini 局部多卡片顺序。保持四个品牌站停机。
@@ -114,7 +116,7 @@ cd /opt/ai-price-radar-v3
 umask 077
 tar -czf "backups/source_pre_deploy_STAMP.tar.gz" \
   --exclude=./backups --exclude=./data \
-  --exclude=./apps/web/node_modules --exclude=./.env .
+  --exclude=./apps/web/node_modules --exclude=./apps/web/public/data --exclude=./.env .
 gzip -t "backups/source_pre_deploy_STAMP.tar.gz"
 
 docker image tag "$(docker inspect -f '{{.Image}}' ai-price-radar-api-1)" \

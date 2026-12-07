@@ -3,10 +3,12 @@ from __future__ import annotations
 import os
 import re
 import json
+import gzip
+from email.utils import formatdate
 from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Response, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 router = APIRouter(tags=["public-feed"])
 
@@ -99,12 +101,56 @@ def get_snapshot_feed(snapshot_id: str, if_none_match: str | None = Header(None)
 
     data_dir = _find_data_dir()
     snapshot_file = data_dir / "v1" / "snapshots" / f"{snapshot_id}.json"
-    if not snapshot_file.is_file():
+    compressed = False
+    try:
+        # Open before returning the response: archiving may unlink the plain
+        # pathname while this request is streaming, but the open file stays valid.
+        try:
+            stream = snapshot_file.open("rb")
+        except FileNotFoundError:
+            stream = gzip.open(snapshot_file.with_suffix(".json.gz"), "rb")
+            compressed = True
+    except FileNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Snapshot {snapshot_id} not found",
         )
-    return _serve_feed_file(snapshot_file, if_none_match, "public, max-age=31536000, immutable")
+    try:
+        stat_result = os.fstat(stream.fileno())
+        etag = f'W/"{stat_result.st_mtime_ns:x}-{stat_result.st_size:x}"'
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Access-Control-Allow-Origin": "*",
+            "Last-Modified": formatdate(stat_result.st_mtime, usegmt=True),
+        }
+        if _etag_matches(if_none_match, etag):
+            stream.close()
+            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+        if not compressed:
+            headers["Content-Length"] = str(stat_result.st_size)
+        return _SnapshotResponse(stream, media_type="application/json", headers=headers)
+    except BaseException:
+        stream.close()
+        raise
+
+
+class _SnapshotResponse(StreamingResponse):
+    """Stream plain JSON from either storage format with bounded memory."""
+
+    def __init__(self, stream, **kwargs):
+        self.stream = stream
+        super().__init__(self._chunks(), **kwargs)
+
+    def _chunks(self):
+        while chunk := self.stream.read(64 * 1024):
+            yield chunk
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.stream.close()
 
 
 @router.get("/data/v1/catalogs/{snapshot_id}.json")

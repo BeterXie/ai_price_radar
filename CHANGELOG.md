@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.122] - 2026-12-07
+
+- Serve archived historical snapshots from gzip storage at their existing JSON URLs, with bounded streaming memory and conditional caching. Preserve plaintext output for clients and in-flight reads during archiving.
+- Add verified, locked snapshot archiving that keeps the current and recent snapshots uncompressed. Exclude persistent public data from deployment source backups.
+
 ## [3.9.121] - 2026-12-07
 
 - Fix missing relay sponsor cards when EasyList's generic `.ad-slot` or `.ad-card` cosmetic filters are enabled. Prefix the shared presentation classes and matching responsive styles; keep sponsorship disclosures, configured links, placement order and admin controls.
