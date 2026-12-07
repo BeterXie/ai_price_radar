@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.118] - 2026-12-07
+
+- Preserve an operator-verified official 16688 shop alias across subsequent imports while keeping the existing numeric merchant identity and refreshing prices, stock and products normally.
+- Retain the retirement of the four standalone brand sites and their removal from availability monitoring.
+- No database migration. Rebuild the importer and verify a full publication before completing release acceptance.
+
 ## [3.9.117] - 2026-12-03
 
 - Complete the 16688 API-origin correction in candidate qualification as well as intake detection and collection.
