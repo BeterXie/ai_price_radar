@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from .account_plans import canonical_product_slug
 from ..models import CommunitySkill, Product
+from .skill_publication import queue_publication
 from ..schemas import (
     AdminCommunitySkillCreate,
     AdminCommunitySkillUpdate,
@@ -154,7 +155,7 @@ def get_community_skill_by_slug(
     slug: str,
     *,
     visible_only: bool = True,
-    increment_view: bool = True,
+    increment_view: bool = False,
 ) -> CommunitySkillDetailOut | None:
     stmt = select(CommunitySkill).where(CommunitySkill.slug == slug)
     if visible_only:
@@ -167,7 +168,7 @@ def get_community_skill_by_slug(
         db.execute(
             update(CommunitySkill)
             .where(CommunitySkill.id == skill.id)
-            .values(view_count=CommunitySkill.view_count + 1)
+            .values(view_count=CommunitySkill.view_count + 1, updated_at=CommunitySkill.updated_at)
         )
         db.commit()
         db.refresh(skill)
@@ -203,7 +204,7 @@ def record_community_skill_copy(db: Session, slug: str) -> bool:
             CommunitySkill.slug == slug,
             CommunitySkill.is_visible.is_(True),
         )
-        .values(copy_count=CommunitySkill.copy_count + 1)
+        .values(copy_count=CommunitySkill.copy_count + 1, updated_at=CommunitySkill.updated_at)
     )
     if result.rowcount != 1:
         db.rollback()
@@ -236,6 +237,8 @@ def admin_create_community_skill(db: Session, data: AdminCommunitySkillCreate) -
         sort_order=data.sort_order,
     )
     db.add(skill)
+    db.flush()
+    queue_publication(db, skill.id, skill.slug)
     db.commit()
     db.refresh(skill)
     return skill
@@ -244,10 +247,11 @@ def admin_create_community_skill(db: Session, data: AdminCommunitySkillCreate) -
 def admin_update_community_skill(
     db: Session, skill_id: int, data: AdminCommunitySkillUpdate
 ) -> CommunitySkill | None:
-    skill = db.scalar(select(CommunitySkill).where(CommunitySkill.id == skill_id))
+    skill = db.scalar(select(CommunitySkill).where(CommunitySkill.id == skill_id).with_for_update())
     if not skill:
         return None
 
+    old_slug = skill.slug
     update_dict = data.model_dump(exclude_unset=True)
     if update_dict.get("related_product_slug"):
         update_dict["related_product_slug"] = canonical_product_slug(update_dict["related_product_slug"])
@@ -255,25 +259,29 @@ def admin_update_community_skill(
         if hasattr(skill, key):
             setattr(skill, key, value)
 
+    db.flush()
+    queue_publication(db, skill.id, old_slug, skill.slug)
     db.commit()
     db.refresh(skill)
     return skill
 
 
 def admin_delete_community_skill(db: Session, skill_id: int) -> bool:
-    skill = db.scalar(select(CommunitySkill).where(CommunitySkill.id == skill_id))
+    skill = db.scalar(select(CommunitySkill).where(CommunitySkill.id == skill_id).with_for_update())
     if not skill:
         return False
+    queue_publication(db, skill.id, skill.slug)
     db.delete(skill)
     db.commit()
     return True
 
 
 def admin_toggle_community_skill_visibility(db: Session, skill_id: int) -> CommunitySkill | None:
-    skill = db.scalar(select(CommunitySkill).where(CommunitySkill.id == skill_id))
+    skill = db.scalar(select(CommunitySkill).where(CommunitySkill.id == skill_id).with_for_update())
     if not skill:
         return None
     skill.is_visible = not skill.is_visible
+    queue_publication(db, skill.id, skill.slug)
     db.commit()
     db.refresh(skill)
     return skill

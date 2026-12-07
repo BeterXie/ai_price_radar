@@ -4,6 +4,9 @@ from urllib.parse import urlsplit
 
 HOSTS = frozenset({"16688.store", "www.16688.store", "16688.com.cn", "www.16688.com.cn"})
 ORIGIN = "https://www.16688.store"
+# The storefront now redirects shopApi requests to this official API origin.
+# Keep stored source identities stable; do not enable arbitrary redirects.
+API_ORIGIN = "https://www.16688.com.cn"
 
 
 def canonical_url(value: str) -> str:

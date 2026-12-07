@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     admin_api_key: str = ""
     web_origin: str = "http://localhost:3000"
     public_site_url: str = "http://localhost:3000"
+    content_web_url: str = "http://web:3000"
+    content_revalidate_key: str = ""
+
+    @field_validator("content_revalidate_key")
+    @classmethod
+    def validate_content_key(cls, value: str) -> str:
+        if value and (len(value) < 32 or any(ord(char) < 33 or ord(char) > 126 for char in value)):
+            raise ValueError("CONTENT_REVALIDATE_KEY must be empty or at least 32 printable non-whitespace ASCII characters")
+        return value
     seed_demo_data: bool = False
     stale_offer_hours: int = Field(default=72, ge=1, le=24 * 30)
     # Per-product price trend cache TTL. Trend buckets only change when a new

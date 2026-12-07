@@ -32,6 +32,7 @@ class Fake16688Client:
 
     def post_json(self, url: str, payload: dict[str, object], *, accept: str = "application/json") -> PinnedResponse:
         url = self.normalize_url(url)
+        assert url.startswith("https://www.16688.com.cn/shopApi/")
         self.post_calls.append((url, payload))
         if url.endswith("/shopApi/shop/detail"):
             document = {"code": 1, "data": {"shop_no": "S343514", "name": "派大星（900多人群）"}}

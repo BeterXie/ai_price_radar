@@ -15,6 +15,18 @@ def _url(scheme: str, target: str) -> str:
     return f"{scheme}:{target}"
 
 
+@pytest.mark.parametrize("path,display_host", [
+    ("/shop/AIZUIDIJIA", "www.16688.com.cn"),
+    ("/shop/S626586", "www.16688.store"),
+    ("/goods/G74877835", "www.16688.store"),
+    ("/shop/AIZUIDIJIA?next=other", "www.16688.store"),
+])
+def test_public_vanity_link_preserves_origin_without_changing_source_identity(path, display_host):
+    source = "https://www.16688.com.cn" + path
+    assert normalize_public_https_url(source) == "https://www.16688.store" + path
+    assert public_https_url_or_empty(source) == "https://" + display_host + path
+
+
 def test_public_https_url_normalization_fails_closed() -> None:
     safe = _url("https", "//example.com/store?campaign=1#fragment")
     assert normalize_public_https_url(safe) == _url("https", "//example.com/store?campaign=1")

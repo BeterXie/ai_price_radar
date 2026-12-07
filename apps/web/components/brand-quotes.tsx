@@ -10,7 +10,7 @@ import { WARRANTY_LABELS } from "@/lib/catalog";
 import { fetchGroupShopOffers } from "@/lib/group-offers";
 import { PlatformIcon } from "@/components/platform-icon";
 import type { ContextualAds, Offer, OfferGroup } from "@/lib/types";
-import { SponsorCard } from "@/components/sponsor-card";
+import { SponsorGroup } from "@/components/sponsor-group";
 
 type Quote = { offer: Offer; slug: string; name?: string; group?: OfferGroup };
 type Activity = { window_days: number; end_at: string; items: { offer_id: number; click_count: number }[] };
@@ -103,13 +103,13 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
   const Heading = standalone ? "h1" : "h2";
   const content = <div className="quote-dialog-inner">
       <header><div><p>{quote.name || quoteBrand(quote.slug)} · {quoteCategory(quote.offer)}</p><Heading id="quote-dialog-title">{quote.offer.original_name}</Heading></div>{!standalone && <button type="button" autoFocus className="quote-close" onClick={onClose} aria-label="关闭报价详情"><X size={22} /></button>}</header>
-      <div className={`quote-detail-overview${sponsor ? " has-sponsor" : ""}`}>
+      <div className={`quote-detail-overview${sponsor ? " has-sponsor" : ""}${sponsor && sponsor.length > 1 ? " has-sponsor-group" : ""}`}>
         <div className="quote-detail-facts">
           <Caution offer={quote.offer} />
           {quote.offer.low_price_warning && <p className="quote-detail-warning">{quote.offer.low_price_warning}</p>}
           <p className="quote-detail-terms">质保：{WARRANTY_LABELS[quote.offer.warranty] || quote.offer.warranty} · {quote.offer.auto_delivery === true ? "自动发货" : quote.offer.auto_delivery === false ? "人工交付" : "交付方式未提供"}</p>
         </div>
-        {sponsor && <aside className="quote-detail-sponsor" aria-label="赞助内容" data-placement={sponsor.placement}><SponsorCard item={sponsor} variant="compact" /></aside>}
+        {sponsor && <SponsorGroup items={sponsor} className="quote-detail-sponsor" />}
       </div>
       {view === "description" ? <>{descriptionSection}{shopSection}</> : <>{shopSection}{descriptionSection}</>}
     </div>;
@@ -180,5 +180,5 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
   } else {
     body = <div className="quote-directory">{quotes.map((quote) => <article className="quote-directory-entry" key={quote.offer.id}><div className="quote-directory-product"><PlatformIcon platform={quoteBrand(quote.slug)} size={26} />{identity(quote)}</div><div className="quote-directory-meta">{shop(quote)}{stock(quote)}{heat(quote)}{updated(quote)}</div><aside>{price(quote)}{purchase(quote)}{more(quote)}</aside></article>)}</div>;
   }
-  return <div className={`brand-quotes brand-quotes-${SITE_ID}`}><p className={SITE_ID === "pricememo" ? "sr-only" : "quote-data-note"}>价格与库存对应展示店铺。热度按{grouped ? "每组同款商品" : "每条店铺报价"}统计近 7 天原站访问次数，非销量。</p>{!isMarketTable && !(selected && contextAds?.detail) && contextAds?.feed && <aside className="context-sponsor-feed" aria-label="赞助内容" data-placement={contextAds.feed.placement}><SponsorCard item={contextAds.feed} variant="inline" /></aside>}{body}{footer}{selected && <QuoteDetails quote={selected.quote} view={selected.view} snapshotId={snapshotId} filterQuery={filterQuery} sponsor={contextAds?.detail || (isMarketTable ? contextAds?.feed : undefined)} onClose={() => setSelected(null)} />}</div>;
+  return <div className={`brand-quotes brand-quotes-${SITE_ID}`}><p className={SITE_ID === "pricememo" ? "sr-only" : "quote-data-note"}>价格与库存对应展示店铺。热度按{grouped ? "每组同款商品" : "每条店铺报价"}统计近 7 天原站访问次数，非销量。</p>{!isMarketTable && !(selected && contextAds?.detail) && contextAds?.feed && <SponsorGroup items={contextAds.feed} className="context-sponsor-feed" variant="inline" />}{body}{footer}{selected && <QuoteDetails quote={selected.quote} view={selected.view} snapshotId={snapshotId} filterQuery={filterQuery} sponsor={contextAds?.detail || (isMarketTable ? contextAds?.feed : undefined)} onClose={() => setSelected(null)} />}</div>;
 }

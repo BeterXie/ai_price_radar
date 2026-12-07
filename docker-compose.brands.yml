@@ -1,7 +1,10 @@
 # Apply after docker-compose.yml and docker-compose.pricememo.yml.
-# Each frontend artifact is built from the same release with its own SITE_ID.
+# Retired on 2026-12-06. Keep definitions for explicit recovery only.
+# The default stack must not restart these sites.
 x-brand-web: &brand-web
-  restart: unless-stopped
+  profiles: [retired-brands]
+  scale: 0
+  restart: "no"
   mem_limit: 384m
   cpu_shares: 512
   extra_hosts:

@@ -16,21 +16,26 @@ function catalogSponsor(items: AdSlotPublic[], brand: string): AdSlotPublic | un
   };
 }
 
+function catalogSponsors(items: AdSlotPublic[], brand: string): AdSlotPublic[] | undefined {
+  const selected = items.map((item) => catalogSponsor([item], brand)).filter((item): item is AdSlotPublic => Boolean(item)).slice(0, 4);
+  return selected.length ? selected : undefined;
+}
+
 /** Brand targeting is resolved on the server, including product detail routes. */
 export async function getContextualAds(brand: string, fallbackPlacement?: AdPlacement): Promise<ContextualAds> {
   if (brand === "Claude" || brand === "OpenAI" || brand === "Gemini") {
     const prefix = brand.toLowerCase();
     const [feed, detail, fallback] = await Promise.all([
-      getAdSlots(`${prefix}_feed`, 1),
-      getAdSlots(`${prefix}_detail`, 1),
+      getAdSlots(`${prefix}_feed`, 4),
+      getAdSlots(`${prefix}_detail`, 4),
       fallbackPlacement ? getAdSlots(fallbackPlacement, 6) : Promise.resolve(null),
     ]);
-    const feedItem = catalogSponsor(feed.items, brand) || catalogSponsor(fallback?.items || [], brand);
-    const detailItem = catalogSponsor(detail.items, brand);
+    const feedItem = catalogSponsors(feed.items, brand) || catalogSponsors(fallback?.items || [], brand);
+    const detailItem = catalogSponsors(detail.items, brand);
     const toolbar = feedItem || detailItem;
     return { feed: feedItem, detail: detailItem, ...(fallbackPlacement ? { toolbar } : {}) };
   }
   if (!fallbackPlacement) return {};
-  const item = catalogSponsor((await getAdSlots(fallbackPlacement, 6)).items, brand);
+  const item = catalogSponsors((await getAdSlots(fallbackPlacement, 6)).items, brand);
   return { feed: item, toolbar: item };
 }

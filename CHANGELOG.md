@@ -2,6 +2,34 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.120] - 2026-12-07
+
+- Generate and cache skill/article HTML with ISR. Editorial changes queue authenticated invalidation and prewarming, including rename, withdrawal and deletion; failed work is retried without losing concurrent edits.
+- Separate browser view/copy counts from content reads and editorial timestamps. Add article dates, cover metadata and BlogPosting/Breadcrumb structured data.
+- Render ordered compact sponsor groups in OpenAI/Gemini catalogues and quote details. Add DStar campaign tooling and styling with the specified referral/promo URL, homepage third and relay fourth.
+- No database migration or crawler/pipeline changes. Configure the independent API/Web publication secret and rebuild existing article pages after switching Web.
+
+## [3.9.119] - 2026-12-07
+
+- Preserve the verified `.com.cn` origin when rendering an official 16688 vanity shop link. Intake normalization and numeric merchant identities remain unchanged.
+
+## [3.9.118] - 2026-12-07
+
+- Preserve an operator-verified official 16688 shop alias across subsequent imports while keeping the existing numeric merchant identity and refreshing prices, stock and products normally.
+- Retain the retirement of the four standalone brand sites and their removal from availability monitoring.
+- No database migration. Rebuild the importer and verify a full publication before completing release acceptance.
+
+## [3.9.117] - 2026-12-03
+
+- Complete the 16688 API-origin correction in candidate qualification as well as intake detection and collection.
+- Allow bounded official shop listings up to 5 MiB with a 20 MiB task budget, matching the collector's existing limits. Verified large storefronts exceeded the detector's 1 MiB limit; unrelated sources retain their original limits and all requests retain deadlines, pacing and TLS checks.
+
+## [3.9.116] - 2026-12-03
+
+- Read 16688 shop APIs directly from their verified official `.com.cn` endpoint after `.store` began returning redirects. Preserve `.store` source identities, existing merchant IDs and the no-redirect policy.
+- Permit the exact official API hostname through the isolated collector proxy's TLS rules; preserve credential, public-IP, port and certificate checks.
+- Complete LDXP intake transitions after successful inventory publication, including the single-source publication command; dry runs and failed publications cannot mark shops onboarded.
+
 ## [3.9.115] - 2026-12-02
 
 - Make the skill/article return link and skill error-page return link native browser navigations, so a stalled client router cannot leave these exits unresponsive.

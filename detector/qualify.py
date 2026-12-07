@@ -10,7 +10,7 @@ from typing import Any
 
 from currencies import normalize_currency
 from price_radar_http import PinnedHTTPSClient, PinnedResponse
-from price_radar_http.platform_16688 import HOSTS as PLATFORM_16688_HOSTS, canonical_url as canonical_16688_url
+from price_radar_http.platform_16688 import API_ORIGIN as PLATFORM_16688_API_ORIGIN, HOSTS as PLATFORM_16688_HOSTS, canonical_url as canonical_16688_url
 
 from probe import probe_source, schema_service_products
 from sitemap import product_page_urls, sitemap_locations
@@ -288,7 +288,7 @@ def _16688_qualify(source_url: str, client: PinnedHTTPSClient) -> QualificationR
         if not PLATFORM_16688_CODE.fullmatch(goods_no):
             raise ValueError("16688 goods code is invalid")
         detail_response = client.post_json(
-            f"{origin}/shopApi/goods/detail",
+            f"{PLATFORM_16688_API_ORIGIN}/shopApi/goods/detail",
             {"goods_no": goods_no},
         )
         detail_doc = _json(detail_response)
@@ -305,7 +305,7 @@ def _16688_qualify(source_url: str, client: PinnedHTTPSClient) -> QualificationR
         canonical_source_url = source_url
 
     response = client.post_json(
-        f"{origin}/shopApi/goods/list",
+        f"{PLATFORM_16688_API_ORIGIN}/shopApi/goods/list",
         {"shop_no": shop_no, "sort": "default"},
     )
     document = _json(response)

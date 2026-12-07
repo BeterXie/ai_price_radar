@@ -1,5 +1,9 @@
 # 生产快速部署
 
+v3.9.120 无数据库迁移：按 ARTICLE_PUBLICATION.md 配置独立 CONTENT_REVALIDATE_KEY（API/Web 相同，至少32个可打印非空白ASCII字符），CONTENT_WEB_URL=http://172.18.0.4:3000。
+切换 Web 后通过管理接口 `/api/v1/admin/skill-publications/rebuild` 排队生成历史文章，等待 `/api/v1/admin/skill-publications` 的 pending 清空。
+执行 DStar 赞助配置脚本前保存其要求的独立备份，核对首页第三、中转站第四与 OpenAI/Gemini 局部多卡片顺序。保持四个品牌站停机。
+
 v3.9.114 将 16688 官方域名切换为 www.16688.store，无表结构变化。按 COLLECTOR_DEPLOY.md
 同步更新主站 API、importer、crawler、两地 detector、Oracle collector 及 egress-gateway；保留已上线 v3.9.110 的代理和六小时缓存。等待当前采集批次发布结束后，
 同步两端 COLLECTOR_RELEASE=3.9.114。暂停检测、发现及发布写入，备份后使用新 API 镜像只读挂载源码，

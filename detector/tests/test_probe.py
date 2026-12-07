@@ -10,6 +10,7 @@ from probe import PinnedHTTPSClient, ProbeResponse, probe_source
 class StubClient:
     def __init__(self, responses):
         self.responses = iter(responses)
+        self.posts = []
 
     def normalize_url(self, value):
         return PinnedHTTPSClient.normalize_url(value)
@@ -18,6 +19,7 @@ class StubClient:
         return next(self.responses)
 
     def post_json(self, value, payload, *, accept="application/json"):
+        self.posts.append(value)
         return next(self.responses)
 
 
@@ -58,6 +60,10 @@ def test_detector_recognizes_16688_alias_and_normalizes_shop_number(host):
     assert result.source_url == result.source_key == "https://www.16688.store/shop/S343514"
     assert result.shop_name == "派大星（900多人群）"
     assert result.product_count == 2
+    assert client.posts == [
+        "https://www.16688.com.cn/shopApi/shop/detail",
+        "https://www.16688.com.cn/shopApi/goods/list",
+    ]
 
 
 def test_detector_recognizes_16688_goods_url_and_normalizes_to_shop_number():
@@ -71,6 +77,11 @@ def test_detector_recognizes_16688_goods_url_and_normalizes_to_shop_number():
     assert result.source_url == result.source_key == "https://www.16688.store/shop/S358780"
     assert result.shop_name == "千羽ai批发"
     assert result.product_count == 2
+    assert client.posts == [
+        "https://www.16688.com.cn/shopApi/goods/detail",
+        "https://www.16688.com.cn/shopApi/shop/detail",
+        "https://www.16688.com.cn/shopApi/goods/list",
+    ]
 
 
 def test_detector_recognizes_woocommerce_store_api_before_generic_json():

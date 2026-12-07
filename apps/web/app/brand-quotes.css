@@ -153,6 +153,8 @@ html[data-brand="aisi"] { --brand:#56633e;--brand-strong:#485632;--brand-soft:#e
 .quote-detail-facts { min-width:0; }
 .quote-detail-facts>:first-child { margin-top:0; }
 .quote-detail-sponsor { min-width:0; }
+.quote-detail-overview.has-sponsor-group { grid-template-columns: minmax(0,1fr); gap:12px; }
+.quote-detail-sponsor.sponsor-group .sponsor-compact { min-height: 112px; }
 .quote-dialog [role="alert"],.quote-dialog [role="status"] { font-size:13px;line-height:1.7;color:var(--muted); }
 .quote-dialog [role="alert"] button { text-decoration:underline;margin-left:8px; }
 .quote-shop-list li { display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px;min-height:60px;padding:8px 0;border-block-end:1px solid var(--line); }

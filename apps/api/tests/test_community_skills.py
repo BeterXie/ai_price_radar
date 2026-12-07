@@ -17,6 +17,7 @@ from app.routers.admin import (
 from app.routers.public import (
     public_community_skill_copy,
     public_community_skill_detail,
+    public_community_skill_view,
     public_community_skills,
 )
 from app.schemas import AdminCommunitySkillCreate, AdminCommunitySkillUpdate
@@ -87,10 +88,10 @@ def test_seed_and_public_community_skills(db_session: Session):
     assert tag_res.total >= 1
     assert any("UI 审美" in item.tags for item in tag_res.items)
 
-    # 5. Detail view and view count increment
+    # Content reads and static prewarming do not count browser visits.
     detail = public_community_skill_detail(slug="pelican-bicycle-benchmark", db=db_session)
     assert detail.slug == "pelican-bicycle-benchmark"
-    assert detail.view_count == 1
+    assert detail.view_count == 0
     assert detail.related_product is not None
     assert detail.related_product.slug == "chatgpt-plus"
 
@@ -103,9 +104,9 @@ def test_seed_and_public_community_skills(db_session: Session):
     product.is_visible = True
     db_session.commit()
 
-    # The hidden-product check above is also a public detail view.
+    public_community_skill_view(slug="pelican-bicycle-benchmark", db=db_session)
     detail2 = public_community_skill_detail(slug="pelican-bicycle-benchmark", db=db_session)
-    assert detail2.view_count == 3
+    assert detail2.view_count == 1
 
     # 6. Copy count increment
     copy_res = public_community_skill_copy(slug="pelican-bicycle-benchmark", db=db_session)

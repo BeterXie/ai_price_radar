@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 from typing import Any
 
 from price_radar_http import PinnedHTTPSClient, PinnedResponse as ProbeResponse
-from price_radar_http.platform_16688 import HOSTS as PLATFORM_16688_HOSTS, canonical_url as canonical_16688_url
+from price_radar_http.platform_16688 import API_ORIGIN as PLATFORM_16688_API_ORIGIN, HOSTS as PLATFORM_16688_HOSTS, canonical_url as canonical_16688_url
 from sitemap import product_links, product_page_urls, sitemap_locations
 from storefront_catalog import is_storefront_catalog, normalize_storefront_catalog, storefront_name
 
@@ -166,7 +166,7 @@ def _probe_16688(
     host = (parsed.hostname or "").casefold()
     origin = urllib.parse.urlunsplit(("https", host, "", "", ""))
     detail = _json(client.post_json(
-        f"{origin}/shopApi/shop/detail",
+        f"{PLATFORM_16688_API_ORIGIN}/shopApi/shop/detail",
         {"shop_no": requested_shop_no},
     ))
     if not isinstance(detail, dict) or detail.get("code") != 1 or not isinstance(detail.get("data"), dict):
@@ -176,7 +176,7 @@ def _probe_16688(
     if not PLATFORM_16688_CODE.fullmatch(shop_no):
         raise ValueError("16688 shop detail returned an invalid shop number")
     listing = _json(client.post_json(
-        f"{origin}/shopApi/goods/list",
+        f"{PLATFORM_16688_API_ORIGIN}/shopApi/goods/list",
         {"shop_no": shop_no, "sort": "default"},
     ))
     if not isinstance(listing, dict) or listing.get("code") != 1:
@@ -197,10 +197,8 @@ def _probe_16688_goods(
 ) -> ProbeResult:
     if not PLATFORM_16688_CODE.fullmatch(goods_no):
         raise ValueError("16688 goods code is invalid")
-    host = (parsed.hostname or "").casefold()
-    origin = urllib.parse.urlunsplit(("https", host, "", "", ""))
     detail = _json(client.post_json(
-        f"{origin}/shopApi/goods/detail",
+        f"{PLATFORM_16688_API_ORIGIN}/shopApi/goods/detail",
         {"goods_no": goods_no},
     ))
     if not isinstance(detail, dict) or detail.get("code") != 1 or not isinstance(detail.get("data"), dict):

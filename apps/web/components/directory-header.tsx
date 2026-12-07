@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import {
   ArrowRight, ArrowsDownUp, Bell, BookOpen, CaretDown, ChartLineDown,
   Flask, GithubLogo, List, Plugs, Storefront, X,
@@ -13,17 +13,30 @@ import { BRAND } from "@/lib/brands";
 import { GITHUB_REPOSITORY_URL } from "@/lib/community";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-export function DirectoryHeader({ account, relayHubEnabled, advertiseEnabled, children }: {
+type HeaderProps = {
   account: ReactNode;
   relayHubEnabled: boolean;
   advertiseEnabled: boolean;
   children: ReactNode;
-}) {
-  const pathname = usePathname();
+};
+
+export function DirectoryHeader(props: HeaderProps) {
+  return <Suspense fallback={<DirectoryHeaderContent {...props} queryString="" />}>
+    <DirectoryHeaderQuery {...props} />
+  </Suspense>;
+}
+
+function DirectoryHeaderQuery(props: HeaderProps) {
   const query = useSearchParams();
+  return <DirectoryHeaderContent {...props} queryString={query.toString()} />;
+}
+
+function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, children, queryString }: HeaderProps & { queryString: string }) {
+  const pathname = usePathname();
+  const query = new URLSearchParams(queryString);
   const menu = useRef<HTMLDetailsElement>(null);
   const closeMenu = () => { if (menu.current) menu.current.open = false; };
-  useEffect(closeMenu, [pathname, query]);
+  useEffect(closeMenu, [pathname, queryString]);
 
   let current = pathname;
   if (pathname === "/alerts") current = `/alerts?view=${alertView(query.get("view"))}`;

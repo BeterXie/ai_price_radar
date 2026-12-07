@@ -5,7 +5,7 @@ import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { notFound } from "next/navigation";
 import { ArrowRight, ArrowUpRight, Check } from "@phosphor-icons/react/ssr";
 import { AdSlot } from "@/components/ad-slot";
-import { SponsorCard } from "@/components/sponsor-card";
+import { SponsorGroup } from "@/components/sponsor-group";
 import { OfferGroupTable } from "@/components/offer-table";
 import { OfferScopeControls } from "@/components/offer-scope-controls";
 import { PlatformIcon } from "@/components/platform-icon";
@@ -155,9 +155,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
     <div className="directory-source-line">
       {sourceNavigation}
       {sponsor && (
-        <aside className="directory-sponsor" aria-label="赞助内容" data-placement={sponsor.placement}>
-          <SponsorCard item={sponsor} variant="compact" />
-        </aside>
+        <SponsorGroup items={sponsor} className="directory-sponsor" />
       )}
     </div>
   );
