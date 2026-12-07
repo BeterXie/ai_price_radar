@@ -1,0 +1,11 @@
+[Unit]
+Description=Prune expired public snapshots every fifteen minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+AccuracySec=30s
+Unit=ai-price-radar-snapshot-retention.service
+
+[Install]
+WantedBy=timers.target

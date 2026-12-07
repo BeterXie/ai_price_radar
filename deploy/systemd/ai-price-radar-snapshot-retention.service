@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep one day of PriceMemo public snapshots
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/ai-price-radar-v3
+ExecStart=/usr/bin/python3 scripts/prune_public_snapshots.py --data-dir apps/web/public/data --lock-file data/crawler/.refresh.lock --apply
+TimeoutStartSec=5min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
