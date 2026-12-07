@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -47,11 +48,17 @@ def chat(tmp_path, monkeypatch):
     }
     data = {"search_schema_version": 1, "stale_offer_hours": 72, "snapshot_id": "1", "published_at": now, "products": [product], "offer_count": len(offers)}
     def publish(snapshot_id="1"):
+        pointer = tmp_path / "latest.json"
+        previous_mtime = pointer.stat().st_mtime_ns if pointer.exists() else 0
         data["snapshot_id"] = snapshot_id
         directory = tmp_path / "v1" / "snapshots"
         directory.mkdir(parents=True, exist_ok=True)
         (directory / f"{snapshot_id}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        (tmp_path / "latest.json").write_text(json.dumps({"snapshot_id": snapshot_id}), encoding="utf-8")
+        pointer.write_text(json.dumps({"snapshot_id": snapshot_id}), encoding="utf-8")
+        # Consecutive test publications may share a Windows clock tick and size.
+        # Model separate production generations without sleeping in the tests.
+        modified = max(pointer.stat().st_mtime_ns, previous_mtime + 1_000_000_000)
+        os.utime(pointer, ns=(modified, modified))
     publish()
     return bot, data, publish, store
 
