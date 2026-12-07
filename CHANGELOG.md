@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.121] - 2026-12-07
+
+- Fix missing relay sponsor cards when EasyList's generic `.ad-slot` or `.ad-card` cosmetic filters are enabled. Prefix the shared presentation classes and matching responsive styles; keep sponsorship disclosures, configured links, placement order and admin controls.
+- No database migration, crawler, pipeline or campaign-data changes. Rewarm article pages after replacing Web as documented in ARTICLE_PUBLICATION.md.
+
 ## [3.9.120] - 2026-12-07
 
 - Generate and cache skill/article HTML with ISR. Editorial changes queue authenticated invalidation and prewarming, including rename, withdrawal and deletion; failed work is retried without losing concurrent edits.

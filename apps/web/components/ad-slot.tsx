@@ -10,6 +10,8 @@ import type { AdPlacement, AdSlotPublic } from "@/lib/types";
  * Renders nothing when the placement has no live slot, when ads are switched
  * off in the admin panel, or when the API is unreachable — an ad must never
  * cost a page its content. Every card carries a visible "广告 / 赞助" badge.
+ * Prefix presentation classes: EasyList's generic .ad-slot/.ad-card selectors
+ * otherwise hide the whole first-party partner directory, including its links.
  */
 export async function AdSlot({
   placement,
@@ -25,7 +27,7 @@ export async function AdSlot({
   const { items } = await getAdSlots(placement, limit);
   if (items.length === 0) return null;
   return (
-    <aside className={`ad-slot ad-slot-${variant} ${className}`.trim()} aria-label="赞助内容" data-placement={placement}>
+    <aside className={`pm-placement pm-placement-${variant} ${className}`.trim()} aria-label="赞助内容" data-placement={placement}>
       {items.map((item, index) => (
         variant === "intake" ? <SponsorCard key={item.id} item={item} variant="intake" /> :
           variant === "sponsor" ? <SponsorCard key={item.id} item={item} variant="banner" primary={index === 0} /> : <AdCard key={item.id} item={item} variant={variant} />
@@ -37,25 +39,25 @@ export async function AdSlot({
 function AdCard({ item, variant }: { item: AdSlotPublic; variant: "banner" | "compact" }) {
   const external = Boolean(item.link_url) && !item.link_url.startsWith("/");
   return (
-    <article className="ad-card">
+    <article className="pm-promo-card">
       {item.image_url ? (
-        <AdLink kind="ads" id={item.id} href={item.link_url} className="ad-card-media" ariaLabel={item.title}>
+        <AdLink kind="ads" id={item.id} href={item.link_url} className="pm-promo-card-media" ariaLabel={item.title}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={item.image_url} alt="" loading="lazy" decoding="async" />
         </AdLink>
       ) : null}
-      <div className="ad-card-body">
-        <p className="ad-card-meta">
+      <div className="pm-promo-card-body">
+        <p className="pm-promo-card-meta">
           <span className="ad-badge">{item.badge || "广告"}</span>
           {item.sponsor_name ? <span className="truncate">{item.sponsor_name}</span> : null}
         </p>
-        <h3 className="ad-card-title">
+        <h3 className="pm-promo-card-title">
           <AdLink kind="ads" id={item.id} href={item.link_url}>{item.title}</AdLink>
         </h3>
-        {item.description && variant === "banner" ? <p className="ad-card-desc">{item.description}</p> : null}
+        {item.description && variant === "banner" ? <p className="pm-promo-card-desc">{item.description}</p> : null}
       </div>
       {item.link_url ? (
-        <AdLink kind="ads" id={item.id} href={item.link_url} className="button-secondary tactile ad-card-cta">
+        <AdLink kind="ads" id={item.id} href={item.link_url} className="button-secondary tactile pm-promo-card-cta">
           {item.cta_text || "了解详情"}
           {external ? <ArrowSquareOut size={15} /> : null}
         </AdLink>
