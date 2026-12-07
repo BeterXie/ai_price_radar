@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.125] - 2026-12-08
+
+- Shorten the 2FA bulk-import button label to “批量导入” by removing the compatibility parenthetical. Import parsing and saved entries are unchanged.
+
 ## [3.9.124] - 2026-12-08
 
 - Keep only 24 hours of public snapshot JSON and catalog summaries, always protecting current catalog and alert references. Add a maintenance timer using the existing publication lock; a busy publisher defers cleanup.

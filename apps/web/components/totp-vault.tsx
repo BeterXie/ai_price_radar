@@ -1306,7 +1306,7 @@ export function TotpVault({
                     : "border border-[color:var(--line)] text-[color:var(--muted)] hover:text-[color:var(--ink)]"
                 }`}
               >
-                <UploadSimple size={14} /> 批量导入（兼容 2fa.fun 格式）
+                <UploadSimple size={14} /> 批量导入
               </button>
             </div>
           )}
