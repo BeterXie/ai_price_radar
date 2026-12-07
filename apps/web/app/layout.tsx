@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
@@ -8,7 +7,7 @@ import "./brand-quotes.css";
 import "./directory.css";
 import "./management.css";
 import { BRAND, IS_PRIMARY_SITE, SITE_ID } from "@/lib/brands";
-import { getSiteSettings } from "@/lib/site-content";
+import { getShellMeta, getShellSettings } from "@/lib/site-shell";
 import { BackToTop } from "@/components/back-to-top";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -18,14 +17,13 @@ import { LuckyCouponDrop } from "@/components/lucky-coupon-drop";
 import { SiteNoticePrompt } from "@/components/site-notice";
 import { SiteStructuredData } from "@/components/structured-data";
 import { AnalyticsPageBoundary, SiteAnalytics } from "@/components/site-analytics";
-import { getMeta } from "@/lib/api";
 import { getSearchEngineVerificationMetadata } from "@/lib/search-engine-verification";
 import { SITE_URL } from "@/lib/site";
 import { THEME_COOKIE } from "@/lib/theme";
 import { version } from "@/package.json";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = await getSiteSettings().catch(() => null);
+  const settings = await getShellSettings().catch(() => null);
   const existingVerification = IS_PRIMARY_SITE ? getSearchEngineVerificationMetadata() : undefined;
   const verification = settings?.configured ? {
     ...(settings.google_verification ? { google: settings.google_verification } : {}),
@@ -68,14 +66,16 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const meta = await getMeta().catch(() => null);
-  const settings = await getSiteSettings().catch(() => null);
+  const meta = await getShellMeta().catch(() => null);
+  const settings = await getShellSettings().catch(() => null);
   const advertiseEnabled = Boolean(meta?.advertise_enabled);
   const relayHubEnabled = meta?.relay_hub_enabled !== false;
-  const theme = IS_PRIMARY_SITE && (await cookies()).get(THEME_COOKIE)?.value === "dark" ? "dark" : "light";
 
   return (
-    <html lang="zh-CN" data-brand={SITE_ID} data-theme={IS_PRIMARY_SITE ? theme : undefined} className={`${GeistSans.variable} ${GeistMono.variable}`}>
+    <html lang="zh-CN" data-brand={SITE_ID} data-theme={IS_PRIMARY_SITE ? "light" : undefined} suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
+      <head>
+        {IS_PRIMARY_SITE && <script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=document.cookie.split('; ').includes('${THEME_COOKIE}=dark')?'dark':'light'}catch{}` }} />}
+      </head>
       <body>
         <SiteStructuredData />
         <SiteAnalytics {...(settings?.configured ? { measurementId: settings.ga_measurement_id, baiduId: settings.baidu_analytics_id } : IS_PRIMARY_SITE ? {} : { measurementId: "", baiduId: "" })} />

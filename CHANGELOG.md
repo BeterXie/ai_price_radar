@@ -2,6 +2,13 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.120] - 2026-12-07
+
+- Generate and cache skill/article HTML with ISR. Editorial changes queue authenticated invalidation and prewarming, including rename, withdrawal and deletion; failed work is retried without losing concurrent edits.
+- Separate browser view/copy counts from content reads and editorial timestamps. Add article dates, cover metadata and BlogPosting/Breadcrumb structured data.
+- Render ordered compact sponsor groups in OpenAI/Gemini catalogues and quote details. Add DStar campaign tooling and styling with the specified referral/promo URL, homepage third and relay fourth.
+- No database migration or crawler/pipeline changes. Configure the independent API/Web publication secret and rebuild existing article pages after switching Web.
+
 ## [3.9.119] - 2026-12-07
 
 - Preserve the verified `.com.cn` origin when rendering an official 16688 vanity shop link. Intake normalization and numeric merchant identities remain unchanged.
