@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.119] - 2026-12-07
+
+- Preserve the verified `.com.cn` origin when rendering an official 16688 vanity shop link. Intake normalization and numeric merchant identities remain unchanged.
+
 ## [3.9.118] - 2026-12-07
 
 - Preserve an operator-verified official 16688 shop alias across subsequent imports while keeping the existing numeric merchant identity and refreshing prices, stock and products normally.
