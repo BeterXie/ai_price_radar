@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.124] - 2026-12-08
+
+- Keep only 24 hours of public snapshot JSON and catalog summaries, always protecting current catalog and alert references. Add a maintenance timer using the existing publication lock; a busy publisher defers cleanup.
+- Expired snapshot URLs return 404 after removal. Current quotes, database history, article caches and backups are retained.
+
 ## [3.9.123] - 2026-12-07
 
 - Add a third-party shop risk disclaimer modal (with a daily "今日不再提醒" preference and middle-click interception) before opening external third-party shop and offer links.
