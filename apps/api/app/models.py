@@ -20,6 +20,8 @@ class Shop(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     token: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     name: Mapped[str] = mapped_column(Text, default="")
+    custom_name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
     source_url: Mapped[str] = mapped_column(Text)
     platform: Mapped[str] = mapped_column(String(50), default="ldxp", index=True)
     source_score: Mapped[int] = mapped_column(Integer, default=0)
@@ -221,6 +223,10 @@ class SourceIntake(Base):
     source_key: Mapped[str] = mapped_column(String(300))
     source_url: Mapped[str] = mapped_column(Text)
     shop_name: Mapped[str] = mapped_column(Text, default="")
+    shop_description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    submitted_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     contact_email: Mapped[str] = mapped_column(String(200))
     note: Mapped[str] = mapped_column(Text, default="")
     origin: Mapped[str] = mapped_column(String(30), default="manual", index=True)
@@ -425,6 +431,30 @@ class User(Base):
     product_subscriptions: Mapped[list[UserProductSubscription]] = relationship(back_populates="user", cascade="all, delete-orphan")
     coupons: Mapped[list[ShopCoupon]] = relationship(back_populates="assigned_user")
     action_logs: Mapped[list[UserActionLog]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    totp_entries: Mapped[list[UserTotpEntry]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class UserTotpEntry(Base):
+    """Encrypted TOTP (Google Authenticator) entries synced for a signed-in user."""
+
+    __tablename__ = "user_totp_entries"
+    __table_args__ = (
+        UniqueConstraint("user_id", "secret_fingerprint", name="uq_user_totp_user_secret"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    issuer: Mapped[str] = mapped_column(String(120), default="")
+    encrypted_secret: Mapped[str] = mapped_column(Text)
+    secret_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    digits: Mapped[int] = mapped_column(Integer, default=6)
+    period: Mapped[int] = mapped_column(Integer, default=30)
+    note: Mapped[str] = mapped_column(String(240), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="totp_entries")
 
 
 class UserSession(Base):

@@ -110,6 +110,7 @@ export default async function ShopPage({ params, searchParams }: ShopPageProps) 
       <PageHero
         eyebrow={`公开来源 · ${shop.source_platform_label}`}
         title={shop.name}
+        description={shop.description ? shop.description : undefined}
         compact
         meta={
           <>
@@ -128,7 +129,7 @@ export default async function ShopPage({ params, searchParams }: ShopPageProps) 
             <span>最近观测：{exactTime(shop.last_seen_at)}</span>
           </>
         }
-        actions={<ShopVisitButton shopToken={shop.token} sourceUrl={shop.source_url} />}
+        actions={<ShopVisitButton shopToken={shop.token} sourceUrl={shop.source_url} shopName={shop.name} />}
       />
       <section className="evidence-callout mt-6">
         <div className="flex items-center gap-3"><ShieldCheck size={22} /><div><p className="text-sm font-semibold">来源更新状态：{shop.source_health.score} / 100 · {shop.source_health.label}</p><p className="mt-1 text-xs leading-5 text-black/50">{shop.source_health.reasons.join("；")}。这里只说明页面能否正常更新，不代表商家信誉或交易安全。</p></div></div>

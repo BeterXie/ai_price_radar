@@ -154,6 +154,7 @@ export type GroupOffers = {
 export type ShopDetail = {
   token: string;
   name: string;
+  description?: string;
   source_url: string;
   platform: string;
   source_platform: string;
@@ -753,4 +754,97 @@ export type AdminBroadcastItem = {
   status: string;
   created_by: string;
   created_at: string;
+};
+
+export type UserTotpEntry = {
+  id: number;
+  name: string;
+  issuer: string;
+  secret: string;
+  digits: 6 | 8;
+  period: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UserTotpListOut = {
+  items: UserTotpEntry[];
+  count: number;
+};
+
+export type UserShopItem = {
+  intake_id: number;
+  source_url: string;
+  source_platform: string;
+  source_platform_label: string;
+  status: string;
+  workflow_status: string;
+  decision_note: string;
+  failure_reason: string;
+  product_count: number;
+  shop_token: string;
+  shop_url: string;
+  shop_name: string;
+  description: string;
+  shop_status: string;
+  shop_is_visible: boolean;
+  offer_count: number;
+  total_clicks: number;
+  last_success_at: string | null;
+  can_edit: boolean;
+  is_shop_linked: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UserShopListOut = {
+  items: UserShopItem[];
+  count: number;
+};
+
+export type UserRelayItem = {
+  id: number;
+  name: string;
+  url: string;
+  tagline: string;
+  description: string;
+  supported_models: string[];
+  groups: RelayGroup[];
+  price_note: string;
+  billing_note: string;
+  tags: string[];
+  base_url: string;
+  has_api_key: boolean;
+  probe_protocol: "openai" | "anthropic" | "gemini";
+  probe_model: string;
+  monitor_enabled: boolean;
+  review_status: string;
+  is_enabled: boolean;
+  is_sponsored: boolean;
+  click_count: number;
+  contact_email: string;
+  health?: RelayHealth;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type UserRelayListOut = {
+  items: UserRelayItem[];
+  count: number;
+};
+
+export type UserRelayUpdateInput = {
+  name?: string;
+  tagline?: string;
+  description?: string;
+  supported_models?: string[];
+  groups?: RelayGroup[];
+  price_note?: string;
+  billing_note?: string;
+  tags?: string[];
+  base_url?: string;
+  api_key?: string;
+  probe_protocol?: "openai" | "anthropic" | "gemini";
+  probe_model?: string;
 };

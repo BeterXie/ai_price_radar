@@ -2,6 +2,13 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.123] - 2026-12-07
+
+- Add a third-party shop risk disclaimer modal (with a daily "今日不再提醒" preference and middle-click interception) before opening external third-party shop and offer links.
+- Add a native browser WebCrypto RFC 6238 online 2FA authenticator (`/tools/2fa`) under the default-expanded "指南与工具" sidebar group, supporting custom labels, batch import, local browser cache, and AES-GCM encrypted cloud sync for signed-in accounts.
+- Add "我的 2FA 验证码", "我的店铺" (view intake/shop status and edit custom shop name and public description shown on `/shops/[token]`), and "我的中转站" (rotate encrypted probe API key and edit public profile, pricing, groups, and probe settings) to Personal Center (`/account`), matched by `submitted_by` or verified account email.
+- Includes idempotent database migration v30 (`scripts/migrate_user_2fa_and_selfservice_v30.py`) creating `user_totp_entries` and adding `shops.custom_name`, `shops.description`, `source_intakes.submitted_by`, and `source_intakes.shop_description`.
+
 ## [3.9.122] - 2026-12-07
 
 - Serve archived historical snapshots from gzip storage at their existing JSON URLs, with bounded streaming memory and conditional caching. Preserve plaintext output for clients and in-flight reads during archiving.

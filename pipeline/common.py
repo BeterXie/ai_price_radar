@@ -108,6 +108,8 @@ class Shop(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     token: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     name: Mapped[str] = mapped_column(Text, default="")
+    custom_name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
     source_url: Mapped[str] = mapped_column(Text)
     platform: Mapped[str] = mapped_column(String(50), default="ldxp")
     source_score: Mapped[int] = mapped_column(Integer, default=0)
@@ -857,7 +859,8 @@ def upsert_offer(
         db.add(shop); db.flush()
         if collected_new_shop_tokens is not None:
             collected_new_shop_tokens.add(token)
-    shop.name = str(record.get("shop_name") or shop.name or token)
+    if not (shop.custom_name or "").strip():
+        shop.name = str(record.get("shop_name") or shop.name or token)
     incoming_shop_url = str(record.get("shop_url") or shop.source_url)
     # Keep an operator-verified official vanity link on an existing numeric
     # shop identity. Collector records still use the numeric URL for identity

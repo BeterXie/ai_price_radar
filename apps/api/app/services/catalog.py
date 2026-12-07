@@ -494,7 +494,7 @@ def _offer_public(
         product_slug=product.slug if product and product.is_visible else "",
         product_name=product.display_name if product and product.is_visible else "",
         shop_token=offer.shop.token,
-        shop_name=offer.shop.name or offer.shop.token,
+        shop_name=offer.shop.custom_name or offer.shop.name or offer.shop.token,
         source_platform=public_source_platform(offer.shop.platform, offer.shop.source_url),
         source_platform_label=source_platform_label(offer.shop.platform, offer.shop.source_url),
         source_kind=source_kind(offer.shop.platform),
@@ -1704,7 +1704,8 @@ def get_shop_detail(
 
     return ShopDetail(
         token=shop.token,
-        name=shop.name or shop.token,
+        name=shop.custom_name or shop.name or shop.token,
+        description=shop.description or "",
         source_url=public_https_url_or_empty(shop.source_url),
         platform=public_source_platform(shop.platform, shop.source_url),
         source_platform=public_source_platform(shop.platform, shop.source_url),

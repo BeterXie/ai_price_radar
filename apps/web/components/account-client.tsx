@@ -12,6 +12,7 @@ import {
   Copy,
   Envelope,
   Gift,
+  Key,
   LockKey,
   SignOut,
   Sparkle,
@@ -22,8 +23,17 @@ import {
   SlidersHorizontal,
   Lightning,
 } from "@phosphor-icons/react";
-import type { UserProfileResponse, UserBotBinding, QQBotBindingStartResponse, ShopCoupon } from "@/lib/types";
+import type {
+  UserProfileResponse,
+  UserBotBinding,
+  QQBotBindingStartResponse,
+  ShopCoupon,
+  UserShopItem,
+  UserRelayItem,
+} from "@/lib/types";
 import {
+  AUTH_SWITCH_EVENT,
+  AUTH_EPOCH_STORAGE_KEY,
   fetchUserProfile,
   logout,
   startQQBotBinding,
@@ -32,11 +42,16 @@ import {
   unbindQQBot,
   bindCurrentLoggedInQQ,
   fetchUserCoupons,
+  fetchUserShops,
+  fetchUserRelays,
   redeemCoupon,
   setAccountPassword,
 } from "@/lib/auth-client";
 import { validatePasswordConfirmation } from "@/lib/password-policy";
 import { LoginModal } from "@/components/login-modal";
+import { TotpVault } from "@/components/totp-vault";
+import { AccountSelfServiceSections } from "@/components/account-selfservice-sections";
+import { handleShopOutboundAuxClick, handleShopOutboundClick } from "@/components/shop-risk-modal";
 
 export function AccountClient() {
   const [loading, setLoading] = useState(true);
@@ -46,6 +61,11 @@ export function AccountClient() {
   // Coupon wallet states
   const [coupons, setCoupons] = useState<ShopCoupon[]>([]);
   const [couponsLoading, setCouponsLoading] = useState(false);
+
+  // Merchant / Relay self-service states
+  const [myShops, setMyShops] = useState<UserShopItem[]>([]);
+  const [myRelays, setMyRelays] = useState<UserRelayItem[]>([]);
+  const [selfServiceLoading, setSelfServiceLoading] = useState(false);
   const [redeemCode, setRedeemCode] = useState("");
   const [redeemLoading, setRedeemLoading] = useState(false);
   const [redeemMsg, setRedeemMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -70,27 +90,158 @@ export function AccountClient() {
   const [pwMsg, setPwMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const authEpochRef = useRef(0);
+  const profileReqGenRef = useRef(0);
+  const selfServiceLoadGenRef = useRef(0);
+  const shopsReqGenRef = useRef(0);
+  const relaysReqGenRef = useRef(0);
+  const shopsInFlightRef = useRef(false);
+  const relaysInFlightRef = useRef(false);
+  const [shopsError, setShopsError] = useState<string | null>(null);
+  const [relaysError, setRelaysError] = useState<string | null>(null);
+
+  const reloadShops = () => {
+    const epoch = authEpochRef.current;
+    shopsReqGenRef.current += 1;
+    const shopsGen = shopsReqGenRef.current;
+    shopsInFlightRef.current = true;
+    setShopsError(null);
+    return fetchUserShops()
+      .then((res) => {
+        if (authEpochRef.current !== epoch || shopsReqGenRef.current !== shopsGen) return;
+        setMyShops(res.items || []);
+        setShopsError(null);
+      })
+      .catch(() => {
+        if (authEpochRef.current !== epoch || shopsReqGenRef.current !== shopsGen) return;
+        setShopsError("我的店铺");
+      })
+      .finally(() => {
+        if (authEpochRef.current === epoch && shopsReqGenRef.current === shopsGen) {
+          shopsInFlightRef.current = false;
+        }
+      });
+  };
+
+  const reloadRelays = () => {
+    const epoch = authEpochRef.current;
+    relaysReqGenRef.current += 1;
+    const relaysGen = relaysReqGenRef.current;
+    relaysInFlightRef.current = true;
+    setRelaysError(null);
+    return fetchUserRelays()
+      .then((res) => {
+        if (authEpochRef.current !== epoch || relaysReqGenRef.current !== relaysGen) return;
+        setMyRelays(res.items || []);
+        setRelaysError(null);
+      })
+      .catch(() => {
+        if (authEpochRef.current !== epoch || relaysReqGenRef.current !== relaysGen) return;
+        setRelaysError("我的中转站");
+      })
+      .finally(() => {
+        if (authEpochRef.current === epoch && relaysReqGenRef.current === relaysGen) {
+          relaysInFlightRef.current = false;
+        }
+      });
+  };
+
+  const loadSelfService = () => {
+    const epoch = authEpochRef.current;
+    selfServiceLoadGenRef.current += 1;
+    const loadGen = selfServiceLoadGenRef.current;
+    setSelfServiceLoading(true);
+    Promise.allSettled([reloadShops(), reloadRelays()]).finally(() => {
+      if (authEpochRef.current === epoch && selfServiceLoadGenRef.current === loadGen) {
+        setSelfServiceLoading(false);
+      }
+    });
+  };
 
   const loadData = async () => {
+    const epoch = authEpochRef.current;
+    profileReqGenRef.current += 1;
+    const reqGen = profileReqGenRef.current;
     setLoading(true);
     try {
       const data = await fetchUserProfile();
+      if (authEpochRef.current !== epoch || profileReqGenRef.current !== reqGen) return;
       setProfile(data);
       if (data?.user) {
         fetchUserCoupons()
-          .then((res) => setCoupons(res.items || []))
-          .catch(() => setCoupons([]));
+          .then((res) => {
+            if (authEpochRef.current === epoch && profileReqGenRef.current === reqGen) {
+              setCoupons(res.items || []);
+            }
+          })
+          .catch(() => {
+            if (authEpochRef.current === epoch && profileReqGenRef.current === reqGen) {
+              setCoupons([]);
+            }
+          });
+        loadSelfService();
       }
     } catch {
+      if (authEpochRef.current !== epoch || profileReqGenRef.current !== reqGen) return;
       setProfile(null);
       setCoupons([]);
+      setMyShops([]);
+      setMyRelays([]);
+      setShopsError(null);
+      setRelaysError(null);
     } finally {
-      setLoading(false);
+      if (authEpochRef.current === epoch && profileReqGenRef.current === reqGen) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadData();
+    const handleAuthShift = () => {
+      // Immediately invalidate all in-flight operations and clear all account-private UI state
+      // on login/logout or cross-tab account switch, then reload the current authenticated session.
+      authEpochRef.current += 1;
+      selfServiceLoadGenRef.current += 1;
+      shopsReqGenRef.current += 1;
+      relaysReqGenRef.current += 1;
+      shopsInFlightRef.current = false;
+      relaysInFlightRef.current = false;
+      setProfile(null);
+      setCoupons([]);
+      setMyShops([]);
+      setMyRelays([]);
+      setShopsError(null);
+      setRelaysError(null);
+      setSelfServiceLoading(false);
+      setBindSession(null);
+      setQrDataUrl(null);
+      setBindStarting(false);
+      setBindError(null);
+      setBindSuccess(null);
+      setPrefSaving(false);
+      setShowPasswordForm(false);
+      setPwCurrent("");
+      setPwNew("");
+      setPwConfirm("");
+      setPwSaving(false);
+      setPwMsg(null);
+      setRedeemCode("");
+      setRedeemLoading(false);
+      setRedeemMsg(null);
+      void loadData();
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === AUTH_EPOCH_STORAGE_KEY) {
+        handleAuthShift();
+      }
+    };
+    window.addEventListener(AUTH_SWITCH_EVENT, handleAuthShift);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(AUTH_SWITCH_EVENT, handleAuthShift);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   // Generate QR Code data URL when session starts
@@ -173,25 +324,30 @@ export function AccountClient() {
   };
 
   const handleStartBind = async () => {
+    const epoch = authEpochRef.current;
     setBindStarting(true);
     setBindError(null);
     setBindSuccess(null);
     try {
       const session = await startQQBotBinding();
+      if (authEpochRef.current !== epoch) return;
       setBindSession(session);
     } catch (err: any) {
+      if (authEpochRef.current !== epoch) return;
       setBindError(err.message || "生成二维码失败");
     } finally {
-      setBindStarting(false);
+      if (authEpochRef.current === epoch) setBindStarting(false);
     }
   };
 
   const handleBindCurrentQQ = async () => {
+    const epoch = authEpochRef.current;
     setBindStarting(true);
     setBindError(null);
     setBindSuccess(null);
     try {
       const res = await bindCurrentLoggedInQQ();
+      if (authEpochRef.current !== epoch) return;
       if (res.success) {
         // Switching binding method must stop the hidden QR session, otherwise
         // it keeps polling and can report EXPIRED after this binding succeeded.
@@ -200,34 +356,41 @@ export function AccountClient() {
         loadData();
       }
     } catch (err: any) {
+      if (authEpochRef.current !== epoch) return;
       setBindError(err.message || "绑定失败");
     } finally {
-      setBindStarting(false);
+      if (authEpochRef.current === epoch) setBindStarting(false);
     }
   };
 
   const handleTogglePref = async (field: "notify_price_drop" | "notify_price_hike" | "is_active", currentVal: boolean) => {
     if (!profile?.qq_bot_binding || prefSaving) return;
+    const epoch = authEpochRef.current;
     setPrefSaving(true);
     try {
       const updated = await updateQQNotificationPreferences({
         [field]: !currentVal,
       });
+      if (authEpochRef.current !== epoch) return;
       setProfile((prev) => (prev ? { ...prev, qq_bot_binding: updated } : null));
     } catch (err: any) {
+      if (authEpochRef.current !== epoch) return;
       alert(err.message || "更新设置失败");
     } finally {
-      setPrefSaving(false);
+      if (authEpochRef.current === epoch) setPrefSaving(false);
     }
   };
 
   const handleUnbind = async () => {
     if (!confirm("确定要解绑 QQ 机器人吗？解绑后将无法收到价格变动推送。")) return;
+    const epoch = authEpochRef.current;
     try {
       await unbindQQBot();
+      if (authEpochRef.current !== epoch) return;
       setBindSuccess("已成功解绑 QQ 机器人");
       loadData();
     } catch (err: any) {
+      if (authEpochRef.current !== epoch) return;
       alert(err.message || "解绑失败");
     }
   };
@@ -242,6 +405,7 @@ export function AccountClient() {
 
   const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    const epoch = authEpochRef.current;
     const hasPassword = Boolean(profile?.user?.has_password);
     if (hasPassword && !pwCurrent) {
       setPwMsg({ type: "error", text: "请输入当前密码" });
@@ -260,6 +424,7 @@ export function AccountClient() {
           ? { password: pwNew, current_password: pwCurrent }
           : { password: pwNew }
       );
+      if (authEpochRef.current !== epoch) return;
       if (result.success) {
         setPwMsg({ type: "success", text: result.message });
         setPwCurrent("");
@@ -269,14 +434,16 @@ export function AccountClient() {
         setShowPasswordForm(false);
         // Refresh has_password (and keep the success banner from the form).
         const data = await fetchUserProfile();
+        if (authEpochRef.current !== epoch) return;
         setProfile(data);
       } else {
         setPwMsg({ type: "error", text: result.message });
       }
     } catch (err: any) {
+      if (authEpochRef.current !== epoch) return;
       setPwMsg({ type: "error", text: err.message || "密码保存失败，请稍后重试" });
     } finally {
-      setPwSaving(false);
+      if (authEpochRef.current === epoch) setPwSaving(false);
     }
   };
 
@@ -284,11 +451,13 @@ export function AccountClient() {
     e.preventDefault();
     const trimmed = redeemCode.trim();
     if (!trimmed) return;
+    const epoch = authEpochRef.current;
     setRedeemLoading(true);
     setRedeemMsg(null);
     let redeemed = false;
     try {
       const res = await redeemCoupon(trimmed);
+      if (authEpochRef.current !== epoch) return;
       if (res.success) {
         redeemed = true;
         setRedeemMsg({ type: "success", text: res.message });
@@ -298,8 +467,10 @@ export function AccountClient() {
         // are already allocated server-side).
         try {
           const updated = await fetchUserCoupons();
+          if (authEpochRef.current !== epoch) return;
           setCoupons(updated.items || []);
         } catch {
+          if (authEpochRef.current !== epoch) return;
           setRedeemMsg({
             type: "success",
             text: `${res.message}（卡包刷新失败，请手动刷新页面查看）`,
@@ -309,11 +480,12 @@ export function AccountClient() {
         setRedeemMsg({ type: "error", text: res.message });
       }
     } catch (err: any) {
+      if (authEpochRef.current !== epoch) return;
       if (!redeemed) {
         setRedeemMsg({ type: "error", text: err.message || "兑换失败，请稍后重试" });
       }
     } finally {
-      setRedeemLoading(false);
+      if (authEpochRef.current === epoch) setRedeemLoading(false);
     }
   };
 
@@ -565,6 +737,59 @@ export function AccountClient() {
         ) : null}
       </section>
 
+      {/* 1b. Saved 2FA Authenticator Vault */}
+      <section id="account-2fa" className="surface-panel p-6 sm:p-8 shadow-sm space-y-5">
+        <div className="flex items-start gap-3">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[color:var(--subtle)] text-[color:var(--ink)]">
+            <Key size={18} weight="fill" />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-[color:var(--ink)]">我的 2FA 验证码</h3>
+            <p className="text-xs sm:text-sm text-[color:var(--muted)] mt-1 leading-6">
+              已保存的 2FA 密钥加密同步至个人账号，随时查看实时动态验证码或一键复制。
+            </p>
+          </div>
+        </div>
+        <TotpVault mode="compact" knownUserId={user.id} />
+      </section>
+
+      {/* 1c. Merchant & Relay Self-Service (My Shops & My Relays) */}
+      {(() => {
+        const renderedEpoch = authEpochRef.current;
+        const failedList = [shopsError, relaysError].filter(Boolean);
+        const combinedError = failedList.length > 0 ? `${failedList.join("、")}暂时加载失败，请点击重试` : null;
+        return (
+          <AccountSelfServiceSections
+            key={user.id}
+            shops={myShops}
+            relays={myRelays}
+            loading={selfServiceLoading}
+            error={combinedError}
+            onRetry={loadSelfService}
+            onShopUpdated={(updated) => {
+              if (authEpochRef.current !== renderedEpoch) return;
+              const interruptedLoad = shopsInFlightRef.current;
+              shopsReqGenRef.current += 1;
+              shopsInFlightRef.current = false;
+              setMyShops((prev) => prev.map((item) => (item.intake_id === updated.intake_id ? updated : item)));
+              if (interruptedLoad) {
+                void reloadShops();
+              }
+            }}
+            onRelayUpdated={(updated) => {
+              if (authEpochRef.current !== renderedEpoch) return;
+              const interruptedLoad = relaysInFlightRef.current;
+              relaysReqGenRef.current += 1;
+              relaysInFlightRef.current = false;
+              setMyRelays((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+              if (interruptedLoad) {
+                void reloadRelays();
+              }
+            }}
+          />
+        );
+      })()}
+
       {/* 2. Coupon Wallet Section */}
       <section className="surface-panel p-6 sm:p-8 shadow-sm space-y-6">
         <div className="flex items-start gap-3">
@@ -716,6 +941,20 @@ export function AccountClient() {
                         href={coupon.shop_url}
                         target="_blank"
                         rel="noreferrer"
+                        onClick={(event) => {
+                          handleShopOutboundClick(event, {
+                            url: coupon.shop_url,
+                            shopName: coupon.shop_name,
+                            itemName: coupon.name,
+                          });
+                        }}
+                        onAuxClick={(event) => {
+                          handleShopOutboundAuxClick(event, {
+                            url: coupon.shop_url,
+                            shopName: coupon.shop_name,
+                            itemName: coupon.name,
+                          });
+                        }}
                         className="button-primary tactile px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 self-start sm:self-auto"
                       >
                         <span>去店铺使用</span>

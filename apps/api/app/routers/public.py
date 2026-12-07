@@ -1143,6 +1143,7 @@ def create_shop_request(
         "source_key": source_key,
         "source_url": shop_url,
         "shop_name": payload.shop_name.strip(),
+        "submitted_by": current_user.id,
         "contact_email": payload.contact.strip(),
         "note": payload.note.strip(),
         "origin": "manual",

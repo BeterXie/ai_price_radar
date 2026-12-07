@@ -254,6 +254,7 @@ class ShopProduct(BaseModel):
 class ShopDetail(BaseModel):
     token: str
     name: str
+    description: str = ""
     source_url: str
     platform: str
     source_platform: str
@@ -1949,3 +1950,259 @@ class RelayStationListOut(BaseModel):
 class PromoClickResponse(BaseModel):
     status: str = "ok"
     click_count: int = 0
+
+
+def _validate_totp_secret_str(value: str) -> str:
+    import base64
+
+    cleaned = re.sub(r"[\s\-]+", "", str(value or "")).upper()
+    if not cleaned:
+        raise ValueError("2FA 密钥不能为空")
+    if not re.fullmatch(r"[A-Z2-7]+=*", cleaned):
+        raise ValueError("2FA 密钥格式无效，仅支持 Base32 字符（A-Z、2-7）")
+    stripped = cleaned.rstrip("=")
+    if len(stripped) < 8 or len(stripped) > 256:
+        raise ValueError("2FA 密钥长度需在 8 到 256 个字符之间")
+    padded = stripped + ("=" * (-len(stripped) % 8))
+    try:
+        decoded = base64.b32decode(padded, casefold=False)
+    except Exception as exc:
+        raise ValueError("2FA 密钥不是有效的 Base32 编码") from exc
+    if len(decoded) < 5:
+        raise ValueError("2FA 密钥字节数过短")
+    return base64.b32encode(decoded).decode("ascii").rstrip("=")
+
+
+class UserTotpCreate(BaseModel):
+    name: str = Field(default="", max_length=120)
+    issuer: str = Field(default="", max_length=120)
+    secret: SecretStr = Field(min_length=8, max_length=320)
+    digits: Literal[6, 8] = 6
+    period: int = Field(default=30, ge=15, le=120)
+    note: str = Field(default="", max_length=240)
+
+    @field_validator("name", "issuer", "note")
+    @classmethod
+    def clean_totp_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("secret")
+    @classmethod
+    def clean_totp_secret(cls, value: SecretStr) -> SecretStr:
+        return SecretStr(_validate_totp_secret_str(value.get_secret_value()))
+
+
+class UserTotpUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, max_length=120)
+    issuer: str | None = Field(default=None, max_length=120)
+    secret: SecretStr | None = Field(default=None, max_length=320)
+    digits: Literal[6, 8] | None = None
+    period: int | None = Field(default=None, ge=15, le=120)
+    note: str | None = Field(default=None, max_length=240)
+
+    @field_validator("name", "issuer", "note")
+    @classmethod
+    def clean_totp_text(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+    @field_validator("secret")
+    @classmethod
+    def clean_totp_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        raw = value.get_secret_value().strip()
+        if not raw:
+            return None
+        return SecretStr(_validate_totp_secret_str(raw))
+
+
+class UserTotpSyncRequest(BaseModel):
+    entries: list[UserTotpCreate] = Field(default_factory=list, max_length=200)
+
+
+class UserTotpRead(BaseModel):
+    id: int
+    name: str = ""
+    issuer: str = ""
+    secret: str
+    digits: int = 6
+    period: int = 30
+    note: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserTotpListOut(BaseModel):
+    items: list[UserTotpRead]
+    count: int
+
+
+class UserShopOut(BaseModel):
+    intake_id: int
+    source_url: str
+    source_platform: str
+    source_platform_label: str
+    status: str
+    workflow_status: str
+    decision_note: str = ""
+    failure_reason: str = ""
+    product_count: int = 0
+    shop_token: str = ""
+    shop_url: str = ""
+    shop_name: str = ""
+    description: str = ""
+    shop_status: str = ""
+    shop_is_visible: bool = False
+    offer_count: int = 0
+    total_clicks: int = 0
+    last_success_at: datetime | None = None
+    can_edit: bool = False
+    is_shop_linked: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserShopListOut(BaseModel):
+    items: list[UserShopOut]
+    count: int
+
+
+class UserShopUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shop_name: str | None = Field(default=None, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("shop_name")
+    @classmethod
+    def clean_shop_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("店铺名称不能为空")
+        return cleaned
+
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+
+class UserRelayStationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    tagline: str | None = Field(default=None, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    supported_models: list[str] | None = None
+    price_note: str | None = Field(default=None, max_length=200)
+    billing_note: str | None = Field(default=None, max_length=120)
+    tags: list[str] | None = None
+    groups: list[RelayGroup] | None = Field(default=None, max_length=100)
+    base_url: str | None = Field(default=None, max_length=1000)
+    api_key: SecretStr | None = Field(default=None, max_length=1000)
+    probe_protocol: Literal["openai", "anthropic", "gemini"] | None = None
+    probe_model: str | None = Field(default=None, max_length=120)
+
+    @field_validator("name", "tagline", "description", "price_note", "billing_note")
+    @classmethod
+    def strip_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip()
+
+    @field_validator("name")
+    @classmethod
+    def require_non_empty_name(cls, value: str | None) -> str | None:
+        if value is not None and not value:
+            raise ValueError("中转站名称不能为空")
+        return value
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        normalized = normalize_public_https_url(cleaned)
+        parsed = urllib.parse.urlsplit(normalized)
+        if parsed.query or parsed.fragment or parsed.port not in (None, 443):
+            raise ValueError("Base URL 必须是无查询参数的公开 HTTPS 地址，仅支持 443 端口")
+        return normalized.rstrip("/")
+
+    @field_validator("probe_model")
+    @classmethod
+    def clean_probe_model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if cleaned and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,119}", cleaned):
+            raise ValueError("检测模型必须是接口使用的模型 ID")
+        return cleaned
+
+    @field_validator("api_key")
+    @classmethod
+    def clean_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        raw = value.get_secret_value().strip()
+        if raw and (not raw.isascii() or any(ord(ch) < 33 or ord(ch) == 127 for ch in raw)):
+            raise ValueError("密钥格式无效")
+        return SecretStr(raw)
+
+    @field_validator("supported_models")
+    @classmethod
+    def validate_models(cls, value: list[str] | None) -> list[str] | None:
+        return _clean_string_list(value, max_items=40, max_length=60)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str] | None) -> list[str] | None:
+        return _clean_string_list(value, max_items=12, max_length=30)
+
+    @field_validator("groups")
+    @classmethod
+    def unique_group_ids(cls, value: list[RelayGroup] | None) -> list[RelayGroup] | None:
+        if value is None:
+            return None
+        if len({group.id for group in value}) != len(value):
+            raise ValueError("分组标识不能重复")
+        return value
+
+
+class UserRelayStationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    url: str = ""
+    tagline: str = ""
+    description: str = ""
+    supported_models: list[str] = Field(default_factory=list)
+    groups: list[RelayGroup] = Field(default_factory=list)
+    price_note: str = ""
+    billing_note: str = ""
+    tags: list[str] = Field(default_factory=list)
+    base_url: str = ""
+    has_api_key: bool = False
+    probe_protocol: str = "openai"
+    probe_model: str = ""
+    monitor_enabled: bool = False
+    review_status: str = "approved"
+    is_enabled: bool = True
+    is_sponsored: bool = False
+    click_count: int = 0
+    contact_email: str = ""
+    health: RelayHealthOut = Field(default_factory=RelayHealthOut)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class UserRelayStationListOut(BaseModel):
+    items: list[UserRelayStationOut]
+    count: int

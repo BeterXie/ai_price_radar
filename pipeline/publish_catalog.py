@@ -742,8 +742,9 @@ def enqueue_published_intake_notifications(
     if "contact_email" not in intake_columns:
         return
 
+    select_extra = ", shop_description" if "shop_description" in intake_columns else ""
     row = db.execute(text(
-        "SELECT id, shop_name, source_url, source_key, source_type, contact_email "
+        f"SELECT id, shop_name, source_url, source_key, source_type, contact_email{select_extra} "
         "FROM source_intakes WHERE id = :intake_id"
     ), {"intake_id": intake_id}).mappings().one_or_none()
 
@@ -754,6 +755,7 @@ def enqueue_published_intake_notifications(
         return
 
     shop_name = str(row.get("shop_name") or "").strip()
+    shop_description = str(row.get("shop_description") or "").strip()
     source_url = str(row.get("source_url") or "").strip()
     source_key = str(row.get("source_key") or "").strip()
     source_type = str(row.get("source_type") or "").strip()
@@ -781,6 +783,13 @@ def enqueue_published_intake_notifications(
         and _normalize_url(submitted_url) != _normalize_url(display_url)
         and _shop_has_product_url(db, shop_token, submitted_url)
     )
+    if intake_status == "published" and shop_token and shop_description and not is_product_request:
+        shop_cols = {col["name"] for col in inspector.get_columns("shops")} if inspector.has_table("shops") else set()
+        if "description" in shop_cols:
+            db.execute(
+                text("UPDATE shops SET description = :desc WHERE token = :token AND (description IS NULL OR description = '')"),
+                {"desc": shop_description, "token": shop_token},
+            )
     site_base = os.getenv("PUBLIC_SITE_URL", "https://ai.pricememo.cn").rstrip("/")
     shop_page = (
         f"{site_base}/shops/{urllib.parse.quote(shop_token, safe='')}" if shop_token else ""

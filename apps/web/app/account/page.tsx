@@ -4,7 +4,7 @@ import { AccountClient } from "@/components/account-client";
 
 export const metadata: Metadata = {
   title: "个人中心与推送设置",
-  description: "管理 PriceMemo 个人账号，绑定 QQ 机器人以接收降价和涨价变动通知。",
+  description: "管理 PriceMemo 个人账号、已保存的 2FA 验证码、我的店铺与中转站资料，以及 QQ 机器人降价提醒。",
   alternates: { canonical: "/account" },
 };
 

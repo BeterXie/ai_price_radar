@@ -7,6 +7,13 @@ import type {
   UserBotBinding,
   UserCouponListOut,
   UserProfileResponse,
+  UserRelayItem,
+  UserRelayListOut,
+  UserRelayUpdateInput,
+  UserShopItem,
+  UserShopListOut,
+  UserTotpEntry,
+  UserTotpListOut,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "";
@@ -16,10 +23,20 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "";
  * so shell components such as the site header refresh without a page reload.
  */
 export const AUTH_CHANGE_EVENT = "ai-price-radar:auth-change";
+export const AUTH_SWITCH_EVENT = "ai-price-radar:auth-switch";
+export const AUTH_EPOCH_STORAGE_KEY = "apr:auth-epoch";
 
-function broadcastAuthChange(): void {
+function broadcastAuthChange(options?: { accountSwitched?: boolean }): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+  if (options?.accountSwitched !== false) {
+    window.dispatchEvent(new Event(AUTH_SWITCH_EVENT));
+    try {
+      window.localStorage.setItem(AUTH_EPOCH_STORAGE_KEY, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    } catch {
+      // Ignore storage unavailability in private browsing.
+    }
+  }
 }
 
 async function jsonFetch<T>(path: string, options?: RequestInit): Promise<T> {
@@ -106,7 +123,8 @@ export async function setAccountPassword(input: {
     body: JSON.stringify(input),
   });
   if (result?.success) {
-    broadcastAuthChange();
+    // Password update does not change the signed-in account identity.
+    broadcastAuthChange({ accountSwitched: false });
   }
   return result;
 }
@@ -118,14 +136,20 @@ export async function setAccountPassword(input: {
 function clearCurrentUserWatchlistCache(): void {
   if (typeof window === "undefined") return;
   try {
-    const prefix = "ai-price-radar:watchlist:v1:user:";
+    // Only clear mirrored cloud caches; never wipe claimed-pending guest entries
+    // whose upload has not yet been confirmed by the server.
+    const prefixes = [
+      "ai-price-radar:watchlist:v1:user:",
+      "apr:2fa-vault:v1:user:",
+    ];
     const keysToRemove: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (key && key.startsWith(prefix)) keysToRemove.push(key);
+      if (key && prefixes.some((prefix) => key.startsWith(prefix))) keysToRemove.push(key);
     }
     keysToRemove.forEach((key) => window.localStorage.removeItem(key));
     window.dispatchEvent(new Event("ai-price-radar:watchlist-change"));
+    window.dispatchEvent(new Event("apr:2fa-change"));
   } catch {
     // Storage may be unavailable (private mode); nothing to clean.
   }
@@ -266,6 +290,118 @@ export async function recordCouponDropTrigger(page?: string): Promise<{ success:
   return jsonFetch<{ success: boolean; eligible: boolean; claim_token: string }>("/api/v1/user/coupons/record-drop-trigger", {
     method: "POST",
     body: JSON.stringify({ page: page || "" }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 2FA Vault (cloud sync)
+// ---------------------------------------------------------------------------
+
+function expectedUserHeaders(expectedUserId?: number): Record<string, string> {
+  if (expectedUserId === undefined) return {};
+  return { "X-Expected-User-Id": String(expectedUserId) };
+}
+
+export async function fetchUserTotpEntries(expectedUserId?: number): Promise<UserTotpListOut> {
+  return jsonFetch<UserTotpListOut>("/api/v1/user/2fa", {
+    headers: expectedUserHeaders(expectedUserId),
+  });
+}
+
+export async function saveUserTotpEntry(
+  input: {
+    name: string;
+    issuer?: string;
+    secret: string;
+    digits?: 6 | 8;
+    period?: number;
+    note?: string;
+  },
+  expectedUserId?: number,
+): Promise<UserTotpEntry> {
+  return jsonFetch<UserTotpEntry>("/api/v1/user/2fa", {
+    method: "POST",
+    headers: expectedUserHeaders(expectedUserId),
+    body: JSON.stringify(input),
+  });
+}
+
+export async function syncUserTotpEntries(
+  entries: {
+    name: string;
+    issuer?: string;
+    secret: string;
+    digits?: 6 | 8;
+    period?: number;
+    note?: string;
+  }[],
+  expectedUserId?: number,
+): Promise<UserTotpListOut> {
+  return jsonFetch<UserTotpListOut>("/api/v1/user/2fa/sync", {
+    method: "POST",
+    headers: expectedUserHeaders(expectedUserId),
+    body: JSON.stringify({ entries }),
+  });
+}
+
+export async function updateUserTotpEntry(
+  entryId: number,
+  changes: {
+    name?: string;
+    issuer?: string;
+    secret?: string;
+    digits?: 6 | 8;
+    period?: number;
+    note?: string;
+  },
+  expectedUserId?: number,
+): Promise<UserTotpEntry> {
+  return jsonFetch<UserTotpEntry>(`/api/v1/user/2fa/${entryId}`, {
+    method: "PATCH",
+    headers: expectedUserHeaders(expectedUserId),
+    body: JSON.stringify(changes),
+  });
+}
+
+export async function deleteUserTotpEntry(
+  entryId: number,
+  expectedUserId?: number,
+): Promise<{ success: boolean }> {
+  return jsonFetch<{ success: boolean }>(`/api/v1/user/2fa/${entryId}`, {
+    method: "DELETE",
+    headers: expectedUserHeaders(expectedUserId),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Merchant self-service: My Shops & My Relays
+// ---------------------------------------------------------------------------
+
+export async function fetchUserShops(): Promise<UserShopListOut> {
+  return jsonFetch<UserShopListOut>("/api/v1/user/shops");
+}
+
+export async function updateUserShop(
+  intakeId: number,
+  changes: { shop_name?: string; description?: string },
+): Promise<UserShopItem> {
+  return jsonFetch<UserShopItem>(`/api/v1/user/shops/${intakeId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+}
+
+export async function fetchUserRelays(): Promise<UserRelayListOut> {
+  return jsonFetch<UserRelayListOut>("/api/v1/user/relays");
+}
+
+export async function updateUserRelay(
+  stationId: number,
+  changes: UserRelayUpdateInput,
+): Promise<UserRelayItem> {
+  return jsonFetch<UserRelayItem>(`/api/v1/user/relays/${stationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
   });
 }
 

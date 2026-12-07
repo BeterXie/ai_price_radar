@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.123 包含 v30 数据库迁移（新增 `user_totp_entries` 表及 `shops.custom_name` / `shops.description`、`source_intakes.submitted_by` / `source_intakes.shop_description` 字段）与 `pipeline` 导入保留自定义店名改动。切换 API 前使用新 API 镜像只读挂载源码，先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_user_2fa_and_selfservice_v30.py` 验证幂等，再对生产执行迁移；同步重建 `api`、`web`、`importer`、`source-detector` 并完成一次完整刷新门禁。应用回滚不删除 v30 新增表与字段，旧版代码不读取新字段，无须回滚 PostgreSQL。
+
 v3.9.122 增加历史公开快照的 gzip 存储读取，原 JSON URL 与解压后字节保持一致，无数据库迁移和采集发布流程变更。先切换并验证 API，再按 STORAGE_MAINTENANCE.md 压缩历史文件。回滚到更早 API 前须恢复历史 `.json` 文件。源码备份排除 `apps/web/public/data`，它是独立的持久公开数据卷，不是源码。
 
 v3.9.120 无数据库迁移：按 ARTICLE_PUBLICATION.md 配置独立 CONTENT_REVALIDATE_KEY（API/Web 相同，至少32个可打印非空白ASCII字符），CONTENT_WEB_URL=http://172.18.0.4:3000。

@@ -95,6 +95,7 @@ def ensure_db_schema(engine: Engine) -> None:
         ensure_relay_model_catalog(conn)
         ensure_relay_benchmark(conn)
         ensure_qq_group_subscriptions(conn)
+        ensure_user_2fa_and_selfservice(conn)
         _hide_retired_products(conn)
 
 
@@ -124,6 +125,49 @@ def ensure_qq_group_subscriptions(conn) -> None:
         Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
         UniqueConstraint("app_id", "group_openid", name="uq_qq_group_bot"),
     ).create(conn, checkfirst=True)
+
+
+def ensure_user_2fa_and_selfservice(conn) -> None:
+    # Standalone migrations must work without importing app.database/settings.
+    from sqlalchemy import Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, UniqueConstraint, inspect
+
+    inspector = inspect(conn)
+    tables = set(inspector.get_table_names())
+
+    if "shops" in tables:
+        shop_cols = {row["name"] for row in inspector.get_columns("shops")}
+        if "custom_name" not in shop_cols:
+            conn.execute(text("ALTER TABLE shops ADD COLUMN custom_name TEXT NOT NULL DEFAULT ''"))
+        if "description" not in shop_cols:
+            conn.execute(text("ALTER TABLE shops ADD COLUMN description TEXT NOT NULL DEFAULT ''"))
+
+    if "source_intakes" in tables:
+        intake_cols = {row["name"] for row in inspector.get_columns("source_intakes")}
+        if "shop_description" not in intake_cols:
+            conn.execute(text("ALTER TABLE source_intakes ADD COLUMN shop_description TEXT NOT NULL DEFAULT ''"))
+        if "submitted_by" not in intake_cols:
+            conn.execute(text("ALTER TABLE source_intakes ADD COLUMN submitted_by INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_source_intakes_submitted_by ON source_intakes(submitted_by)"))
+
+    if "users" in tables:
+        metadata = MetaData()
+        Table("users", metadata, Column("id", Integer, primary_key=True))
+        Table(
+            "user_totp_entries",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+            Column("name", String(120), nullable=False, server_default=""),
+            Column("issuer", String(120), nullable=False, server_default=""),
+            Column("encrypted_secret", Text, nullable=False),
+            Column("secret_fingerprint", String(64), nullable=False, index=True),
+            Column("digits", Integer, nullable=False, server_default="6"),
+            Column("period", Integer, nullable=False, server_default="30"),
+            Column("note", String(240), nullable=False, server_default=""),
+            Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+            Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+            UniqueConstraint("user_id", "secret_fingerprint", name="uq_user_totp_user_secret"),
+        ).create(conn, checkfirst=True)
 
 
 def ensure_relay_monitoring(conn) -> None:
