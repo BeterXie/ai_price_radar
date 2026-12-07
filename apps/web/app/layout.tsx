@@ -15,6 +15,7 @@ import { CommunityPrompts } from "@/components/community-prompts";
 import { NewFeatureModal } from "@/components/new-feature-modal";
 import { LuckyCouponDrop } from "@/components/lucky-coupon-drop";
 import { SiteNoticePrompt } from "@/components/site-notice";
+import { ShopRiskModalHost } from "@/components/shop-risk-modal";
 import { SiteStructuredData } from "@/components/structured-data";
 import { AnalyticsPageBoundary, SiteAnalytics } from "@/components/site-analytics";
 import { getSearchEngineVerificationMetadata } from "@/lib/search-engine-verification";
@@ -86,6 +87,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <div id="page-content" tabIndex={-1}>{children}</div>
           <BackToTop />
           <SiteFooter advertiseEnabled={advertiseEnabled} />
+          <ShopRiskModalHost />
           {IS_PRIMARY_SITE && <><CommunityPrompts communityNotice={meta?.community_notice} /><NewFeatureModal /><LuckyCouponDrop /></>}
         </AnalyticsPageBoundary>
       </body>

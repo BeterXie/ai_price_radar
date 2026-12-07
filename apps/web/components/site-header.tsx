@@ -35,6 +35,7 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
     ...(IS_PRIMARY_SITE ? [{ href: "/skills", label: "技能与实验室" }] : [{ href: "/articles", label: "文章" }]),
   ];
   const helpLinks = [
+    ...(IS_PRIMARY_SITE ? [{ href: "/tools/2fa", label: "2FA 验证器" }] : []),
     { href: "/compare", label: "模型对比" },
     ...(IS_PRIMARY_SITE ? [{ href: "/guides", label: "购买指南" }] : []),
     { href: "/methodology", label: "数据方法" },

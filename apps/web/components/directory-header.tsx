@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight, ArrowsDownUp, Bell, BookOpen, CaretDown, ChartLineDown,
   Flask, GithubLogo, List, Plugs, Storefront, X,
@@ -35,6 +35,7 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
   const pathname = usePathname();
   const query = new URLSearchParams(queryString);
   const menu = useRef<HTMLDetailsElement>(null);
+  const [guidesOpen, setGuidesOpen] = useState(true);
   const closeMenu = () => { if (menu.current) menu.current.open = false; };
   useEffect(closeMenu, [pathname, queryString]);
 
@@ -53,6 +54,7 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
     { href: "/alerts?view=drops", label: "降价榜", icon: ChartLineDown },
   ];
   const utilityLinks = [
+    { href: "/tools/2fa", label: "2FA 验证器" },
     { href: "/compare", label: "模型对比" },
     { href: "/guides", label: "购买指南" },
     { href: "/methodology", label: "数据方法" },
@@ -70,14 +72,17 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
     <Link href="/shops/submit" className="directory-submit" onClick={closeMenu} aria-current={isCurrent("/shops/submit") ? "page" : undefined}>
       <Storefront size={18} aria-hidden="true" />申请收录<ArrowRight size={15} aria-hidden="true" />
     </Link>
-    <details key={pathname} className="directory-guides" open={utilityLinks.some(({ href }) => isCurrent(href))}
+    <details className="directory-guides" open={guidesOpen}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        if (event.key !== "Escape" || !guidesOpen) return;
         event.stopPropagation();
-        event.currentTarget.open = false;
+        setGuidesOpen(false);
         event.currentTarget.querySelector("summary")?.focus();
       }}>
-      <summary><BookOpen size={17} aria-hidden="true" />指南与工具<CaretDown size={14} aria-hidden="true" /></summary>
+      <summary onClick={(event) => {
+        event.preventDefault();
+        setGuidesOpen((open) => !open);
+      }}><BookOpen size={17} aria-hidden="true" />指南与工具<CaretDown size={14} aria-hidden="true" /></summary>
       <nav aria-label="指南与工具" onClick={closeMenu}>
         {utilityLinks.map(({ href, label }) => (
           <Link key={href} href={href} prefetch={false} aria-current={isCurrent(href) ? "page" : undefined}>{label}</Link>

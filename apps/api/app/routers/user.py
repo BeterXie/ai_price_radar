@@ -8,7 +8,7 @@ import secrets
 import threading
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -45,10 +45,21 @@ from ..schemas import (
     UserCouponListOut,
     UserHeartbeatResponse,
     UserRead,
+    UserRelayStationListOut,
+    UserRelayStationOut,
+    UserRelayStationUpdate,
+    UserShopListOut,
+    UserShopOut,
+    UserShopUpdate,
     UserSubscriptionCreateOrUpdate,
     UserSubscriptionPatch,
     UserSubscriptionListOut,
     UserSubscriptionRead,
+    UserTotpCreate,
+    UserTotpListOut,
+    UserTotpRead,
+    UserTotpSyncRequest,
+    UserTotpUpdate,
     UserTrackClickRequest,
 )
 from ..security import get_current_user, get_token_from_request, require_current_user
@@ -66,6 +77,18 @@ from ..services.account_plans import canonical_product_slug
 from ..services.catalog import _base_public_offer_query
 from ..services.notification_hub import handle_inbound_chat_message
 from ..services.source_platform import public_https_url_or_empty
+from ..services.user_selfservice import (
+    SelfServiceError,
+    create_or_upsert_user_totp,
+    delete_user_totp,
+    list_user_relays,
+    list_user_shops,
+    list_user_totp_entries,
+    sync_user_totp_entries,
+    update_user_relay,
+    update_user_shop,
+    update_user_totp,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1090,3 +1113,278 @@ def user_track_click(
         "recorded": True,
         "click_count": current_user.button_click_count if current_user else 0,
     }
+
+
+def _raise_selfservice(exc: SelfServiceError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+
+
+def _verify_expected_user_header(request: Request, current_user: User) -> None:
+    """Reject stale cross-tab requests when another tab switched accounts."""
+    raw = (request.headers.get("x-expected-user-id") or "").strip()
+    if not raw:
+        return
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 20:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="当前登录账号已切换，请刷新页面后重试",
+        )
+    if int(raw) != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="当前登录账号已切换，请刷新页面后重试",
+        )
+
+
+# ---------------------------------------------------------------------------
+# User 2FA (TOTP) vault endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.get("/2fa", response_model=UserTotpListOut)
+def get_user_2fa_entries(
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserTotpListOut:
+    response.headers["Cache-Control"] = "no-store"
+    _verify_expected_user_header(request, current_user)
+    try:
+        items = list_user_totp_entries(db, current_user)
+    except SelfServiceError as exc:
+        _raise_selfservice(exc)
+    return UserTotpListOut(items=items, count=len(items))
+
+
+@router.post("/2fa", response_model=UserTotpRead, status_code=status.HTTP_201_CREATED)
+def add_user_2fa_entry(
+    payload: UserTotpCreate,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserTotpRead:
+    from .public import _enforce_client_rate_limit
+
+    _verify_expected_user_header(request, current_user)
+    _enforce_client_rate_limit(
+        request,
+        db,
+        namespace=f"user-2fa-{current_user.id}",
+        max_requests=60,
+        window_seconds=600,
+        detail="2FA 保存请求过于频繁，请稍后再试",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        item, created = create_or_upsert_user_totp(db, current_user, payload)
+        db.commit()
+    except SelfServiceError as exc:
+        db.rollback()
+        _raise_selfservice(exc)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return item
+
+
+@router.post("/2fa/sync", response_model=UserTotpListOut)
+def sync_user_2fa(
+    payload: UserTotpSyncRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserTotpListOut:
+    from .public import _enforce_client_rate_limit
+
+    _verify_expected_user_header(request, current_user)
+    _enforce_client_rate_limit(
+        request,
+        db,
+        namespace=f"user-2fa-sync-{current_user.id}",
+        max_requests=30,
+        window_seconds=600,
+        detail="2FA 同步请求过于频繁，请稍后再试",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        items = sync_user_totp_entries(db, current_user, payload.entries)
+        db.commit()
+    except SelfServiceError as exc:
+        db.rollback()
+        _raise_selfservice(exc)
+    return UserTotpListOut(items=items, count=len(items))
+
+
+@router.patch("/2fa/{entry_id}", response_model=UserTotpRead)
+def patch_user_2fa_entry(
+    entry_id: int,
+    payload: UserTotpUpdate,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserTotpRead:
+    from .public import _enforce_client_rate_limit
+
+    _verify_expected_user_header(request, current_user)
+    _enforce_client_rate_limit(
+        request,
+        db,
+        namespace=f"user-2fa-{current_user.id}",
+        max_requests=60,
+        window_seconds=600,
+        detail="2FA 修改请求过于频繁，请稍后再试",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        item = update_user_totp(db, current_user, entry_id, payload)
+        db.commit()
+    except SelfServiceError as exc:
+        db.rollback()
+        _raise_selfservice(exc)
+    return item
+
+
+@router.delete("/2fa/{entry_id}")
+def remove_user_2fa_entry(
+    entry_id: int,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from .public import _enforce_client_rate_limit
+
+    _verify_expected_user_header(request, current_user)
+    _enforce_client_rate_limit(
+        request,
+        db,
+        namespace=f"user-2fa-{current_user.id}",
+        max_requests=60,
+        window_seconds=600,
+        detail="2FA 删除请求过于频繁，请稍后再试",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        delete_user_totp(db, current_user, entry_id)
+        db.commit()
+    except SelfServiceError as exc:
+        db.rollback()
+        _raise_selfservice(exc)
+    return {"success": True}
+
+
+# ---------------------------------------------------------------------------
+# Merchant self-service: My Shops
+# ---------------------------------------------------------------------------
+
+
+@router.get("/shops", response_model=UserShopListOut)
+def get_user_shops(
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserShopListOut:
+    response.headers["Cache-Control"] = "no-store"
+    items = list_user_shops(db, current_user)
+    return UserShopListOut(items=items, count=len(items))
+
+
+@router.patch("/shops/{intake_id}", response_model=UserShopOut)
+def patch_user_shop(
+    intake_id: int,
+    payload: UserShopUpdate,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserShopOut:
+    from .public import _client_address, _enforce_client_rate_limit
+
+    _enforce_client_rate_limit(
+        request,
+        db,
+        namespace=f"user-shop-{current_user.id}",
+        max_requests=30,
+        window_seconds=600,
+        detail="店铺资料修改过于频繁，请稍后再试",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        updated = update_user_shop(db, current_user, intake_id, payload)
+        db.add(
+            UserActionLog(
+                user_id=current_user.id,
+                action_type="merchant_shop_update",
+                action_name="更新我的店铺资料",
+                target_id=str(intake_id),
+                page="/account",
+                ip_address=_client_address(request),
+                user_agent=request.headers.get("user-agent", ""),
+                extra_data={"shop_token": updated.shop_token, "fields": sorted(payload.model_fields_set)},
+            )
+        )
+        db.commit()
+    except SelfServiceError as exc:
+        db.rollback()
+        _raise_selfservice(exc)
+    return updated
+
+
+# ---------------------------------------------------------------------------
+# Relay operator self-service: My Relays
+# ---------------------------------------------------------------------------
+
+
+@router.get("/relays", response_model=UserRelayStationListOut)
+def get_user_relays(
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserRelayStationListOut:
+    response.headers["Cache-Control"] = "no-store"
+    items = list_user_relays(db, current_user)
+    return UserRelayStationListOut(items=items, count=len(items))
+
+
+@router.patch("/relays/{station_id}", response_model=UserRelayStationOut)
+def patch_user_relay(
+    station_id: int,
+    payload: UserRelayStationUpdate,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+) -> UserRelayStationOut:
+    from .public import _client_address, _enforce_client_rate_limit
+
+    _enforce_client_rate_limit(
+        request,
+        db,
+        namespace=f"user-relay-{current_user.id}",
+        max_requests=30,
+        window_seconds=600,
+        detail="中转站资料修改过于频繁，请稍后再试",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        updated = update_user_relay(db, current_user, station_id, payload)
+        db.add(
+            UserActionLog(
+                user_id=current_user.id,
+                action_type="user_relay_update",
+                action_name="更新我的中转站资料",
+                target_id=str(station_id),
+                page="/account",
+                ip_address=_client_address(request),
+                user_agent=request.headers.get("user-agent", ""),
+                extra_data={"fields": sorted(payload.model_fields_set)},
+            )
+        )
+        db.commit()
+    except SelfServiceError as exc:
+        db.rollback()
+        _raise_selfservice(exc)
+    return updated

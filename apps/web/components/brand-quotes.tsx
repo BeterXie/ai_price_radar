@@ -9,6 +9,7 @@ import { money, exactTime, relativeTime } from "@/lib/format";
 import { WARRANTY_LABELS } from "@/lib/catalog";
 import { fetchGroupShopOffers } from "@/lib/group-offers";
 import { PlatformIcon } from "@/components/platform-icon";
+import { handleShopOutboundAuxClick, handleShopOutboundClick } from "@/components/shop-risk-modal";
 import type { ContextualAds, Offer, OfferGroup } from "@/lib/types";
 import { SponsorGroup } from "@/components/sponsor-group";
 
@@ -20,8 +21,19 @@ const isMarketTable = SITE_ID === "pricememo" || SITE_ID === "aiprice";
 
 function Visit({ offer }: { offer: Offer }) {
   if (!offer.source_url) return <span className="quote-no-link">暂无原站链接</span>;
-  return <a className="quote-visit" href={offer.source_url} target="_blank" rel="nofollow noreferrer" onClick={() => {
+  const recordClick = () => {
     void fetch(`${apiBase}/api/v1/offers/${offer.id}/click`, { method: "POST", credentials: "include", keepalive: true }).catch(() => {});
+  };
+  const visitTarget = {
+    url: offer.source_url,
+    shopName: offer.shop_name,
+    itemName: offer.original_name,
+    onConfirmClick: recordClick,
+  };
+  return <a className="quote-visit" href={offer.source_url} target="_blank" rel="nofollow noreferrer" onClick={(event) => {
+    handleShopOutboundClick(event, visitTarget);
+  }} onAuxClick={(event) => {
+    handleShopOutboundAuxClick(event, visitTarget);
   }} aria-label={`去原站下单：${offer.shop_name} · ${offer.original_name}（新窗口打开）`}>去原站下单<ArrowUpRight size={14} aria-hidden /></a>;
 }
 

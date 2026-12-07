@@ -102,6 +102,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/shops` },
 
     { url: `${SITE_URL}/sources` },
+    { url: `${SITE_URL}/tools/2fa` },
     { url: `${SITE_URL}/tools/json-to-cockpit`, lastModified: GUIDE_LAST_MODIFIED },
     { url: `${SITE_URL}/shops/submit` },
     { url: `${SITE_URL}/watchlist` },
