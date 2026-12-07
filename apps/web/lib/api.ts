@@ -186,7 +186,9 @@ export async function getSkills(query = ""): Promise<CommunitySkillPage | null> 
 
 export const getSkillDetail = cache(async function getSkillDetail(slug: string): Promise<CommunitySkillDetail | null> {
   try {
-    return await apiFetch<CommunitySkillDetail>(`/api/v1/skills/${encodeURIComponent(slug)}`);
+    return await apiFetch<CommunitySkillDetail>(`/api/v1/skills/${encodeURIComponent(slug)}`, 1, {
+      next: { revalidate: 60, tags: [`skill:${slug}`] },
+    });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;

@@ -214,8 +214,8 @@ test("the catalog renders a sponsor only when the placement returns an active ca
   assert.ok(!empty.some((node) => node.props?.["data-placement"] === "catalog_top"));
   assert.ok(!catalogLink(empty, (url) => url.pathname === "/advertise"));
   ads = [campaign];
-  const placement = (await nodes()).find((node) => node.props?.["data-placement"] === "catalog_top");
-  assert.equal(placement?.props.children.props.item.id, campaign.id);
+  const placement = (await nodes()).find((node) => node.props?.items?.[0]?.placement === "catalog_top");
+  assert.equal(placement?.props.items[0].id, campaign.id);
 });
 
 test("brand, source and product navigation retain the widened scope and intersecting filters", async (context) => {

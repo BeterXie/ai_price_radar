@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowSquareOut,
@@ -51,6 +51,15 @@ const KIND_META: Record<string, { label: string; icon: typeof Fire; badgeClass: 
 export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const viewedSlug = useRef("");
+  const [counts, setCounts] = useState({ view_count: skill.view_count, copy_count: skill.copy_count });
+  useEffect(() => {
+    if (viewedSlug.current === skill.slug) return;
+    viewedSlug.current = skill.slug;
+    fetch(`/api/v1/skills/${encodeURIComponent(skill.slug)}/view`, { method: "POST" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((value) => { if (viewedSlug.current === skill.slug && value) setCounts(value); }).catch(() => {});
+  }, [skill.slug]);
 
   const meta = KIND_META[skill.kind] || KIND_META.skill;
   const IconComponent = meta.icon;
@@ -155,12 +164,12 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
 
           <div className="inline-flex items-center gap-1">
             <Eye size={14} />
-            <span>{skill.view_count} 次浏览</span>
+            <span>{counts.view_count} 次浏览</span>
           </div>
 
           <div className="inline-flex items-center gap-1">
             <Copy size={14} />
-            <span>{skill.copy_count} 次复制</span>
+            <span>{counts.copy_count} 次复制</span>
           </div>
 
           <div>
@@ -173,6 +182,8 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
               "通用"
             )}
           </div>
+          <time dateTime={skill.created_at}>发布：{skill.created_at.slice(0, 10)}</time>
+          <time dateTime={skill.updated_at}>更新：{skill.updated_at.slice(0, 10)}</time>
         </div>
       </header>
 

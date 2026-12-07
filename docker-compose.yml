@@ -29,6 +29,8 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
       ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY must be set in .env}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      CONTENT_WEB_URL: ${CONTENT_WEB_URL:-http://web:3000}
+      CONTENT_REVALIDATE_KEY: ${CONTENT_REVALIDATE_KEY:-}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3000}
       SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:?SESSION_SECRET_KEY must be set in .env}

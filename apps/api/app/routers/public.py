@@ -1237,7 +1237,7 @@ def public_community_skill_detail(
     slug: str,
     db: Session = Depends(get_db),
 ) -> CommunitySkillDetailOut:
-    skill = get_community_skill_by_slug(db, slug, visible_only=True, increment_view=True)
+    skill = get_community_skill_by_slug(db, slug, visible_only=True, increment_view=False)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
     return skill
@@ -1251,6 +1251,14 @@ def public_community_skill_copy(
     if not record_community_skill_copy(db, slug):
         raise HTTPException(status_code=404, detail="skill not found")
     return {"status": "ok"}
+
+
+@router.post("/skills/{slug}/view")
+def public_community_skill_view(slug: str, db: Session = Depends(get_db)):
+    skill = get_community_skill_by_slug(db, slug, visible_only=True, increment_view=True)
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    return {"view_count": skill.view_count, "copy_count": skill.copy_count}
 
 
 def _click_ip_hash(namespace: str, client_ip: str) -> str:

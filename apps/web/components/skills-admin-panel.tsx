@@ -29,6 +29,21 @@ export function SkillsAdminPanel({
   const [skills, setSkills] = useState<CommunitySkillSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [publication, setPublication] = useState<{ enabled: boolean; pending: { slugs: string[] }[] } | null>(null);
+  const [publicationError, setPublicationError] = useState(false);
+  const fetchPublication = async () => {
+    try {
+      const res = await fetch(`${apiBase}/api/v1/admin/skill-publications`, { headers });
+      if (!res.ok) throw new Error("publication status unavailable");
+      setPublication(await res.json());
+      setPublicationError(false);
+    } catch { setPublicationError(true); }
+  };
+  useEffect(() => {
+    void fetchPublication();
+    const timer = setInterval(() => void fetchPublication(), 10000);
+    return () => clearInterval(timer);
+  }, [apiBase, headers]);
   const [selectedKind, setSelectedKind] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState<string>("");
 
@@ -63,6 +78,7 @@ export function SkillsAdminPanel({
   const [formSortOrder, setFormSortOrder] = useState(0);
 
   const fetchSkills = async () => {
+    void fetchPublication();
     setLoading(true);
     try {
       const q = new URLSearchParams();
@@ -267,6 +283,11 @@ export function SkillsAdminPanel({
     } catch {}
   };
 
+  let publicationMessage = "";
+  if (publicationError) publicationMessage = "页面发布状态暂不可用，正在重试查询。";
+  else if (publication && !publication.enabled) publicationMessage = "自动页面发布尚未启用，请检查发布服务配置。";
+  else if (publication?.pending.length) publicationMessage = `${publication.pending.length} 项页面正在生成；暂时失败会自动重试。`;
+
   return (
     <section className="data-table-frame overflow-hidden border border-[color:var(--line-strong)] bg-[color:var(--panel)]">
       {/* Table Header */}
@@ -306,6 +327,11 @@ export function SkillsAdminPanel({
       </div>
 
       {/* Filters Bar */}
+      {publicationMessage && (
+        <p role="status" className="border-b border-[color:var(--line)] px-5 py-3 text-sm text-[color:var(--muted)]">
+          {publicationMessage}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--line)] bg-[color:var(--panel)] px-5 py-3 text-xs">
         <div className="flex items-center gap-2">
           <button

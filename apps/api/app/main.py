@@ -18,7 +18,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.119"
+VERSION = "3.9.120"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -70,6 +70,8 @@ async def lifespan(_: FastAPI):
     relay_monitor_task = asyncio.create_task(relay_monitor_loop(SessionLocal))
     from .services.relay_models import relay_model_sync_loop
     relay_model_task = asyncio.create_task(relay_model_sync_loop(SessionLocal))
+    from .services.skill_publication import publication_loop
+    publication_task = asyncio.create_task(publication_loop(SessionLocal))
 
     try:
         from extensions.bots.qq_gateway import qq_gateway_service
@@ -83,6 +85,9 @@ async def lifespan(_: FastAPI):
         yield
     finally:
         privacy_cleanup_task.cancel()
+        publication_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await publication_task
         relay_monitor_task.cancel()
         relay_model_task.cancel()
         with suppress(asyncio.CancelledError):

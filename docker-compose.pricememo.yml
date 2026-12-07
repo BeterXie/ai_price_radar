@@ -50,6 +50,7 @@ services:
       # Runtime value for server-side fetches; the build-time value is baked
       # into the standalone bundle produced by the deploy script.
       INTERNAL_API_BASE_URL: ${INTERNAL_API_BASE_URL:-http://api:8000}
+      CONTENT_REVALIDATE_KEY: ${CONTENT_REVALIDATE_KEY:-}
       INDEXNOW_KEY: ${INDEXNOW_KEY:-}
       BING_SITE_VERIFICATION: ${BING_SITE_VERIFICATION:-}
       BAIDU_SITE_VERIFICATION: ${BAIDU_SITE_VERIFICATION:-}

@@ -5,9 +5,30 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AdSlot } from "../components/ad-slot.tsx";
 import { SponsorCard } from "../components/sponsor-card.tsx";
 import { SponsorShowcase } from "../components/sponsor-showcase.tsx";
+import { SponsorGroup } from "../components/sponsor-group.tsx";
 import { getContextualAds } from "../lib/contextual-ads.ts";
 
 const slot = (id, placement = "home_hero") => ({ id, placement, title: "Claude API / Claude Code", description: "Line details", sponsor_name: `Sponsor ${id}`, link_url: `https://example.com/?placement=${placement}`, image_url: "/sponsors/sidrune.svg", badge: "", cta_text: "了解 API" });
+
+test("OpenAI and Gemini sponsor groups retain configured order and DStar attribution", async (context) => {
+  const url = "https://dstar.fyi/register?aff=NKQHLV9MYKL6&promo=A31FCBBA29A59C26";
+  context.mock.method(globalThis, "fetch", async (request) => {
+    const placement = new URL(request).searchParams.get("placement");
+    return Response.json({ enabled: true, items: [
+      { ...slot(1, placement), sponsor_name: "LLMPort" },
+      { ...slot(2, placement), sponsor_name: "DStar", title: "GPT 与 Gemini，按组接入", link_url: url },
+    ] });
+  });
+  for (const brand of ["OpenAI", "Gemini"]) {
+    const ads = await getContextualAds(brand, "product_offers");
+    assert.deepEqual(ads.detail.map((item) => item.sponsor_name), ["LLMPort", "DStar"]);
+    const html = renderToStaticMarkup(createElement(SponsorGroup, { items: ads.detail }));
+    assert.deepEqual([...html.matchAll(/data-ad-id="(\d+)"/g)].map((m) => +m[1]), [1, 2]);
+    assert.match(html, /data-count="2"/);
+    assert.match(html, /aff=NKQHLV9MYKL6&amp;promo=A31FCBBA29A59C26/);
+    assert.equal((html.match(/sponsor-disclosure/g) || []).length, 2);
+  }
+});
 
 test("intake sponsor keeps referral attribution, terms and its independent placement", async (context) => {
   const item = { ...slot(20, "shop_submit"), sponsor_name: "卡密小店", title: "专业数字卡密自动交易平台", description: "新商 7 天 1% 费率。注册后联系客服领取。", link_url: "https://m.kmdian.com/register?ref=PRICEMEMORY" };
@@ -63,22 +84,22 @@ test("contextual slots separate Claude, OpenAI and Gemini and preserve placement
   assert.equal(calls.length, 0);
   const ads = await getContextualAds("Claude");
   assert.deepEqual(calls.sort(), ["claude_detail", "claude_feed"]);
-  assert.equal(ads.feed.id, 4);
-  assert.equal(ads.detail.id, 5);
-  assert.notEqual(ads.feed.link_url, ads.detail.link_url);
+  assert.equal(ads.feed[0].id, 4);
+  assert.equal(ads.detail[0].id, 5);
+  assert.notEqual(ads.feed[0].link_url, ads.detail[0].link_url);
   calls.length = 0;
   const openai = await getContextualAds("OpenAI");
   assert.deepEqual(calls.sort(), ["openai_detail", "openai_feed"]);
-  assert.equal(openai.detail.placement, "openai_detail");
-  assert.notEqual(openai.feed.link_url, ads.feed.link_url);
+  assert.equal(openai.detail[0].placement, "openai_detail");
+  assert.notEqual(openai.feed[0].link_url, ads.feed[0].link_url);
   calls.length = 0;
   const gemini = await getContextualAds("Gemini", "catalog_top");
   assert.deepEqual(calls.sort(), ["catalog_top", "gemini_detail", "gemini_feed"]);
-  assert.equal(gemini.toolbar.placement, "gemini_feed");
-  assert.equal(gemini.detail.placement, "gemini_detail");
-  assert.equal(gemini.feed.link_url, referral);
-  assert.equal(gemini.detail.link_url, referral);
-  assert.equal(openai.feed.link_url, referral);
+  assert.equal(gemini.toolbar[0].placement, "gemini_feed");
+  assert.equal(gemini.detail[0].placement, "gemini_detail");
+  assert.equal(gemini.feed[0].link_url, referral);
+  assert.equal(gemini.detail[0].link_url, referral);
+  assert.equal(openai.feed[0].link_url, referral);
   context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
   assert.deepEqual(await getContextualAds("OpenAI"), { feed: undefined, detail: undefined });
 });
@@ -114,25 +135,25 @@ test("brand toolbar and dialog use their own campaigns and retain referral links
     return Response.json({ enabled: true, items: [item] });
   });
   const claude = await getContextualAds("Claude", "catalog_top");
-  assert.equal(claude.feed.placement, "claude_feed");
-  assert.equal(claude.detail.placement, "claude_detail");
-  assert.equal(claude.toolbar.sponsor_name, "Sidrune AI");
-  assert.equal(claude.feed.title, "Claude 多线路 0.25–4.5x");
-  assert.match(claude.feed.description, /Claude Code · 13 条自营线路/);
-  assert.match(claude.feed.description, /分组计费倍率，非官方折扣/);
-  assert.equal(claude.feed.link_url, slot(8, "claude_feed").link_url);
-  assert.equal(claude.detail.link_url, slot(8, "claude_detail").link_url);
+  assert.equal(claude.feed[0].placement, "claude_feed");
+  assert.equal(claude.detail[0].placement, "claude_detail");
+  assert.equal(claude.toolbar[0].sponsor_name, "Sidrune AI");
+  assert.equal(claude.feed[0].title, "Claude 多线路 0.25–4.5x");
+  assert.match(claude.feed[0].description, /Claude Code · 13 条自营线路/);
+  assert.match(claude.feed[0].description, /分组计费倍率，非官方折扣/);
+  assert.equal(claude.feed[0].link_url, slot(8, "claude_feed").link_url);
+  assert.equal(claude.detail[0].link_url, slot(8, "claude_detail").link_url);
   assert.deepEqual(calls.sort(), ["catalog_top", "claude_detail", "claude_feed"]);
   calls.length = 0;
   const openai = await getContextualAds("OpenAI", "product_offers");
-  assert.equal(openai.feed.placement, "openai_feed");
-  assert.equal(openai.toolbar.placement, "openai_feed");
-  assert.equal(openai.toolbar.sponsor_name, "LLMPort");
+  assert.equal(openai.feed[0].placement, "openai_feed");
+  assert.equal(openai.toolbar[0].placement, "openai_feed");
+  assert.equal(openai.toolbar[0].sponsor_name, "LLMPort");
   assert.deepEqual(calls.sort(), ["openai_detail", "openai_feed", "product_offers"]);
   calls.length = 0;
   const generic = await getContextualAds("", "catalog_top");
-  assert.equal(generic.feed.placement, "catalog_top");
-  assert.equal(generic.toolbar.sponsor_name, "LLMPort");
+  assert.equal(generic.feed[0].placement, "catalog_top");
+  assert.equal(generic.toolbar[0].sponsor_name, "LLMPort");
   assert.deepEqual(calls, ["catalog_top"]);
   context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
   assert.equal((await getContextualAds("", "catalog_top")).feed, undefined);
@@ -157,15 +178,15 @@ test("Sidrune cannot leak through generic placements to non-Claude catalogs or d
     return Response.json({ enabled: true, items: [sidrune(placement), { ...slot(9, placement), sponsor_name: "LLMPort" }] });
   });
   const generic = await getContextualAds("", "catalog_top");
-  assert.equal(generic.toolbar.sponsor_name, "LLMPort");
-  assert.equal(generic.toolbar.id, 9);
+  assert.equal(generic.toolbar[0].sponsor_name, "LLMPort");
+  assert.equal(generic.toolbar[0].id, 9);
   assert.equal(generic.feed, generic.toolbar);
 });
 
 test("Claude card additions preserve later campaign edits and disabled ad slots", async (context) => {
   const item = { ...slot(4, "claude_feed"), sponsor_name: "Sidrune AI", title: "Updated campaign", description: "Updated terms", cta_text: "Custom action" };
   context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: true, items: [item] }));
-  assert.deepEqual((await getContextualAds("Claude", "catalog_top")).toolbar, item);
+  assert.deepEqual((await getContextualAds("Claude", "catalog_top")).toolbar, [item]);
   context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
   assert.deepEqual(await getContextualAds("Claude", "catalog_top"), { feed: undefined, detail: undefined, toolbar: undefined });
 });

@@ -157,6 +157,7 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
 .directory-source-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; min-width: 0; }
 .directory-source-line .catalog-source-row { max-width: 100%; }
 .directory-sponsor { flex: 1 1 280px; min-width: 0; max-width: 510px; container-type: inline-size; }
+.directory-sponsor.sponsor-group:not([data-count="1"]) { flex-basis: 100%; max-width: none; }
 .directory-sponsor .sponsor-compact { background: var(--subtle); border: 0; color: var(--ink); }
 .directory-sponsor .sponsor-compact :is(h3, .sponsor-rate) { color: var(--ink); }
 .directory-sponsor .sponsor-compact :is(.sponsor-copy p, .sponsor-disclosure) { color: var(--muted); border-color: var(--line-strong); }

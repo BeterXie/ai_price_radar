@@ -62,7 +62,7 @@ test("quote lists contain only products even when a sponsor is available for the
   for (const count of [4, 5, 12, 35]) {
     const groups = Array.from({ length: count }, (_, index) => ({ product_slug: "gemini-plus", fingerprint: String(index), representative: { ...offer, id: index + 1 }, shop_count: 1, offer_count: 1 }));
     const render = (contextAds) => renderToStaticMarkup(createElement(OfferGroupTable, { groups, totalCount: 40, snapshotId: 42, contextAds }));
-    const html = render({ feed: ad });
+    const html = render({ feed: [ad] });
     const body = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1];
     assert.ok(body, "market table must have a quote body");
     const rows = [...body.matchAll(/<tr\b[^>]*>/g)];

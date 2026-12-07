@@ -1232,6 +1232,22 @@ table { font-variant-numeric: tabular-nums; }
   .ad-card-cta { justify-content: center; }
 }
 
+.sponsor-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.sponsor-group[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.sponsor-group > div { min-width: 0; container-type: inline-size; }
+.sponsor-group .sponsor-card { height: 100%; }
+.sponsor-group .sponsor-copy p { white-space: normal; }
+.sponsor-card[data-sponsor="dstar"] { --dstar-ink: #164e63; background: linear-gradient(135deg, #f0fdfa, #ecfeff); border-color: #a5d8db; border-left: 3px solid #0e7490; }
+.sponsor-card[data-sponsor="dstar"] :is(.sponsor-name, h3, .sponsor-rate) { color: var(--dstar-ink); }
+.sponsor-card[data-sponsor="dstar"] .sponsor-copy p { color: #3c6670; }
+.sponsor-card[data-sponsor="dstar"] .sponsor-cta { color: white; background: #0e7490; border-color: #0e7490; }
+.sponsor-card[data-sponsor="dstar"] .sponsor-cta:hover { background: #155e75; }
+.sponsor-card[data-sponsor="dstar"] .sponsor-logo { background: #fff; border-color: #b4dfe1; }
+.sponsor-card[data-sponsor="dstar"] .sponsor-disclosure { color: #356971; border-color: #9acdd1; }
+[data-theme="dark"] .sponsor-card[data-sponsor="dstar"] { --dstar-ink: #d1faf4; background: #102c33; border-color: #22606a; }
+[data-theme="dark"] .sponsor-card[data-sponsor="dstar"] .sponsor-copy p { color: #acd4d7; }
+@media (max-width: 639px) { .sponsor-group { grid-template-columns: minmax(0, 1fr); } }
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

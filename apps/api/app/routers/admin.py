@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -1211,6 +1212,28 @@ def admin_get_skill_detail(
     if detail is None:
         raise HTTPException(status_code=404, detail="skill not found")
     return detail
+
+
+@router.get("/skill-publications")
+def skill_publication_status(db: Session = Depends(get_db)) -> dict:
+    from ..core.config import get_settings
+    from ..models import SystemSetting
+    from ..services.skill_publication import PREFIX
+    rows = db.execute(select(SystemSetting.key, SystemSetting.value, SystemSetting.updated_at)
+                      .where(SystemSetting.key.startswith(PREFIX)).order_by(SystemSetting.updated_at)).all()
+    return {"enabled": bool(get_settings().content_revalidate_key), "pending": [
+        {"key": row.key, "slugs": json.loads(row.value)["slugs"], "queued_at": row.updated_at} for row in rows
+    ]}
+
+
+@router.post("/skill-publications/rebuild")
+def rebuild_skill_pages(db: Session = Depends(get_db)) -> dict:
+    from ..services.skill_publication import queue_publication
+    skills = list(db.scalars(select(CommunitySkill).where(CommunitySkill.is_visible.is_(True)).with_for_update()))
+    for skill in skills:
+        queue_publication(db, skill.id, skill.slug)
+    db.commit()
+    return {"queued": len(skills)}
 
 
 
