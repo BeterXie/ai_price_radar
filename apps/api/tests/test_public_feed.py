@@ -1,4 +1,6 @@
 import json
+import gzip
+import os
 import sys
 from pathlib import Path
 import pytest
@@ -146,3 +148,55 @@ def test_catalog_summary_feed_is_versioned_and_conditional(client, tmp_path, mon
     assert client.get("/data/v1/catalogs/42.json", headers={"If-None-Match": response.headers["etag"]}).status_code == 304
     assert client.get("/data/v1/catalogs/43.json").status_code == 404
     assert client.get("/data/v1/catalogs/4.2.json").status_code == 400
+
+
+def test_archived_snapshot_keeps_original_url_bytes_and_conditional_requests(client, tmp_path, monkeypatch):
+    monkeypatch.setenv(public_feed.PUBLIC_DATA_DIR_ENV, str(tmp_path))
+    directory = tmp_path / "v1" / "snapshots"
+    directory.mkdir(parents=True)
+    content = json.dumps({"snapshot_id": "42", "description": "历史报价\n" * 40000}, ensure_ascii=False).encode()
+    (directory / "42.json.gz").write_bytes(gzip.compress(content))
+    opened = []
+    real_open = public_feed.gzip.open
+
+    def tracked_open(*args, **kwargs):
+        stream = real_open(*args, **kwargs)
+        opened.append(stream)
+        return stream
+
+    monkeypatch.setattr(public_feed.gzip, "open", tracked_open)
+    response = client.get("/data/v1/snapshots/42.json", headers={"Accept-Encoding": "identity"})
+    assert response.status_code == 200 and response.content == content
+    assert response.headers["content-type"] == "application/json"
+    assert "content-encoding" not in response.headers
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert "immutable" in response.headers["cache-control"]
+    cached = client.get("/data/v1/snapshots/42.json", headers={"If-None-Match": response.headers["etag"]})
+    assert cached.status_code == 304 and cached.content == b""
+    assert all(stream.closed for stream in opened)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows denies unlinking an open file; Linux CI exercises archive races")
+def test_archiving_after_snapshot_open_does_not_interrupt_the_response(client, tmp_path, monkeypatch):
+    monkeypatch.setenv(public_feed.PUBLIC_DATA_DIR_ENV, str(tmp_path))
+    directory = tmp_path / "v1" / "snapshots"
+    directory.mkdir(parents=True)
+    path = directory / "42.json"
+    content = b'{"value":"' + b"data" * 40000 + b'"}'
+    path.write_bytes(content)
+    real_fstat = os.fstat
+    archived = False
+
+    def archive_after_open(fd):
+        nonlocal archived
+        result = real_fstat(fd)
+        if not archived:
+            archived = True
+            path.with_suffix(".json.gz").write_bytes(gzip.compress(content))
+            path.unlink()
+        return result
+
+    monkeypatch.setattr(public_feed.os, "fstat", archive_after_open)
+    response = client.get("/data/v1/snapshots/42.json")
+    assert response.status_code == 200 and response.content == content
+    assert int(response.headers["content-length"]) == len(content)
