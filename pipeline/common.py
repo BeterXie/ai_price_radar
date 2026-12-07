@@ -858,7 +858,24 @@ def upsert_offer(
         if collected_new_shop_tokens is not None:
             collected_new_shop_tokens.add(token)
     shop.name = str(record.get("shop_name") or shop.name or token)
-    shop.source_url = str(record.get("shop_url") or shop.source_url)
+    incoming_shop_url = str(record.get("shop_url") or shop.source_url)
+    # Keep an operator-verified official vanity link on an existing numeric
+    # shop identity. Collector records still use the numeric URL for identity
+    # validation; importing them must not undo the public-link correction.
+    official_shop_url = r"https://(?:www\.)?16688\.(?:store|com\.cn)/shop/([A-Za-z0-9._~-]{1,128})"
+    current_link = re.fullmatch(official_shop_url, shop.source_url or "")
+    incoming_link = re.fullmatch(official_shop_url, incoming_shop_url)
+    preserve_alias = (
+        incoming_platform == "16688"
+        and current_link is not None
+        and incoming_link is not None
+        and re.fullmatch(r"S[0-9]+", incoming_link[1]) is not None
+        and token == "16688-" + incoming_link[1]
+        and re.search(r"[A-Za-z0-9]", current_link[1]) is not None
+        and re.fullmatch(r"S[0-9]+", current_link[1]) is None
+    )
+    if not preserve_alias:
+        shop.source_url = incoming_shop_url
     shop.platform = incoming_platform
     shop.source_score = int(record.get("source_score") or shop.source_score or 0)
     shop.status = str(record.get("shop_status") or "success")

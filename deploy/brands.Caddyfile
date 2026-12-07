@@ -1,39 +1,5 @@
-(brand_site) {
-    encode zstd gzip
-    @private path /api/v1/internal/* /api/v1/admin/* /admin /admin/* /docs* /openapi.json
-    handle @private {
-        respond 404
-    }
-    @api path /api/* /health /data/latest.json /data/alerts-latest.json /data/v1/snapshots/* /data/v1/catalogs/*
-    handle @api {
-        request_body {
-            max_size 1MB
-        }
-        reverse_proxy 172.18.0.2:8000
-    }
-    handle {
-        reverse_proxy {args[0]}:3000
-    }
-    header {
-        Strict-Transport-Security "max-age=31536000"
-        X-Content-Type-Options nosniff
-        X-Frame-Options SAMEORIGIN
-        Referrer-Policy strict-origin-when-cross-origin
-        Permissions-Policy "camera=(), microphone=(), geolocation=()"
-        Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; frame-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://hm.baidu.com https://hmcdn.baidu.com; connect-src 'self' https://*.google-analytics.com https://www.googletagmanager.com https://hm.baidu.com"
-        -Server
-    }
-}
-
-aiprice.si {
-    import brand_site 172.18.0.8
-}
-aisi.plus {
-    import brand_site 172.18.0.5
-}
-pricein.cc {
-    import brand_site 172.18.0.7
-}
-openprice.in {
-    import brand_site 172.18.0.6
+# Retired on 2026-12-06. Do not forward any path to the shared API or Web.
+aiprice.si, aisi.plus, pricein.cc, openprice.in {
+    header X-Robots-Tag "noindex, nofollow"
+    respond "This site has been retired." 410
 }

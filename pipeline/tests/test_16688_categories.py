@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from price_radar_http import PinnedHTTPSClient, PinnedResponse
 
-from common import Offer, OfferHistory, Product, RawProduct, session_for
+from common import Offer, OfferHistory, Product, RawProduct, Shop, session_for
 from app.services.offer_classification import classify_offer
 from connectors import platform_16688
 from connectors.base import SourceFetchError
@@ -150,6 +150,35 @@ def test_existing_source_category_metadata_coexists_with_mapped_category(source_
                 raw_product=raw, shop=SimpleNamespace(platform="16688"), price=offer.price,
             ))
             assert classified.slug == product.slug
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("saved_url,expected_url", [
+    ("https://www.16688.com.cn/shop/AIZUIDIJIA", "https://www.16688.com.cn/shop/AIZUIDIJIA"),
+    ("https://www.16688.store/shop/ALIAS", "https://www.16688.store/shop/ALIAS"),
+    ("https://www.16688.com.cn/shop/S878919", SHOP_URL),
+    ("https://www.16688.com.cn/shop/S999999", SHOP_URL),
+    ("https://example.com/shop/AIZUIDIJIA", SHOP_URL),
+    ("https://www.16688.com.cn/shop/AIZUIDIJIA?next=other", SHOP_URL),
+])
+def test_publication_preserves_verified_official_alias_without_freezing_offers(source_api, saved_url, expected_url):
+    db = session_for("sqlite://")
+    try:
+        publish_sources(db, [SourceSpec("16688", SHOP_URL)])
+        shop = db.query(Shop).one()
+        shop.source_url = saved_url
+        db.commit()
+        initial_ids = [offer.id for offer in db.query(Offer).order_by(Offer.id)]
+        source_api["items"][0]["price"] = 129
+        for _ in range(2):
+            publish_sources(db, [SourceSpec("16688", SHOP_URL)])
+            db.expire_all()
+            assert db.query(Shop).one().source_url == expected_url
+            assert db.query(Shop).one().token == "16688-S878919"
+            offers = db.query(Offer).order_by(Offer.id).all()
+            assert [offer.id for offer in offers] == initial_ids
+            assert offers[0].price == 129
     finally:
         db.close()
 
