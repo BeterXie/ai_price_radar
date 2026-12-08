@@ -213,3 +213,55 @@ def test_csv_platform_case_does_not_change_the_persisted_platform(db, monkeypatc
     assert db.query(Shop).one().platform == "kmdian"
     # A regular connector refresh must still recognize the same store.
     assert publish_sources(db, [SourceSpec("kmdian", kmdian.API_URL)]).offer_count == 1
+
+
+@pytest.mark.parametrize("carry_forward", [False, True])
+def test_small_catalog_all_unavailable_404_retains_existing_kmdian_offers(db, monkeypatch, carry_forward):
+    import json
+    from price_radar_http import PinnedHTTPSClient, PinnedResponse
+
+    monkeypatch.setitem(CONNECTORS, "kmdian", lambda _: iter([record("S1", "KM1")]))
+    monkeypatch.setitem(CONNECTORS, "merchant-json", lambda _: iter([record(platform="merchant_json")]))
+    sources = [SourceSpec("kmdian", kmdian.API_URL), SourceSpec("merchant-json", "other")]
+    first = publish_sources(db, sources)
+    assert first.offer_count == 2
+
+    monkeypatch.setenv(kmdian.API_KEY_ENV, "test-app.test-secret")
+    monkeypatch.setitem(CONNECTORS, "kmdian", kmdian.load_records)
+    list_body = json.dumps({
+        "code": 0, "message": "ok",
+        "data": {
+            "list": [{
+                "shop_name": "API 店铺",
+                "shop_url": "https://www.kmdian.com/shop/S1",
+                "shop_code": "S1",
+                "goods_no": "KM1",
+                "title": "ChatGPT Plus 直充一个月",
+                "product_url": "https://www.kmdian.com/item/KM1",
+                "price_cent": 2750,
+                "stock": 5,
+                "sales_count": 7,
+                "cover": "https://img.kmdian.com/test.webp",
+                "updated_at": "2026-01-01T00:00:00+08:00",
+            }],
+            "pagination": {"page": 1, "per_page": 20, "total": 1, "last_page": 1},
+        },
+    }).encode()
+    detail_404 = json.dumps({"code": 10004, "message": "该商家因违规已被封禁", "data": None}, ensure_ascii=False).encode()
+
+    class Client:
+        normalize_url = staticmethod(PinnedHTTPSClient.normalize_url)
+        def __init__(self, **_kwargs): pass
+        def get(self, url, *, accept, headers=None):
+            if "/api/v1/products/" in url:
+                return PinnedResponse(404, {"content-type": "application/json"}, detail_404)
+            return PinnedResponse(200, {"content-type": "application/json"}, list_body)
+
+    monkeypatch.setattr(kmdian, "PinnedHTTPSClient", Client)
+    monkeypatch.setattr(kmdian.time, "sleep", lambda _s: None)
+
+    second = publish_sources(db, sources, carry_forward_current=carry_forward)
+    assert second.imports[0].status == "fetch_failed"
+    assert second.imports[0].retained == (0 if carry_forward else 1)
+    assert second.offer_count == 2
+    assert db.query(Offer).join(Shop).filter(Shop.platform == "kmdian", Offer.snapshot_id == second.snapshot_id).count() == 1

@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.127] - 2026-12-08
+
+- Fix KMDian (`卡密小店`) platform catalog sync stalling when `/api/v1/open/products` still lists items from banned/restricted merchants (`HTTP 404`, `code=10004` with merchant ban/restriction message) or delisted goods (`HTTP 404`, `code=30002`). Skip verified per-item/per-merchant unavailable 404s and prune stale detail cache files, while continuing to abort and preserve prior offers on route-not-found 404s, unrecognized errors, credential echoes, or catalogs where every listed item is unavailable.
+
 ## [3.9.126] - 2026-12-08
 
 - Add plain-text offer description indexing (`raw_products.description_text` with HTML/CSS stripping, `content` fallback, and PostgreSQL `pg_trgm` GIN indexes via idempotent v31 migration `scripts/migrate_search_description_v31.py`) so queries match inside product details as well as titles, products, and shop custom names.

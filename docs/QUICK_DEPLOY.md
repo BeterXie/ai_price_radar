@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.127 无数据库迁移与爬虫镜像改动，仅修复 `pipeline/connectors/kmdian.py` 在商品详情接口遇到封禁/限交易商家或已下架单品返回业务性 404 时中止整批卡密小店同步的问题。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（保持既有 `COLLECTOR_RELEASE` 不变），切换后使用新 `importer` 完成一次包含 `kmdian` 的刷新发布门禁，验证 `/api/v1/meta` 恢复 `卡密小店` 来源标签与新鲜报价后再恢复全部既有 systemd timer。
+
 v3.9.126 包含 v31 数据库迁移（`raw_products.description_text` 纯文本描述搜索列、批量回填与 PostgreSQL `pg_trgm` GIN 索引）及 `pipeline` 导入同步写入 `description_text` 改动。切换 API 前使用新 API 镜像只读挂载源码，先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_search_description_v31.py` 验证幂等与中文 JSON 解码回填，再对生产执行迁移；同步重建 `api`、`web`、`importer`、`source-detector` 并完成一次完整刷新门禁。发布期间同时暂停已有的 `ai-price-radar-snapshot-retention.timer`（若存在）。应用回滚不删除 v31 新增列与索引，旧版代码不读取新列，无须回滚 PostgreSQL。
 
 v3.9.124 无数据库、crawler 或 pipeline 变更。按 STORAGE_MAINTENANCE.md 安装快照清理 service/timer，公开快照只保留 24 小时，当前目录与警报引用始终保护。首次运行先预览并核对当前快照，恢复原有调度后再启用每 15 分钟的清理任务。发布期间同时暂停已有的 snapshot-retention.timer（若存在）。
