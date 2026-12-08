@@ -36,13 +36,21 @@ class Settings(BaseSettings):
     # current snapshot, so the row is cached by id and invalidated whenever the
     # publisher advances the pointer. 0 disables the cache entirely.
     current_snapshot_cache_ttl_seconds: int = Field(default=30, ge=0, le=600)
-    # Connection pool. pool_timeout must stay well under the anyio worker
-    # budget: a thread waiting on a connection also holds a worker slot, so a
-    # long wait converts a slow query into a whole-process stall.
-    db_pool_size: int = Field(default=5, ge=1, le=100)
-    db_pool_max_overflow: int = Field(default=10, ge=0, le=100)
+    # Bounded snapshot-keyed public read cache TTL (/meta, /catalog/groups, /products/{slug}).
+    public_read_cache_ttl_seconds: int = Field(default=30, ge=0, le=300)
+    # Connection pool & concurrency limits. Keeping api_max_concurrent_requests
+    # strictly below both (db_pool_size + db_pool_max_overflow) and
+    # api_worker_threads prevents AnyIO/QueuePool priority-inversion livelocks
+    # where db.close() cannot obtain a worker thread behind queued requests.
+    db_pool_size: int = Field(default=15, ge=1, le=100)
+    db_pool_max_overflow: int = Field(default=15, ge=0, le=100)
     db_pool_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     db_pool_recycle_seconds: int = Field(default=1800, ge=60, le=86400)
+    db_statement_timeout_ms: int = Field(default=15000, ge=0, le=120000)
+    db_idle_in_transaction_timeout_ms: int = Field(default=15000, ge=0, le=120000)
+    api_worker_threads: int = Field(default=64, ge=40, le=256)
+    api_max_concurrent_requests: int = Field(default=24, ge=1, le=200)
+    api_concurrency_wait_seconds: float = Field(default=4.0, gt=0, le=30)
     report_rate_limit_count: int = Field(default=5, ge=1, le=100)
     report_rate_limit_window_seconds: int = Field(default=3600, ge=60, le=24 * 60 * 60)
     trusted_proxy_cidrs: str = ""

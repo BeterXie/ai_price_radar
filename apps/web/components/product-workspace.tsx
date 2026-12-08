@@ -172,7 +172,7 @@ export function ProductWorkspace({
             {hiddenFields.q
               ? "可比报价中无匹配，已自动包含相关商品（含体验号、号池、中转等）。"
               : "该商品当前没有可直接比较的报价（官方直充、成品账号等），已自动显示全部相关报价，包括号池、中转、体验号等不参与主最低价的形态。"}
-            <Link href={comparableHref} className="ml-1 underline underline-offset-4">只看可直接比较</Link>
+            <Link prefetch={false} rel="nofollow" href={comparableHref} className="ml-1 underline underline-offset-4">只看可直接比较</Link>
           </p>
         ) : null}
         <OfferGroupTable

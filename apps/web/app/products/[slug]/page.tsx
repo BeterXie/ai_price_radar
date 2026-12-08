@@ -16,12 +16,13 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   if (!product) return { title: "产品不存在", robots: { index: false, follow: true } };
   const seo = getProductSeoContent(product.slug, product.display_name, product.description);
   const canonical = `${SITE_URL}/products/${encodeURIComponent(product.slug)}`;
-  const indexable = product.offer_count > 0 && Object.keys(rawParams).length === 0;
+  const hasParams = Object.keys(rawParams).length > 0;
+  const indexable = product.offer_count > 0 && !hasParams;
   return {
     title: `${product.display_name} 比价｜价格、库存与店铺`,
     description: seo.metaDescription,
     alternates: { canonical },
-    robots: { index: indexable, follow: true },
+    robots: { index: indexable, follow: !hasParams },
     openGraph: {
       title: `${product.display_name} 比价｜价格、库存与店铺`,
       description: seo.metaDescription,

@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.128 无数据库迁移、`pipeline/` 或爬虫镜像改动，聚焦生产 API 并发防活锁（事件循环异步公开请求闸门与队列上限、AnyIO 线程池与 PostgreSQL 连接池配额对齐、语句与空闲事务超时、非阻塞 async `/health`、CORS 外层包装以及中转站外呼前释放事务）、公开读查询减重与快照分代缓存（列表读 defer `raw_json` / `description_text`、合并窗口函数与重复统计查询、`/api/v1/meta` 批量配置查询与代次防脏回填缓存）及爬虫筛选参数防扩散（`robots.txt` 筛选规则、筛选链接 `rel="nofollow"`、筛选页 `robots: { index: false, follow: false }`）。按标准流程暂停定时器、备份回滚点并重建 `api`、`source-detector`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变，普通 API/Web 发布无需等待完整爬虫刷新），切换后验证 `/health`、`/robots.txt` 与接口延迟后再恢复全部既有 systemd timer。
+
 v3.9.127 无数据库迁移与爬虫镜像改动，仅修复 `pipeline/connectors/kmdian.py` 在商品详情接口遇到封禁/限交易商家或已下架单品返回业务性 404 时中止整批卡密小店同步的问题。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（保持既有 `COLLECTOR_RELEASE` 不变），切换后使用新 `importer` 完成一次包含 `kmdian` 的刷新发布门禁，验证 `/api/v1/meta` 恢复 `卡密小店` 来源标签与新鲜报价后再恢复全部既有 systemd timer。
 
 v3.9.126 包含 v31 数据库迁移（`raw_products.description_text` 纯文本描述搜索列、批量回填与 PostgreSQL `pg_trgm` GIN 索引）及 `pipeline` 导入同步写入 `description_text` 改动。切换 API 前使用新 API 镜像只读挂载源码，先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_search_description_v31.py` 验证幂等与中文 JSON 解码回填，再对生产执行迁移；同步重建 `api`、`web`、`importer`、`source-detector` 并完成一次完整刷新门禁。发布期间同时暂停已有的 `ai-price-radar-snapshot-retention.timer`（若存在）。应用回滚不删除 v31 新增列与索引，旧版代码不读取新列，无须回滚 PostgreSQL。

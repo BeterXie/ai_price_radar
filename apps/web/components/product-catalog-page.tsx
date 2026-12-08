@@ -128,6 +128,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   if (activeSourcePlatform) scopeQuery.set("source_platform", activeSourcePlatform);
   if (searchQuery) scopeQuery.set("q", searchQuery);
   const hasActiveFilters = Boolean(searchQuery || activeSourcePlatform || hasNarrowingFilters(rawParams) || filters.comparable === "false");
+  const scopedRel = scopeQuery.size > 0 ? "nofollow" : undefined;
   const catalogHref = (brand = "") => {
     return withQuery(brandCatalogPath(brand), scopeQuery);
   };
@@ -162,9 +163,9 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
     : BRAND_TABS.includes(activeBrand as BrandName) ? getBrandSeoContent(activeBrand as BrandName).description : "比较公开商品的价格、库存、交付方式和更新时间。";
   const sourceNavigation = <div className="catalog-source-row">
     <nav className="catalog-sources" aria-label="来源平台筛选">
-      <Link prefetch={false} href={sourceHref()} aria-current={!activeSourcePlatform ? "page" : undefined}>全部来源</Link>
+      <Link prefetch={false} rel={scopedRel} href={sourceHref()} aria-current={!activeSourcePlatform ? "page" : undefined}>全部来源</Link>
       {meta.source_platforms.map((source) => (
-        <Link prefetch={false} key={source.id} href={sourceHref(source.id)} aria-current={activeSourcePlatform === source.id ? "page" : undefined}>{source.label}</Link>
+        <Link prefetch={false} rel="nofollow" key={source.id} href={sourceHref(source.id)} aria-current={activeSourcePlatform === source.id ? "page" : undefined}>{source.label}</Link>
       ))}
     </nav>
     {!metaResult ? <span className="catalog-source-error" role="status">来源选项暂不可用</span> : null}
@@ -185,9 +186,9 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
 
       <BrandCatalogFrame title={headingTitle} intro={intro} navigation={
           <CatalogScrollNav className="catalog-brands" label="品牌与商品筛选" activeKey={activeBrand || product?.slug || "all"}>
-            <Link prefetch={false} href={catalogHref()} aria-current={!activeBrand ? "page" : undefined}><PlatformIcon platform="" size={19} />全部商品</Link>
+            <Link prefetch={false} rel={scopedRel} href={catalogHref()} aria-current={!activeBrand ? "page" : undefined}><PlatformIcon platform="" size={19} />全部商品</Link>
             {PRODUCT_CATEGORIES.map((brand) => (
-              <Link prefetch={false} key={brand} href={catalogHref(brand)} aria-current={activeBrand === brand ? "page" : undefined}>
+              <Link prefetch={false} rel={scopedRel} key={brand} href={catalogHref(brand)} aria-current={activeBrand === brand ? "page" : undefined}>
                 <PlatformIcon platform={brand} size={19} />{brand}
               </Link>
             ))}
@@ -204,9 +205,9 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
               <div className="catalog-plan-row">
                 <span className="catalog-plan-label">{officialTabs.length ? "官方套餐" : "商品类别"}</span>
                 <CatalogScrollNav className="catalog-plan-options" label="商品类型筛选" activeKey={product?.slug || activeBrand || "all"}>
-                  <Link prefetch={false} href={catalogHref(activeBrand)} aria-current={!product ? "page" : undefined} className="filter-chip">全部</Link>
+                  <Link prefetch={false} rel={scopedRel} href={catalogHref(activeBrand)} aria-current={!product ? "page" : undefined} className="filter-chip">全部</Link>
                   {(officialTabs.length ? officialTabs : otherTabs).map((tab) => (
-                    <Link prefetch={false} key={tab.slug} href={productHref(tab.slug)} aria-current={product?.slug === tab.slug ? "page" : undefined} className="filter-chip">{tab.label}</Link>
+                    <Link prefetch={false} rel={scopedRel} key={tab.slug} href={productHref(tab.slug)} aria-current={product?.slug === tab.slug ? "page" : undefined} className="filter-chip">{tab.label}</Link>
                   ))}
                 </CatalogScrollNav>
                 {officialSource ? <a href={officialSource} target="_blank" rel="noreferrer" className="catalog-official-link">官网套餐 <ArrowUpRight size={14} aria-hidden="true" /></a> : null}
@@ -216,7 +217,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
                   <summary>其他商品</summary>
                   <CatalogScrollNav label="其他商品筛选" className="catalog-plan-options" activeKey={product?.slug || "all"}>
                     {otherTabs.map((tab) => (
-                      <Link prefetch={false} key={tab.slug} href={productHref(tab.slug)} aria-current={product?.slug === tab.slug ? "page" : undefined} className="filter-chip">{tab.label}</Link>
+                      <Link prefetch={false} rel={scopedRel} key={tab.slug} href={productHref(tab.slug)} aria-current={product?.slug === tab.slug ? "page" : undefined} className="filter-chip">{tab.label}</Link>
                     ))}
                   </CatalogScrollNav>
                 </details>
@@ -252,7 +253,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
                     {catalogScopeExpanded ? (
                       <p role="status" className="mb-4 rounded-[9px] border border-[color:var(--warning)]/40 bg-[color:var(--warning-soft)] px-4 py-2.5 text-sm leading-6 text-[color:var(--warning)]">
                         可比报价中无匹配，已自动包含相关商品。
-                        <Link prefetch={false} href={comparableOnlyHref} className="ml-1.5 underline underline-offset-4">只看可比</Link>
+                        <Link prefetch={false} rel="nofollow" href={comparableOnlyHref} className="ml-1.5 underline underline-offset-4">只看可比</Link>
                       </p>
                     ) : null}
                     {catalog.items.length > 0 ? (
@@ -262,8 +263,8 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
                         <h3>{hasActiveFilters ? "没有匹配的报价" : "暂无可比报价"}</h3>
                         <p>{hasActiveFilters ? "试试减少筛选条件，或更换关键词。" : "可以稍后再来，或查看其他商品。"}</p>
                         <div className="flex flex-wrap justify-center gap-3">
-                          {searchQuery && activeBrand ? <Link prefetch={false} href={catalogHref()} className="button-primary">搜索全部品牌<ArrowRight size={16} aria-hidden="true" /></Link> : null}
-                          <Link prefetch={false} href={hasActiveFilters ? clearFiltersHref : relatedHref} className="button-secondary">{hasActiveFilters ? "清除筛选" : "查看相关报价"}<ArrowRight size={16} aria-hidden="true" /></Link>
+                          {searchQuery && activeBrand ? <Link prefetch={false} rel={scopedRel} href={catalogHref()} className="button-primary">搜索全部品牌<ArrowRight size={16} aria-hidden="true" /></Link> : null}
+                          <Link prefetch={false} rel="nofollow" href={hasActiveFilters ? clearFiltersHref : relatedHref} className="button-secondary">{hasActiveFilters ? "清除筛选" : "查看相关报价"}<ArrowRight size={16} aria-hidden="true" /></Link>
                         </div>
                       </div>
                     )}

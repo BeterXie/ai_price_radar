@@ -1330,6 +1330,8 @@ def patch_user_shop(
     except SelfServiceError as exc:
         db.rollback()
         _raise_selfservice(exc)
+    from ..services.catalog import clear_public_read_caches
+    clear_public_read_caches()
     return updated
 
 

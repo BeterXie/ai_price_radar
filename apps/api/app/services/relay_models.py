@@ -121,7 +121,10 @@ def sync_relay_models(db: Session, target: ProbeTarget, *, client=None, group_cl
         RelayStation.is_enabled.is_(True), RelayStation.review_status == "approved",
     )
     if db.scalar(select(RelayStation.id).where(*active)) is None:
+        db.rollback()
         return False
+    # Release the DB transaction/connection before multi-second external HTTPS model fetches.
+    db.rollback()
     checked_at = datetime.now(timezone.utc)
     models = None
     truncated = False

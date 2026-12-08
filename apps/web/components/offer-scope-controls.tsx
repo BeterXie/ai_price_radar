@@ -273,7 +273,7 @@ export function OfferScopeControls({
 
   const deliverySwitch = showDeliveryShortcuts && <nav className="offer-delivery-switch" aria-label="交付方式快捷切换">
         {QUICK_DELIVERY_OPTIONS.map(([value, label]) => (
-          <Link key={value || "all"} href={deliveryHref(value)} scroll={false} aria-current={values.delivery_type === value ? "page" : undefined}>
+          <Link key={value || "all"} prefetch={false} rel="nofollow" href={deliveryHref(value)} scroll={false} aria-current={values.delivery_type === value ? "page" : undefined}>
             {label}
           </Link>
         ))}
@@ -313,6 +313,7 @@ export function OfferScopeControls({
             <Link
               key={pill.key}
               prefetch={false}
+              rel="nofollow"
               scroll={false}
               href={toggleHref(pill.updates)}
               className="offer-quick-pill"
@@ -337,6 +338,7 @@ export function OfferScopeControls({
             <Link
               key={chip.key}
               prefetch={false}
+              rel="nofollow"
               scroll={false}
               href={toggleHref(chip.removeUpdates)}
               className="offer-active-chip"
@@ -346,7 +348,7 @@ export function OfferScopeControls({
               <X size={12} aria-hidden="true" />
             </Link>
           ))}
-          <Link prefetch={false} scroll={false} href={resetHref} className="offer-chips-clear">
+          <Link prefetch={false} rel="nofollow" scroll={false} href={resetHref} className="offer-chips-clear">
             重置全部
           </Link>
         </div>

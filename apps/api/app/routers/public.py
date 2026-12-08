@@ -92,6 +92,7 @@ from ..services.catalog import (
     OfferFilters,
     _base_public_offer_query,
     count_product_cards,
+    get_cached_meta,
     get_catalog_group_page,
     get_current_snapshot,
     get_group_offers,
@@ -106,6 +107,7 @@ from ..services.catalog import (
     list_public_shops,
     get_snapshot,
     list_product_cards,
+    put_cached_meta,
     SnapshotNotFoundError,
 )
 from ..services.source_platform import (
@@ -740,8 +742,38 @@ def shop_detail(
     return result
 
 
+_META_SETTING_KEYS = (
+    "advertise_enabled",
+    "site_notice_enabled",
+    "site_notice_badge",
+    "site_notice_title",
+    "site_notice_content",
+    "site_notice_link_text",
+    "site_notice_link_url",
+    "community_enabled",
+    "community_title",
+    "community_desc",
+    "community_qq_group",
+    "community_qq_url",
+    "community_btn_text",
+    "bot_enabled",
+    AD_SLOTS_ENABLED_KEY,
+    RELAY_HUB_ENABLED_KEY,
+)
+
+
 @router.get("/meta", response_model=MetaResponse)
 def meta(db: Session = Depends(get_db)) -> MetaResponse:
+    current = get_current_snapshot(db)
+    disabled_platforms = get_disabled_source_platforms()
+    cache_key = (
+        current.id if current is not None else None,
+        frozenset(disabled_platforms),
+    )
+    cached, cache_generation = get_cached_meta(db, cache_key)
+    if cached is not None:
+        return cached
+
     brands = sorted(
         value
         for value in db.scalars(
@@ -760,8 +792,6 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         )
         if value
     )
-    current = get_current_snapshot(db)
-    disabled_platforms = get_disabled_source_platforms()
     offer_conditions = [
         Offer.active.is_(True),
         Offer.approved.is_(True),
@@ -772,6 +802,7 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
     ]
     if disabled_platforms:
         offer_conditions.append(Shop.platform.notin_(disabled_platforms))
+    snapshot_filter = Offer.snapshot_id == current.id if current is not None else false()
     source_platform_ids = {
         source_platform_group(value)
         for value in db.scalars(
@@ -779,7 +810,7 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
             .join(Offer, Offer.shop_id == Shop.id)
             .join(Product, Offer.product_id == Product.id)
             .where(*offer_conditions)
-            .where(Offer.snapshot_id == current.id if current is not None else false())
+            .where(snapshot_filter)
             .distinct()
         )
         if value
@@ -789,18 +820,26 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         .join(Shop, Offer.shop_id == Shop.id)
         .join(Product, Offer.product_id == Product.id)
         .where(*offer_conditions)
-        .where(Offer.snapshot_id == current.id if current is not None else false())
+        .where(snapshot_filter)
     )
     tags = sorted({tag for row in tag_rows for tag in (row or [])})
-    setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "advertise_enabled"))
-    advertise_enabled = bool(setting and setting.value and setting.value.strip().lower() in ("true", "1", "yes", "on"))
 
-    notice_setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "site_notice_enabled"))
-    notice_enabled = True if not notice_setting or not notice_setting.value else notice_setting.value.strip().lower() in ("true", "1", "yes", "on")
+    settings_map = {
+        row.key: row.value
+        for row in db.execute(
+            select(SystemSetting.key, SystemSetting.value).where(SystemSetting.key.in_(_META_SETTING_KEYS))
+        )
+    }
+
+    def _setting_bool(key: str, *, default: bool) -> bool:
+        val = settings_map.get(key)
+        if val is None or not str(val).strip():
+            return default
+        return str(val).strip().lower() in ("true", "1", "yes", "on")
 
     def _get_setting_val(key: str, default: str = "") -> str:
-        s = db.scalar(select(SystemSetting).where(SystemSetting.key == key))
-        return s.value if s and s.value is not None else default
+        val = settings_map.get(key)
+        return val if val is not None else default
 
     def _public_link_or_empty(value: str, *, allow_internal: bool = False) -> str:
         cleaned = value.strip()
@@ -808,6 +847,8 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
             return cleaned
         return public_https_url_or_empty(cleaned)
 
+    advertise_enabled = _setting_bool("advertise_enabled", default=False)
+    notice_enabled = _setting_bool("site_notice_enabled", default=True)
     site_notice = SiteNoticeOut(
         enabled=notice_enabled,
         badge=_get_setting_val("site_notice_badge", "最新动态"),
@@ -820,9 +861,7 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         ),
     )
 
-    comm_setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "community_enabled"))
-    comm_enabled = True if not comm_setting or not comm_setting.value else comm_setting.value.strip().lower() in ("true", "1", "yes", "on")
-
+    comm_enabled = _setting_bool("community_enabled", default=True)
     community_notice = CommunityNoticeOut(
         enabled=comm_enabled,
         title=_get_setting_val("community_title", "加入 AI 比价交流群"),
@@ -832,12 +871,11 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         btn_text=_get_setting_val("community_btn_text", "一键加入 QQ 群"),
     )
 
-    bot_setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "bot_enabled"))
-    bot_enabled = True if not bot_setting or not bot_setting.value else bot_setting.value.strip().lower() in ("true", "1", "yes", "on")
-    ad_slots_enabled = setting_enabled(db, AD_SLOTS_ENABLED_KEY, default=True)
-    relay_hub_enabled = setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True)
+    bot_enabled = _setting_bool("bot_enabled", default=True)
+    ad_slots_enabled = _setting_bool(AD_SLOTS_ENABLED_KEY, default=True)
+    relay_hub_enabled = _setting_bool(RELAY_HUB_ENABLED_KEY, default=True)
 
-    return MetaResponse(
+    result = MetaResponse(
         platforms=brands,
         brands=brands,
         source_platforms=[
@@ -855,6 +893,8 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         site_notice=site_notice,
         community_notice=community_notice,
     )
+    put_cached_meta(db, cache_key, result, generation=cache_generation)
+    return result
 
 
 @router.get("/corrections", response_model=PublicCorrectionPage)

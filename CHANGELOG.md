@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.128] - 2026-12-08
+
+- Eliminate API threadpool / SQLAlchemy QueuePool priority-inversion livelock under high concurrency: add an event-loop public concurrency and queue gate (`api_max_concurrent_requests=24`, bounded waiting queue, HTTP 503 + `Retry-After: 6`, wrapped inside `CORSMiddleware`) that exempts `/health`, `/api/v1/internal/`, `/api/v1/admin/`, and `/api/v1/collectors/`; align AnyIO worker threads (`64`) and PostgreSQL pool (`15 + 15 overflow`) with `statement_timeout` and `idle_in_transaction_session_timeout` (`15s`); make `/health` async; replace `BaseHTTPMiddleware` in discovery payload guard with pure ASGI middleware; and release DB transactions before outbound HTTPS probes in relay monitoring/model sync.
+- Cut PostgreSQL wire transfer and redundant scans on hot public reads: defer `raw_products.raw_json` (and `description_text` when not searching) across catalog/product/shop list queries with lightweight SQL scalar metadata projections; skip joining `raw_products` when filters do not touch it; merge duplicate `ROW_NUMBER()` scans in `get_catalog_group_page` and duplicate statistics queries in `get_product_detail`; batch `/api/v1/meta` `SystemSetting` lookups into one query; and add bounded, generation-guarded, snapshot-keyed TTL caches (`public_read_cache_ttl_seconds=30`) with post-commit invalidation on admin and merchant self-service mutations.
+- Prevent crawler filter-combination explosions at the source: disallow parameterized filter query paths in `robots.txt`, mark filter/source/chip/scoped `<Link>` elements `rel="nofollow"` (`prefetch={false}`), and emit `robots: { index: false, follow: false }` on filtered catalog/product/brand pages while preserving clean canonical indexability.
+
 ## [3.9.127] - 2026-12-08
 
 - Fix KMDian (`卡密小店`) platform catalog sync stalling when `/api/v1/open/products` still lists items from banned/restricted merchants (`HTTP 404`, `code=10004` with merchant ban/restriction message) or delisted goods (`HTTP 404`, `code=30002`). Skip verified per-item/per-merchant unavailable 404s and prune stale detail cache files, while continuing to abort and preserve prior offers on route-not-found 404s, unrecognized errors, credential echoes, or catalogs where every listed item is unavailable.

@@ -19,10 +19,11 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const { title, description } = getBrandSeoContent(brand);
   const canonical = `${SITE_URL}${brandCatalogPath(brand)}`;
   const catalog = await getProducts(new URLSearchParams({ brand, limit: "100" }).toString());
+  const hasParams = Object.keys(filters).length > 0;
   return {
     title, description,
     alternates: { canonical },
-    robots: { index: catalog.offer_count > 0 && Object.keys(filters).length === 0, follow: true },
+    robots: { index: catalog.offer_count > 0 && !hasParams, follow: !hasParams },
     openGraph: { title, description, url: canonical, type: "website" },
     twitter: { card: "summary_large_image", title, description },
   };
