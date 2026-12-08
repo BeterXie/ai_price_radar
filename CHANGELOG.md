@@ -2,6 +2,14 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.129] - 2026-12-08
+
+- Stop dead/unreachable relay icon retry storms from blocking API concurrency slots: raise `relay_icons` negative cache TTL from 30s to 15 minutes (`clear_relay_icon_cache` on admin/self-service relay updates), tighten per-icon fetch/queue timeouts (`6s` total / `3s` request / `2s` slot wait), and cap `RelayStationIcon` client retries to a single delayed attempt.
+- Eliminate 3x redundant `raw_products` TOAST scans during catalog search/exclude queries (`get_catalog_group_page` single-pass aggregation when `needs_raw_join` is active) and pre-resolve matching `product_id`/`shop_id` sets once per search term instead of repeating cross-table `Shop` ILIKE and correlated `Product` subqueries.
+- Optimize `/api/v1/offers/activity` and `/api/v1/shops/{token}`: drop unnecessary `raw_products` joins in `quote_activity`, `record_offer_click`, and `record_shop_click`, rewrite grouped activity lookups to use `ix_offers_item_fingerprint`, and add generation-guarded TTL caches invalidated post-commit on recorded clicks.
+- Add idempotent v32 PostgreSQL performance index migration (`scripts/migrate_perf_indexes_v32.py`) creating `ix_offer_history_offer_currency_observed` (`INCLUDE (price, stock_status)` covering index eliminating random heap reads on `/api/v1/products/{slug}/history`) and `ix_offer_clicks_offer_created` via `CREATE INDEX CONCURRENTLY`, refreshing planner `ANALYZE` statistics, and supporting `--reindex-offers` (`REINDEX TABLE CONCURRENTLY offers`) to reclaim monotonically growing B-tree bloat.
+- Sync production Caddy bot-scraper and filter-combination guard rules into `deploy/ai.pricememo.cn.Caddyfile`.
+
 ## [3.9.128] - 2026-12-08
 
 - Eliminate API threadpool / SQLAlchemy QueuePool priority-inversion livelock under high concurrency: add an event-loop public concurrency and queue gate (`api_max_concurrent_requests=24`, bounded waiting queue, HTTP 503 + `Retry-After: 6`, wrapped inside `CORSMiddleware`) that exempts `/health`, `/api/v1/internal/`, `/api/v1/admin/`, and `/api/v1/collectors/`; align AnyIO worker threads (`64`) and PostgreSQL pool (`15 + 15 overflow`) with `statement_timeout` and `idle_in_transaction_session_timeout` (`15s`); make `/health` async; replace `BaseHTTPMiddleware` in discovery payload guard with pure ASGI middleware; and release DB transactions before outbound HTTPS probes in relay monitoring/model sync.

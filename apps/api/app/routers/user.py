@@ -1389,4 +1389,7 @@ def patch_user_relay(
     except SelfServiceError as exc:
         db.rollback()
         _raise_selfservice(exc)
+    if updated.url:
+        from ..services.relay_icons import clear_relay_icon_cache
+        clear_relay_icon_cache(updated.url)
     return updated

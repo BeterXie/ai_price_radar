@@ -2436,6 +2436,8 @@ def admin_create_relay_station(payload: RelayStationCreate, db: Session = Depend
         raise HTTPException(status_code=422 if isinstance(exc, ValueError) else 503, detail="检测配置无效或凭据加密服务未配置") from None
     db.add(station)
     db.commit()
+    from ..services.relay_icons import clear_relay_icon_cache
+    clear_relay_icon_cache(station.url)
     db.refresh(station)
     return relay_admin_out(db, station)
 
@@ -2459,6 +2461,8 @@ def admin_update_relay_station(
         db.rollback()
         raise HTTPException(status_code=422 if isinstance(exc, ValueError) else 503, detail="检测配置无效或凭据加密服务未配置") from None
     db.commit()
+    from ..services.relay_icons import clear_relay_icon_cache
+    clear_relay_icon_cache(station.url)
     db.refresh(station)
     return relay_admin_out(db, station)
 

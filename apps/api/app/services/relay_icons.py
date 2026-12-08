@@ -18,9 +18,9 @@ _MAX_BYTES = 256 * 1024
 _MAX_DATA_URI_LENGTH = ((_MAX_BYTES + 2) // 3) * 4 + 80
 _MAX_CACHE_ENTRIES = 128
 _POSITIVE_TTL = 24 * 60 * 60
-_NEGATIVE_TTL = 30
-_FETCH_SECONDS = 16
-_SLOT_WAIT_SECONDS = 8
+_NEGATIVE_TTL = 15 * 60
+_FETCH_SECONDS = 6
+_SLOT_WAIT_SECONDS = 2
 _FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException)
 
 
@@ -83,7 +83,7 @@ def _fetch_icon(home: str) -> RelayIcon | None:
         max_response_bytes=1024 * 1024,
         max_task_bytes=2 * 1024 * 1024,
         max_task_seconds=_FETCH_SECONDS,
-        request_timeout=5,
+        request_timeout=3,
         user_agent="AI-Price-Memory-SiteIcon/1",
     )
     links: list[str] = []
@@ -179,6 +179,20 @@ _cache: OrderedDict[str, tuple[float, RelayIcon | None]] = OrderedDict()
 _lock = threading.Lock()
 _in_flight: dict[str, threading.Event] = {}
 _slots = threading.BoundedSemaphore(4)
+
+
+def clear_relay_icon_cache(website_url: str | None = None) -> None:
+    """Drop cached positive/negative icon entries (all hosts or one relay homepage)."""
+    if website_url is None:
+        with _lock:
+            _cache.clear()
+        return
+    try:
+        home = _homepage(website_url)
+    except (ValueError, UnicodeError):
+        return
+    with _lock:
+        _cache.pop(home, None)
 
 
 def get_relay_icon(website_url: str) -> RelayIcon | None:

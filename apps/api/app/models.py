@@ -167,6 +167,15 @@ class Offer(Base):
 
 class OfferHistory(Base):
     __tablename__ = "offer_history"
+    __table_args__ = (
+        Index(
+            "ix_offer_history_offer_currency_observed",
+            "offer_id",
+            "currency",
+            "observed_at",
+            postgresql_include=("price", "stock_status"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id", ondelete="CASCADE"), index=True)
@@ -637,6 +646,7 @@ class OfferClick(Base):
     __tablename__ = "offer_clicks"
     __table_args__ = (
         Index("ix_offer_clicks_shop_created", "shop_id", "created_at"),
+        Index("ix_offer_clicks_offer_created", "offer_id", "created_at"),
         Index("ix_offer_clicks_ip_dedup", "offer_id", "ip_hash", "created_at"),
     )
 

@@ -395,6 +395,7 @@ def test_public_read_caches_and_slim_raw_product_loading():
         original_name="ChatGPT Plus 月卡",
         original_category="AI",
         source_url="https://example.com/item/1",
+        description_text="支持真机兑换说明",
         raw_json={
             "goods_type": "card",
             "market_price": "199.00",
@@ -476,5 +477,30 @@ def test_public_read_caches_and_slim_raw_product_loading():
         assert put_cached_meta(db, ("meta-race",), {"notice": "fresh"}, generation=fresh_gen) is True
         cached_hit, _ = get_cached_meta(db, ("meta-race",))
         assert cached_hit == {"notice": "fresh"}
+
+        # Search in get_catalog_group_page must scan raw_products once (plus representative hydrate),
+        # not three separate times across selected/medians/metrics.
+        from app.services.catalog import clear_click_read_caches, get_shop_detail
+
+        clear_public_read_caches()
+        statements.clear()
+        search_items, search_total, offer_total, *_ = get_catalog_group_page(
+            db, offset=0, limit=10, q="真机", filters=OfferFilters(comparable=True)
+        )
+        assert search_total == 1 and offer_total == 1 and len(search_items) == 1
+        assert "真机" in search_items[0].representative.match_snippet
+        search_scans = [s for s in statements if "description_text" in s and "LIKE" in s.upper()]
+        assert len(search_scans) == 1, f"expected 1 search scan against description_text, got {len(search_scans)}"
+
+        # Shop detail must serve cached reads without SQL and clear on click cache invalidation.
+        shop1 = get_shop_detail(db, "shop-cache")
+        assert shop1 is not None and shop1.offer_count == 1
+        statements.clear()
+        shop2 = get_shop_detail(db, "shop-cache")
+        assert shop2 is not None and shop2.offer_count == 1
+        assert statements == []
+        clear_click_read_caches()
+        shop3 = get_shop_detail(db, "shop-cache")
+        assert shop3 is not None and len(statements) > 0
     finally:
         event.remove(engine, "before_cursor_execute", _record)

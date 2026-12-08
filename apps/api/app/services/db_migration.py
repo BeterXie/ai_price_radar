@@ -16,6 +16,7 @@ def _ensure_sqlite_offer_click_indexes(conn) -> None:
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_ip_hash ON offer_clicks(ip_hash)",
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_created_at ON offer_clicks(created_at)",
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_shop_created ON offer_clicks(shop_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS ix_offer_clicks_offer_created ON offer_clicks(offer_id, created_at)",
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_ip_dedup ON offer_clicks(offer_id, ip_hash, created_at)",
     ]
     for statement in statements:
@@ -206,6 +207,84 @@ def ensure_search_description_indexes(conn) -> bool:
     except Exception as exc:
         logger.warning("Skipping pg_trgm GIN indexes on raw_products: %s", exc)
         return False
+
+
+def ensure_perf_indexes(engine: Engine, *, reindex_offers: bool = False) -> dict[str, bool]:
+    """Create covering/composite performance indexes (v32) without blocking writes.
+
+    On PostgreSQL, runs in AUTOCOMMIT mode using ``CREATE INDEX CONCURRENTLY``
+    so production reads and writes stay unblocked, automatically cleans up any
+    ``indisvalid = false`` remnant from a previously interrupted build, and
+    refreshes planner statistics on hot catalog tables.
+    """
+    from sqlalchemy import inspect
+
+    results = {
+        "offer_history_covering": False,
+        "offer_clicks_offer_created": False,
+        "offers_reindexed": False,
+        "analyzed": False,
+    }
+    dialect = engine.dialect.name
+    if dialect == "postgresql":
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            tables = set(inspect(conn).get_table_names())
+
+            def _drop_if_invalid(index_name: str) -> None:
+                invalid = conn.execute(
+                    text(
+                        "SELECT 1 FROM pg_class c "
+                        "JOIN pg_index i ON i.indexrelid = c.oid "
+                        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE n.nspname = current_schema() "
+                        "  AND c.relname = :name AND i.indisvalid IS FALSE"
+                    ),
+                    {"name": index_name},
+                ).first()
+                if invalid is not None:
+                    conn.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"))
+
+            if "offer_history" in tables:
+                _drop_if_invalid("ix_offer_history_offer_currency_observed")
+                conn.execute(text(
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_offer_history_offer_currency_observed "
+                    "ON offer_history (offer_id, currency, observed_at) INCLUDE (price, stock_status)"
+                ))
+                results["offer_history_covering"] = True
+
+            if "offer_clicks" in tables:
+                _drop_if_invalid("ix_offer_clicks_offer_created")
+                conn.execute(text(
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_offer_clicks_offer_created "
+                    "ON offer_clicks (offer_id, created_at)"
+                ))
+                results["offer_clicks_offer_created"] = True
+
+            if reindex_offers and "offers" in tables:
+                conn.execute(text("REINDEX TABLE CONCURRENTLY offers"))
+                results["offers_reindexed"] = True
+
+            for tbl in ("offers", "raw_products", "offer_history", "offer_clicks"):
+                if tbl in tables:
+                    conn.execute(text(f"ANALYZE {tbl}"))
+                    results["analyzed"] = True
+        return results
+
+    with engine.begin() as conn:
+        tables = set(inspect(conn).get_table_names())
+        if "offer_history" in tables:
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_offer_history_offer_currency_observed "
+                "ON offer_history (offer_id, currency, observed_at)"
+            ))
+            results["offer_history_covering"] = True
+        if "offer_clicks" in tables:
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_offer_clicks_offer_created "
+                "ON offer_clicks (offer_id, created_at)"
+            ))
+            results["offer_clicks_offer_created"] = True
+    return results
 
 
 def backfill_search_descriptions(engine: Engine, *, batch_size: int = 1000) -> tuple[int, int]:

@@ -22,7 +22,7 @@ export function RelayStationIcon({ id, name, website }: { id: number; name: stri
   }, [src]);
 
   useEffect(() => {
-    const delays = [2000, 35000, 90000];
+    const delays = [3000];
     if (!src || failedSrc !== src || attempt >= delays.length) return;
     const timer = window.setTimeout(() => setAttempt(attempt + 1), delays[attempt]);
     return () => window.clearTimeout(timer);

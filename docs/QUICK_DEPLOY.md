@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.129 包含 v32 索引性能迁移（`scripts/migrate_perf_indexes_v32.py`，使用 `CREATE INDEX CONCURRENTLY` 创建 `offer_history (offer_id, currency, observed_at) INCLUDE (price, stock_status)` 覆盖索引与 `offer_clicks (offer_id, created_at)` 复合索引、刷新表统计并支持 `--reindex-offers` 零锁表回收 `offers` 索引膨胀），无表结构增删列及 `pipeline/`/`crawler/` 逻辑改动；同步落盘中转站图标 15 分钟负缓存与超时收紧、搜索单次扫描与预解析 ID、`/api/v1/offers/activity` 与 `/api/v1/shops/{token}` 轻量化缓存以及 `deploy/ai.pricememo.cn.Caddyfile` 防爬虫规则。切换 API 前先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_perf_indexes_v32.py` 验证幂等，再对生产执行 `python scripts/migrate_perf_indexes_v32.py --reindex-offers`，随后按标准流程重建并切换 `api`、`source-detector`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变）。应用回滚不删除 v32 新增索引，旧版代码兼容运行，无须回滚 PostgreSQL。
+
 v3.9.128 无数据库迁移、`pipeline/` 或爬虫镜像改动，聚焦生产 API 并发防活锁（事件循环异步公开请求闸门与队列上限、AnyIO 线程池与 PostgreSQL 连接池配额对齐、语句与空闲事务超时、非阻塞 async `/health`、CORS 外层包装以及中转站外呼前释放事务）、公开读查询减重与快照分代缓存（列表读 defer `raw_json` / `description_text`、合并窗口函数与重复统计查询、`/api/v1/meta` 批量配置查询与代次防脏回填缓存）及爬虫筛选参数防扩散（`robots.txt` 筛选规则、筛选链接 `rel="nofollow"`、筛选页 `robots: { index: false, follow: false }`）。按标准流程暂停定时器、备份回滚点并重建 `api`、`source-detector`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变，普通 API/Web 发布无需等待完整爬虫刷新），切换后验证 `/health`、`/robots.txt` 与接口延迟后再恢复全部既有 systemd timer。
 
 v3.9.127 无数据库迁移与爬虫镜像改动，仅修复 `pipeline/connectors/kmdian.py` 在商品详情接口遇到封禁/限交易商家或已下架单品返回业务性 404 时中止整批卡密小店同步的问题。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（保持既有 `COLLECTOR_RELEASE` 不变），切换后使用新 `importer` 完成一次包含 `kmdian` 的刷新发布门禁，验证 `/api/v1/meta` 恢复 `卡密小店` 来源标签与新鲜报价后再恢复全部既有 systemd timer。
