@@ -30,6 +30,11 @@ MAX_PAGES = 500
 MAX_TASK_SECONDS = 1500  # Leave time for publication within the 30-minute host job.
 REQUEST_INTERVAL_SECONDS = 1.1  # Below the platform's 60 requests/minute/key limit.
 CODE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,100}")
+UNAVAILABLE_DETAIL_CODE_PRODUCT = 30002
+UNAVAILABLE_DETAIL_CODE_NOT_FOUND = 10004
+UNAVAILABLE_DETAIL_SUBJECTS = ("商家", "店铺", "商品")
+UNAVAILABLE_DETAIL_REASONS = ("封禁", "限制", "下架", "不存在", "停用", "关闭", "冻结", "禁用")
+ROUTE_ERROR_MARKERS = ("路由", "route", "接口", "endpoint")
 RAW_FIELDS = frozenset({
     "shop_name", "shop_url", "shop_code", "goods_no", "title", "product_url",
     "price_cent", "stock", "sales_count", "cover", "updated_at",
@@ -77,7 +82,51 @@ class _DescriptionImages(HTMLParser):
             self.images.append(src)
 
 
-def _enrich_detail(record: dict[str, Any], client: PinnedHTTPSClient, api_key: str) -> None:
+def _is_unavailable_detail_404(response: Any, api_key: str) -> tuple[bool, str]:
+    """Identify per-product/per-merchant 404s without masking route or proxy errors."""
+    if response.status != 404:
+        return False, ""
+    try:
+        raw_body = response.body.decode("utf-8", errors="replace") if isinstance(response.body, (bytes, bytearray)) else str(response.body)
+        document = json.loads(response.body)
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+        return False, ""
+    if (
+        not isinstance(document, dict)
+        or type(document.get("code")) is not int
+        or document.get("data") is not None
+        or not isinstance(document.get("message"), str)
+    ):
+        return False, ""
+    encoded_doc = json.dumps(document, ensure_ascii=False, default=str)
+    escaped_key = json.dumps(api_key, ensure_ascii=False)[1:-1]
+    if (
+        api_key in raw_body
+        or api_key in unquote(unescape(raw_body))
+        or api_key in encoded_doc
+        or escaped_key in encoded_doc
+    ):
+        raise ValueError("kmdian detail contains the API credential")
+    message = document["message"].strip()
+    if not message:
+        return False, ""
+    _check_public_content(message, "", [], api_key)
+    code = document["code"]
+    lowered = message.casefold()
+    if any(marker in lowered for marker in ROUTE_ERROR_MARKERS):
+        return False, ""
+    if code == UNAVAILABLE_DETAIL_CODE_PRODUCT:
+        return True, "product_unavailable"
+    if (
+        code == UNAVAILABLE_DETAIL_CODE_NOT_FOUND
+        and any(subject in message for subject in UNAVAILABLE_DETAIL_SUBJECTS)
+        and any(reason in message for reason in UNAVAILABLE_DETAIL_REASONS)
+    ):
+        return True, "merchant_or_product_unavailable"
+    return False, ""
+
+
+def _enrich_detail(record: dict[str, Any], client: PinnedHTTPSClient, api_key: str) -> bool:
     goods_no = record["variant_key"]
     try:
         # Public storefront API: never forward the privileged platform key.
@@ -87,6 +136,10 @@ def _enrich_detail(record: dict[str, Any], client: PinnedHTTPSClient, api_key: s
     except (OSError, http.client.HTTPException):
         raise SourceFetchError("kmdian product detail request failed") from None
     if response.status != 200:
+        unavailable, reason = _is_unavailable_detail_404(response, api_key)
+        if unavailable:
+            logger.warning("skipping unavailable kmdian product %s (%s)", goods_no, reason)
+            return False
         raise SourceFetchError(f"kmdian product detail returned HTTP {response.status}")
     try:
         document = json.loads(response.body)
@@ -114,6 +167,7 @@ def _enrich_detail(record: dict[str, Any], client: PinnedHTTPSClient, api_key: s
     _check_public_content(description, category, parser.images, api_key)
     record["raw_json"].update(description=description, description_images=parser.images)
     record["category_name"] = category
+    return True
 
 
 def _integer(value: Any, field: str, *, minimum: int = 0) -> int:
@@ -300,6 +354,8 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
         except OSError:
             logger.warning('KMDian detail cache unavailable; collection continues within its task budget')
             cache_dir = None
+    yielded = 0
+    skipped_unavailable = 0
     for index, record in enumerate(records):
         # The existing private result volume lets a later job resume verified
         # detail work when a large catalog reaches the bounded task deadline.
@@ -320,6 +376,7 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
                     _check_public_content(raw['description'], cached['category_name'], raw['description_images'], api_key)
                     record['raw_json'].update({k:raw[k] for k in ('description','description_images')})
                     record['category_name']=cached['category_name']
+                    yielded += 1
                     yield record
                     records[index] = None
                     continue
@@ -335,7 +392,15 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
         # the credentialed list client's cumulative byte/time budget.
         detail_client = PinnedHTTPSClient(max_response_bytes=1024*1024,max_task_bytes=1024*1024,
             max_task_seconds=20,request_timeout=20,user_agent='AI-Price-Radar-Importer/1')
-        _enrich_detail(record, detail_client, api_key)
+        if not _enrich_detail(record, detail_client, api_key):
+            skipped_unavailable += 1
+            if cache_file:
+                try:
+                    cache_file.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            records[index] = None
+            continue
         if cache_file:
             try:
                 _write_cache(cache_file,{'identity':signature,'saved_at':time.time(),'category_name':record['category_name'],
@@ -343,8 +408,11 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
             except OSError:
                 logger.warning('KMDian detail cache write failed; collection continues within its task budget')
                 cache_dir = None
+        yielded += 1
         yield record
         records[index] = None
+    if skipped_unavailable and yielded == 0:
+        raise SourceFetchError("all kmdian product details returned unavailable; aborting to preserve catalog")
     if cache_dir:
         try:(cache_dir/'completed').write_text(str(time.time()))
         except OSError:logger.warning('KMDian detail cache completion marker could not be written')

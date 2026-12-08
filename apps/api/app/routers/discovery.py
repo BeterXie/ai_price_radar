@@ -51,23 +51,43 @@ RUNNER_FINISH_FIELDS = (
 )
 
 
-def register_discovery_payload_guard(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def _discovery_payload_guard(request: Request, call_next):
-        path = request.url.path
+class _DiscoveryPayloadGuardMiddleware:
+    """Pure ASGI payload-size guard scoped strictly to internal discovery paths."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
         if path.startswith("/api/v1/internal/source-candidates") or path.startswith(
             "/api/v1/internal/source-discovery"
         ):
+            content_length_raw = None
+            for name, value in scope.get("headers") or ():
+                if name.lower() == b"content-length":
+                    content_length_raw = value.decode("latin-1")
+                    break
             try:
-                content_length = int(request.headers.get("content-length") or 0)
+                content_length = int(content_length_raw or 0)
             except (TypeError, ValueError):
-                return JSONResponse(status_code=411, content={"detail": "Content-Length is required"})
+                response = JSONResponse(status_code=411, content={"detail": "Content-Length is required"})
+                await response(scope, receive, send)
+                return
             if content_length <= 0 or content_length > MAX_PAYLOAD_BYTES:
-                return JSONResponse(
+                response = JSONResponse(
                     status_code=413,
                     content={"detail": "discovery payload exceeds size limit"},
                 )
-        return await call_next(request)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def register_discovery_payload_guard(app: FastAPI) -> None:
+    app.add_middleware(_DiscoveryPayloadGuardMiddleware)
 
 
 def _candidate_summary(candidate: SourceCandidate) -> dict[str, object]:

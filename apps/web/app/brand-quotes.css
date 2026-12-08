@@ -7,6 +7,12 @@ html[data-brand="aisi"] { --brand:#56633e;--brand-strong:#485632;--brand-soft:#e
 .quote-product-label>a { color:var(--brand-strong);font-weight:650; }
 .quote-identity { min-width:0; }
 .quote-identity h3 { font-size:14px;font-weight:550;line-height:1.7;overflow-wrap:anywhere; }
+.quote-match-snippet { display:flex;align-items:flex-start;gap:6px;width:100%;max-width:100%;margin-top:6px;padding:5px 8px;border:0;border-left:2px solid var(--line-strong);border-radius:0 5px 5px 0;background:var(--subtle);color:var(--muted);font-size:12px;line-height:1.55;text-align:left;cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease; }
+.quote-match-snippet:hover { border-left-color:var(--ink);background:var(--hover,var(--subtle));color:var(--ink); }
+.quote-match-tag { flex-shrink:0;padding:1px 5px;border-radius:3px;background:var(--panel);border:1px solid var(--line);color:var(--muted);font-size:10px;font-weight:600;line-height:1.4;margin-top:1px; }
+.quote-match-text { min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere; }
+.quote-match-text mark { padding:0 2px;border-radius:2px;background:#fef08a;color:#161616;font-weight:600; }
+[data-theme="dark"] .quote-match-text mark { background:rgba(234,179,8,.28);color:#fde68a; }
 .quote-shop { font-size:12px;overflow-wrap:anywhere; }
 .quote-shop:hover,.quote-product-label>a:hover { text-decoration:underline; }
 .quote-price { font:600 22px/1.3 var(--font-geist-mono),monospace;letter-spacing:-.06em;white-space:nowrap;font-variant-numeric:tabular-nums; }
@@ -34,6 +40,8 @@ html[data-brand="aisi"] { --brand:#56633e;--brand-strong:#485632;--brand-soft:#e
 [data-brand]:not([data-brand="pricememo"]) .offer-delivery-switch { margin:0;padding:2px;border-radius:5px; }
 [data-brand]:not([data-brand="pricememo"]) .offer-delivery-switch a { min-height:38px;padding-inline:15px;border-radius:3px; }
 [data-brand]:not([data-brand="pricememo"]) .offer-toolbar-search { flex:1;min-width:180px; }
+[data-brand]:not([data-brand="pricememo"]) .offer-quick-bar,
+[data-brand]:not([data-brand="pricememo"]) .offer-active-chips { flex-basis:100%; }
 [data-brand]:not([data-brand="pricememo"]) .offer-filter-disclosure>div { position:absolute;top:100%;left:0;right:0;margin:0;z-index:30;box-shadow:0 12px 24px #0002; }
 [data-brand="pricein"] .shop-topbar { min-height:70px; }
 [data-brand="pricein"] .shop-catalog-nav { padding:8px 0;margin-bottom:8px; }

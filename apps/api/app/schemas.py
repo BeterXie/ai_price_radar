@@ -93,6 +93,8 @@ class OfferPublic(BaseModel):
     original_description: str = ""
     description_images: list[str] = Field(default_factory=list)
     description_available: bool = False
+    match_snippet: str = ""
+    match_terms: list[str] = Field(default_factory=list)
     goods_type: str
     price: Decimal | None
     market_price: Decimal | None

@@ -1,6 +1,23 @@
 ai.pricememo.cn, pricememo.cn {
     encode zstd gzip
 
+    @blocked_scraper_ua {
+        header_regexp User-Agent "(?i)(ShapBot|ShiqingPriceCatalog)"
+    }
+    handle @blocked_scraper_ua {
+        header Retry-After "3600"
+        respond "Please use https://ai.pricememo.cn/data/latest.json static snapshot feed." 429
+    }
+
+    @bot_filter_explosion {
+        header_regexp User-Agent "(?i)(GPTBot|ClaudeBot|Bytespider|CCBot|Amazonbot|AhrefsBot|SemrushBot|DotBot|MJ12bot|DataForSeoBot|PetalBot|BLEXBot|meta-externalagent|OAI-SearchBot)"
+        path /products /products/* /brands/* /shops /shops/*
+        expression `{query} != ""`
+    }
+    handle @bot_filter_explosion {
+        respond 403
+    }
+
     @internal path /api/v1/internal/*
     handle @internal {
         respond 404

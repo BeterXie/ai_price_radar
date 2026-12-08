@@ -14,7 +14,17 @@ class Base(DeclarativeBase):
 
 settings = get_settings()
 is_sqlite = settings.database_url.startswith("sqlite")
-connect_args = {"check_same_thread": False} if is_sqlite else {}
+connect_args: dict[str, object] = {}
+if is_sqlite:
+    connect_args = {"check_same_thread": False}
+else:
+    pg_options: list[str] = []
+    if settings.db_idle_in_transaction_timeout_ms > 0:
+        pg_options.append(f"-c idle_in_transaction_session_timeout={int(settings.db_idle_in_transaction_timeout_ms)}")
+    if settings.db_statement_timeout_ms > 0:
+        pg_options.append(f"-c statement_timeout={int(settings.db_statement_timeout_ms)}")
+    if pg_options:
+        connect_args = {"options": " ".join(pg_options)}
 
 # SQLite serializes writers per file and has no server-side pool, so the
 # server pool knobs do not apply there. PostgreSQL keeps a bounded pool whose

@@ -62,6 +62,8 @@ export type Offer = {
   original_description: string;
   description_images?: string[];
   description_available: boolean;
+  match_snippet?: string;
+  match_terms?: string[];
   goods_type: string;
   price: string | null;
   market_price: string | null;

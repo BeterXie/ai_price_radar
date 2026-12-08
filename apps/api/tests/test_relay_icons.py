@@ -55,8 +55,8 @@ def test_declared_icon_uses_public_homepage_and_is_cached(monkeypatch):
     assert relay_icons.get_relay_icon(HOME + "login") == icon
     assert calls == [HOME, HOME + "assets/brand.png"]
     assert limits["max_response_bytes"] == 1024 * 1024
-    assert limits["max_task_seconds"] == 16
-    assert limits["request_timeout"] == 5
+    assert limits["max_task_seconds"] == 6
+    assert limits["request_timeout"] == 3
 
 
 @pytest.mark.parametrize("website", ["http://relay.example.com", "https://127.0.0.1", "https://relay.local", "https://user:pass@relay.example.com", "https://relay.example.com:8443"])
@@ -179,7 +179,7 @@ def test_concurrent_duplicate_requests_do_not_repeat_external_fetch(monkeypatch)
 def test_capacity_exhaustion_is_transient_and_not_negative_cached(monkeypatch):
     class BusySlots:
         def acquire(self, *, timeout):
-            assert timeout == 8
+            assert timeout == 2
             return False
 
     monkeypatch.setattr(relay_icons, "_slots", BusySlots())
@@ -194,8 +194,8 @@ def test_duplicate_waits_through_owner_queue_and_slow_fetch(monkeypatch):
 
     class SlowPending:
         def wait(self, *, timeout):
-            # Virtual completion after 8s queueing + 16s fetching. No real wait.
-            if timeout < 24:
+            # Virtual completion after 2s queueing + 6s fetching. No real wait.
+            if timeout < 8:
                 return False
             relay_icons._cache[HOME] = (relay_icons.time.monotonic() + 86400, icon)
             return True
@@ -237,3 +237,19 @@ def test_durable_cache_checks_home_and_retains_stale_success():
     cache["synced_at"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
     assert relay_icons.read_icon_cache(HOME, cache) == (icon, False)
     assert relay_icons.read_icon_cache("https://other.example.com", cache) == (None, False)
+
+
+def test_negative_cache_lasts_fifteen_minutes_and_can_be_cleared(monkeypatch):
+    now = [1000.0]
+    fetched = []
+    monkeypatch.setattr(relay_icons.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(relay_icons, "_fetch_icon", lambda url: fetched.append(url) or None)
+
+    assert relay_icons.get_relay_icon(HOME) is None
+    now[0] += 600.0
+    assert relay_icons.get_relay_icon(HOME) is None
+    assert fetched == [HOME], "404 negative cache must hold across a 10-minute window"
+
+    relay_icons.clear_relay_icon_cache(HOME + "login?ref=1")
+    assert relay_icons.get_relay_icon(HOME) is None
+    assert fetched == [HOME, HOME]

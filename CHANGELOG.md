@@ -2,6 +2,30 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.129] - 2026-12-08
+
+- Stop dead/unreachable relay icon retry storms from blocking API concurrency slots: raise `relay_icons` negative cache TTL from 30s to 15 minutes (`clear_relay_icon_cache` on admin/self-service relay updates), tighten per-icon fetch/queue timeouts (`6s` total / `3s` request / `2s` slot wait), and cap `RelayStationIcon` client retries to a single delayed attempt.
+- Eliminate 3x redundant `raw_products` TOAST scans during catalog search/exclude queries (`get_catalog_group_page` single-pass aggregation when `needs_raw_join` is active) and pre-resolve matching `product_id`/`shop_id` sets once per search term instead of repeating cross-table `Shop` ILIKE and correlated `Product` subqueries.
+- Optimize `/api/v1/offers/activity` and `/api/v1/shops/{token}`: drop unnecessary `raw_products` joins in `quote_activity`, `record_offer_click`, and `record_shop_click`, rewrite grouped activity lookups to use `ix_offers_item_fingerprint`, and add generation-guarded TTL caches invalidated post-commit on recorded clicks.
+- Add idempotent v32 PostgreSQL performance index migration (`scripts/migrate_perf_indexes_v32.py`) creating `ix_offer_history_offer_currency_observed` (`INCLUDE (price, stock_status)` covering index eliminating random heap reads on `/api/v1/products/{slug}/history`) and `ix_offer_clicks_offer_created` via `CREATE INDEX CONCURRENTLY`, refreshing planner `ANALYZE` statistics, and supporting `--reindex-offers` (`REINDEX TABLE CONCURRENTLY offers`) to reclaim monotonically growing B-tree bloat.
+- Sync production Caddy bot-scraper and filter-combination guard rules into `deploy/ai.pricememo.cn.Caddyfile`.
+
+## [3.9.128] - 2026-12-08
+
+- Eliminate API threadpool / SQLAlchemy QueuePool priority-inversion livelock under high concurrency: add an event-loop public concurrency and queue gate (`api_max_concurrent_requests=24`, bounded waiting queue, HTTP 503 + `Retry-After: 6`, wrapped inside `CORSMiddleware`) that exempts `/health`, `/api/v1/internal/`, `/api/v1/admin/`, and `/api/v1/collectors/`; align AnyIO worker threads (`64`) and PostgreSQL pool (`15 + 15 overflow`) with `statement_timeout` and `idle_in_transaction_session_timeout` (`15s`); make `/health` async; replace `BaseHTTPMiddleware` in discovery payload guard with pure ASGI middleware; and release DB transactions before outbound HTTPS probes in relay monitoring/model sync.
+- Cut PostgreSQL wire transfer and redundant scans on hot public reads: defer `raw_products.raw_json` (and `description_text` when not searching) across catalog/product/shop list queries with lightweight SQL scalar metadata projections; skip joining `raw_products` when filters do not touch it; merge duplicate `ROW_NUMBER()` scans in `get_catalog_group_page` and duplicate statistics queries in `get_product_detail`; batch `/api/v1/meta` `SystemSetting` lookups into one query; and add bounded, generation-guarded, snapshot-keyed TTL caches (`public_read_cache_ttl_seconds=30`) with post-commit invalidation on admin and merchant self-service mutations.
+- Prevent crawler filter-combination explosions at the source: disallow parameterized filter query paths in `robots.txt`, mark filter/source/chip/scoped `<Link>` elements `rel="nofollow"` (`prefetch={false}`), and emit `robots: { index: false, follow: false }` on filtered catalog/product/brand pages while preserving clean canonical indexability.
+
+## [3.9.127] - 2026-12-08
+
+- Fix KMDian (`卡密小店`) platform catalog sync stalling when `/api/v1/open/products` still lists items from banned/restricted merchants (`HTTP 404`, `code=10004` with merchant ban/restriction message) or delisted goods (`HTTP 404`, `code=30002`). Skip verified per-item/per-merchant unavailable 404s and prune stale detail cache files, while continuing to abort and preserve prior offers on route-not-found 404s, unrecognized errors, credential echoes, or catalogs where every listed item is unavailable.
+
+## [3.9.126] - 2026-12-08
+
+- Add plain-text offer description indexing (`raw_products.description_text` with HTML/CSS stripping, `content` fallback, and PostgreSQL `pg_trgm` GIN indexes via idempotent v31 migration `scripts/migrate_search_description_v31.py`) so queries match inside product details as well as titles, products, and shop custom names.
+- Upgrade search parsing and ranking with mixed CJK+ASCII token splitting (e.g. `真机cdk`), CDK/卡密/兑换码/激活码 and 反重力/Antigravity alias matching, 3-tier relevance ranking (title/product/shop matches ahead of description-only matches), clickable highlighted plain-text description match snippets (`match_snippet` / `match_terms`), automatic zero-result widening to related offers when comparable scope is implicit, and escaped multi-word shop search across `name`, `custom_name`, and `description`.
+- Overhaul the quote filter UX across `/products`, `/brands/*`, and `/products/[slug]` with one-click quick filter pills (`仅看有货`, `自动发货`, `有质保`, `卡密 / CDK`, `月付`, `含相关商品`), quote sort selector (`默认低价`/`相关优先`, `价格从低到高`, `价格从高到低`, `最新更新`, `近期热度`), removable active filter chips, in-place price presets, title exclude keywords (`exclude`), and Escape focus-restoring filter drawer behavior.
+
 ## [3.9.125] - 2026-12-08
 
 - Shorten the 2FA bulk-import button label to “批量导入” by removing the compatibility parenthetical. Import parsing and saved entries are unchanged.

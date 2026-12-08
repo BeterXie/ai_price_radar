@@ -14,8 +14,8 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.routing import APIRoute
-from sqlalchemy import Text, cast, false, func, literal, select, text, tuple_, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Text, and_, cast, false, func, literal, or_, select, text, tuple_, update
+from sqlalchemy.orm import Session, contains_eager
 
 from ..core.config import get_settings
 from ..database import get_db
@@ -91,7 +91,10 @@ from ..services.auth import get_session_by_token, settle_session_activity
 from ..services.catalog import (
     OfferFilters,
     _base_public_offer_query,
+    clear_click_read_caches,
     count_product_cards,
+    get_cached_meta,
+    get_cached_offer_activity,
     get_catalog_group_page,
     get_current_snapshot,
     get_group_offers,
@@ -106,6 +109,8 @@ from ..services.catalog import (
     list_public_shops,
     get_snapshot,
     list_product_cards,
+    put_cached_meta,
+    put_cached_offer_activity,
     SnapshotNotFoundError,
 )
 from ..services.source_platform import (
@@ -168,6 +173,7 @@ def _offer_filters(
     in_stock: bool = False,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
+    sort: str = "",
 ) -> OfferFilters:
     return OfferFilters(
         search=search,
@@ -182,6 +188,7 @@ def _offer_filters(
         in_stock=in_stock,
         min_price=min_price,
         max_price=max_price,
+        sort=sort,
     )
 
 
@@ -385,19 +392,58 @@ def quote_activity(
     """Seven-day recorded outbound visits for the requested quotes or same-item groups."""
     if any(value < 1 for value in offer_id):
         raise HTTPException(status_code=422, detail="offer_id must be positive")
+    snapshot = get_current_snapshot(db)
+    cache_key = (
+        snapshot.id if snapshot is not None else None,
+        frozenset(get_disabled_source_platforms()),
+        bool(grouped),
+        tuple(sorted(set(offer_id))),
+    )
+    cached, cache_generation = get_cached_offer_activity(db, cache_key)
+    if cached is not None:
+        return cached
+
     end_at = datetime.now(timezone.utc)
     start_at = end_at - timedelta(days=7)
     # Use the catalogue's fingerprint fallback; empty fingerprints are separate offers.
     fingerprint = func.coalesce(func.nullif(Offer.item_fingerprint, ""), literal("offer-") + cast(Offer.id, Text))
     group_key = fingerprint if grouped else Offer.id
-    base = _base_public_offer_query(db, include_details=False).join(Product, Offer.product_id == Product.id).where(Product.is_visible.is_(True))
-    targets = db.execute(base.where(Offer.id.in_(offer_id)).with_only_columns(Offer.id, Offer.product_id, group_key, maintain_column_froms=True)).all()
-    counts = {}
+    base = (
+        _base_public_offer_query(db, include_details=False, join_raw_product=False, snapshot=snapshot)
+        .join(Product, Offer.product_id == Product.id)
+        .where(Product.is_visible.is_(True))
+    )
+    targets = db.execute(
+        base.where(Offer.id.in_(offer_id))
+        .with_only_columns(Offer.id, Offer.product_id, Offer.item_fingerprint, group_key, maintain_column_froms=True)
+    ).all()
+    counts: dict[tuple[int | None, Any], int] = {}
     if targets:
+        if not grouped:
+            match_predicate = Offer.id.in_([row[0] for row in targets])
+        else:
+            fp_pairs = {(row[1], row[2]) for row in targets if row[2]}
+            fallback_ids = [row[0] for row in targets if not row[2]]
+            clauses = []
+            if fp_pairs:
+                clauses.append(
+                    and_(
+                        Offer.item_fingerprint.in_({fp for _, fp in fp_pairs}),
+                        tuple_(Offer.product_id, Offer.item_fingerprint).in_(fp_pairs),
+                    )
+                )
+            if fallback_ids:
+                clauses.append(
+                    and_(
+                        or_(Offer.item_fingerprint.is_(None), Offer.item_fingerprint == ""),
+                        Offer.id.in_(fallback_ids),
+                    )
+                )
+            match_predicate = or_(*clauses) if len(clauses) > 1 else clauses[0]
         rows = db.execute(
             base.join(OfferClick, OfferClick.offer_id == Offer.id)
             .where(
-                tuple_(Offer.product_id, group_key).in_({(product_id, key) for _, product_id, key in targets}),
+                match_predicate,
                 OfferClick.product_slug == Product.slug,
                 OfferClick.created_at >= start_at,
                 OfferClick.created_at <= end_at,
@@ -405,11 +451,13 @@ def quote_activity(
             .with_only_columns(Offer.product_id, group_key, func.count(OfferClick.id), maintain_column_froms=True)
             .group_by(Offer.product_id, group_key)
         ).all()
-        counts = {(product_id, key): count for product_id, key, count in rows}
-    return QuoteActivityResponse(
+        counts = {(product_id, key): int(count or 0) for product_id, key, count in rows}
+    result = QuoteActivityResponse(
         window_days=7, start_at=start_at, end_at=end_at,
-        items=[QuoteActivityPublic(offer_id=id, click_count=counts.get((product_id, key), 0)) for id, product_id, key in targets],
+        items=[QuoteActivityPublic(offer_id=oid, click_count=counts.get((product_id, key), 0)) for oid, product_id, _, key in targets],
     )
+    put_cached_offer_activity(db, cache_key, result, generation=cache_generation)
+    return result
 
 
 @router.get("/catalog/groups", response_model=CatalogOfferGroupPageResponse)
@@ -431,6 +479,7 @@ def catalog_groups(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> CatalogOfferGroupPageResponse:
@@ -454,6 +503,7 @@ def catalog_groups(
             in_stock=in_stock,
             min_price=min_price,
             max_price=max_price,
+            sort=sort,
         ),
         snapshot=current,
     )
@@ -485,6 +535,7 @@ def product_detail(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> ProductDetail:
@@ -505,6 +556,7 @@ def product_detail(
             in_stock=in_stock,
             min_price=min_price,
             max_price=max_price,
+            sort=sort,
         ),
         snapshot_id=current.id if current else None,
     )
@@ -546,6 +598,7 @@ def product_offers(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> OfferPageResponse:
@@ -560,6 +613,7 @@ def product_offers(
             period=period, warranty=warranty, auto_delivery=auto_delivery,
             updated_within_hours=updated_within_hours, comparable=comparable,
             exclude=exclude, in_stock=in_stock, min_price=min_price, max_price=max_price,
+            sort=sort,
         ),
         snapshot_id=current.id if current else None,
     )
@@ -585,6 +639,7 @@ def product_groups(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ) -> OfferGroupPageResponse:
@@ -610,6 +665,7 @@ def product_groups(
             in_stock=in_stock,
             min_price=min_price,
             max_price=max_price,
+            sort=sort,
         ),
         snapshot=current,
     )
@@ -730,8 +786,38 @@ def shop_detail(
     return result
 
 
+_META_SETTING_KEYS = (
+    "advertise_enabled",
+    "site_notice_enabled",
+    "site_notice_badge",
+    "site_notice_title",
+    "site_notice_content",
+    "site_notice_link_text",
+    "site_notice_link_url",
+    "community_enabled",
+    "community_title",
+    "community_desc",
+    "community_qq_group",
+    "community_qq_url",
+    "community_btn_text",
+    "bot_enabled",
+    AD_SLOTS_ENABLED_KEY,
+    RELAY_HUB_ENABLED_KEY,
+)
+
+
 @router.get("/meta", response_model=MetaResponse)
 def meta(db: Session = Depends(get_db)) -> MetaResponse:
+    current = get_current_snapshot(db)
+    disabled_platforms = get_disabled_source_platforms()
+    cache_key = (
+        current.id if current is not None else None,
+        frozenset(disabled_platforms),
+    )
+    cached, cache_generation = get_cached_meta(db, cache_key)
+    if cached is not None:
+        return cached
+
     brands = sorted(
         value
         for value in db.scalars(
@@ -750,8 +836,6 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         )
         if value
     )
-    current = get_current_snapshot(db)
-    disabled_platforms = get_disabled_source_platforms()
     offer_conditions = [
         Offer.active.is_(True),
         Offer.approved.is_(True),
@@ -762,6 +846,7 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
     ]
     if disabled_platforms:
         offer_conditions.append(Shop.platform.notin_(disabled_platforms))
+    snapshot_filter = Offer.snapshot_id == current.id if current is not None else false()
     source_platform_ids = {
         source_platform_group(value)
         for value in db.scalars(
@@ -769,7 +854,7 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
             .join(Offer, Offer.shop_id == Shop.id)
             .join(Product, Offer.product_id == Product.id)
             .where(*offer_conditions)
-            .where(Offer.snapshot_id == current.id if current is not None else false())
+            .where(snapshot_filter)
             .distinct()
         )
         if value
@@ -779,18 +864,26 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         .join(Shop, Offer.shop_id == Shop.id)
         .join(Product, Offer.product_id == Product.id)
         .where(*offer_conditions)
-        .where(Offer.snapshot_id == current.id if current is not None else false())
+        .where(snapshot_filter)
     )
     tags = sorted({tag for row in tag_rows for tag in (row or [])})
-    setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "advertise_enabled"))
-    advertise_enabled = bool(setting and setting.value and setting.value.strip().lower() in ("true", "1", "yes", "on"))
 
-    notice_setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "site_notice_enabled"))
-    notice_enabled = True if not notice_setting or not notice_setting.value else notice_setting.value.strip().lower() in ("true", "1", "yes", "on")
+    settings_map = {
+        row.key: row.value
+        for row in db.execute(
+            select(SystemSetting.key, SystemSetting.value).where(SystemSetting.key.in_(_META_SETTING_KEYS))
+        )
+    }
+
+    def _setting_bool(key: str, *, default: bool) -> bool:
+        val = settings_map.get(key)
+        if val is None or not str(val).strip():
+            return default
+        return str(val).strip().lower() in ("true", "1", "yes", "on")
 
     def _get_setting_val(key: str, default: str = "") -> str:
-        s = db.scalar(select(SystemSetting).where(SystemSetting.key == key))
-        return s.value if s and s.value is not None else default
+        val = settings_map.get(key)
+        return val if val is not None else default
 
     def _public_link_or_empty(value: str, *, allow_internal: bool = False) -> str:
         cleaned = value.strip()
@@ -798,6 +891,8 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
             return cleaned
         return public_https_url_or_empty(cleaned)
 
+    advertise_enabled = _setting_bool("advertise_enabled", default=False)
+    notice_enabled = _setting_bool("site_notice_enabled", default=True)
     site_notice = SiteNoticeOut(
         enabled=notice_enabled,
         badge=_get_setting_val("site_notice_badge", "最新动态"),
@@ -810,9 +905,7 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         ),
     )
 
-    comm_setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "community_enabled"))
-    comm_enabled = True if not comm_setting or not comm_setting.value else comm_setting.value.strip().lower() in ("true", "1", "yes", "on")
-
+    comm_enabled = _setting_bool("community_enabled", default=True)
     community_notice = CommunityNoticeOut(
         enabled=comm_enabled,
         title=_get_setting_val("community_title", "加入 AI 比价交流群"),
@@ -822,12 +915,11 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         btn_text=_get_setting_val("community_btn_text", "一键加入 QQ 群"),
     )
 
-    bot_setting = db.scalar(select(SystemSetting).where(SystemSetting.key == "bot_enabled"))
-    bot_enabled = True if not bot_setting or not bot_setting.value else bot_setting.value.strip().lower() in ("true", "1", "yes", "on")
-    ad_slots_enabled = setting_enabled(db, AD_SLOTS_ENABLED_KEY, default=True)
-    relay_hub_enabled = setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True)
+    bot_enabled = _setting_bool("bot_enabled", default=True)
+    ad_slots_enabled = _setting_bool(AD_SLOTS_ENABLED_KEY, default=True)
+    relay_hub_enabled = _setting_bool(RELAY_HUB_ENABLED_KEY, default=True)
 
-    return MetaResponse(
+    result = MetaResponse(
         platforms=brands,
         brands=brands,
         source_platforms=[
@@ -845,6 +937,8 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         site_notice=site_notice,
         community_notice=community_notice,
     )
+    put_cached_meta(db, cache_key, result, generation=cache_generation)
+    return result
 
 
 @router.get("/corrections", response_model=PublicCorrectionPage)
@@ -1313,8 +1407,9 @@ def record_offer_click(
     db: Session = Depends(get_db),
 ) -> OfferClickResponse:
     offer = db.scalar(
-        _base_public_offer_query(db)
+        _base_public_offer_query(db, include_details=False, join_raw_product=False)
         .join(Product, Offer.product_id == Product.id)
+        .options(contains_eager(Offer.product))
         .where(Offer.id == offer_id, Product.is_visible.is_(True))
     )
     if not offer:
@@ -1381,6 +1476,7 @@ def record_offer_click(
     )
 
     db.commit()
+    clear_click_read_caches()
 
     return OfferClickResponse(
         success=True,
@@ -1404,7 +1500,7 @@ def record_shop_click(
     if not shop:
         raise HTTPException(status_code=404, detail="shop not found")
     public_offer_id = db.scalar(
-        _base_public_offer_query(db, include_details=False)
+        _base_public_offer_query(db, include_details=False, join_raw_product=False)
         .where(Offer.shop_id == shop.id)
         .limit(1)
     )
@@ -1458,6 +1554,7 @@ def record_shop_click(
     )
 
     db.commit()
+    clear_click_read_caches()
 
     return OfferClickResponse(success=True, recorded=True, click_count=0)
 

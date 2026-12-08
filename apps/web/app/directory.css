@@ -163,16 +163,21 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
 .directory-sponsor .sponsor-compact :is(.sponsor-copy p, .sponsor-disclosure) { color: var(--muted); border-color: var(--line-strong); }
 .directory-sponsor .sponsor-compact .sponsor-cta { color: var(--ink); border-color: var(--line-strong); background: var(--panel); }
 .directory-sponsor .sponsor-compact .sponsor-cta:hover { border-color: var(--ink); background: var(--hover); }
-[data-brand="pricememo"] .directory-filters { --filter-width: 96px; grid-template-columns: var(--filter-width) minmax(160px,1fr) auto; gap: 12px; padding-block: 6px 18px; }
-[data-brand="pricememo"] .directory-filters:has(.offer-delivery-switch) { grid-template-columns: max-content var(--filter-width) minmax(160px,1fr) auto; }
+[data-brand="pricememo"] .directory-filters { --filter-width: 96px; grid-template-columns: var(--filter-width) minmax(160px,1fr); gap: 10px 12px; padding-block: 6px 14px; }
+[data-brand="pricememo"] .directory-filters:has(.filter-toolbar-actions) { grid-template-columns: var(--filter-width) minmax(160px,1fr) auto; }
+[data-brand="pricememo"] .directory-filters:has(.offer-delivery-switch) { grid-template-columns: max-content var(--filter-width) minmax(160px,1fr); }
+[data-brand="pricememo"] .directory-filters:has(.offer-delivery-switch):has(.filter-toolbar-actions) { grid-template-columns: max-content var(--filter-width) minmax(160px,1fr) auto; }
 [data-brand="pricememo"] .directory-filters:has(.offer-filter-disclosure > summary span) { --filter-width: 126px; }
 [data-brand="pricememo"] .directory-filters .offer-delivery-switch { grid-area: 2 / 1; margin: 0; border-color: transparent; }
 [data-brand="pricememo"] .directory-filters .offer-delivery-switch a { min-height: 36px; }
 [data-brand="pricememo"] .directory-filters .offer-filter-disclosure { grid-area: 2 / 1 / auto / -1; }
 [data-brand="pricememo"] .directory-filters:has(.offer-delivery-switch) .offer-filter-disclosure { grid-column-start: 2; }
-[data-brand="pricememo"] .directory-filters .offer-toolbar-search { grid-area: 2 / -3 / auto / -2; }
+[data-brand="pricememo"] .directory-filters .offer-toolbar-search { grid-area: 2 / -2 / auto / -1; }
+[data-brand="pricememo"] .directory-filters:has(.filter-toolbar-actions) .offer-toolbar-search { grid-area: 2 / -3 / auto / -2; }
 [data-brand="pricememo"] .directory-filters .filter-toolbar-actions { grid-area: 2 / -2; gap: 10px; }
 [data-brand="pricememo"] .directory-filters .offer-filter-disclosure > summary { min-width: 91px; }
+[data-brand="pricememo"] .directory-filters .offer-quick-bar { grid-column: 1 / -1; }
+[data-brand="pricememo"] .directory-filters .offer-active-chips { grid-column: 1 / -1; }
 [data-brand="pricememo"] .catalog-results-heading h2 { font-size: 18px; letter-spacing: -.025em; }
 [data-brand="pricememo"] .catalog-results-heading { padding-block: 10px 12px; }
 
@@ -223,17 +228,23 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
   [data-brand="pricememo"] .catalog-brands a { flex-shrink: 0; }
   [data-brand="pricememo"] .catalog-content { padding-top: 8px; }
   [data-brand="pricememo"] .catalog-page .directory-filters,
-  [data-brand="pricememo"] .catalog-page .directory-filters:has(.offer-delivery-switch) { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  [data-brand="pricememo"] .catalog-page .directory-filters:has(.offer-delivery-switch),
+  [data-brand="pricememo"] .catalog-page .directory-filters:has(.filter-toolbar-actions),
+  [data-brand="pricememo"] .catalog-page .directory-filters:has(.offer-delivery-switch):has(.filter-toolbar-actions) { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
   .directory-source-line { grid-row: 1; gap: 6px; }
   [data-brand="pricememo"] .directory-source-line .catalog-source-row { flex-basis: 100%; }
   .directory-source-line .catalog-sources { gap: 14px; scrollbar-width: none; }
   .directory-source-line .catalog-sources a:focus-visible { outline-offset: -3px; }
   .directory-sponsor { max-width: none; }
-  [data-brand="pricememo"] .catalog-page .directory-filters .offer-toolbar-search { grid-area: 2 / 1 / auto / -1; }
+  [data-brand="pricememo"] .catalog-page .directory-filters .offer-toolbar-search,
+  [data-brand="pricememo"] .catalog-page .directory-filters:has(.filter-toolbar-actions) .offer-toolbar-search { grid-area: 2 / 1 / auto / -1; }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-delivery-switch { grid-area: 3 / 1; align-self: start; z-index: 1; }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-filter-disclosure { grid-area: 3 / 1 / auto / -1; }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-filter-disclosure > summary { margin-inline: auto 0; }
   [data-brand="pricememo"] .catalog-page .directory-filters .filter-toolbar-actions { grid-area: 4 / 1 / auto / -1; justify-content: flex-end; }
+  [data-brand="pricememo"] .catalog-page .directory-filters .offer-quick-bar { flex-wrap: nowrap; gap: 8px; }
+  [data-brand="pricememo"] .catalog-page .directory-filters .offer-quick-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 18px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); }
+  [data-brand="pricememo"] .catalog-page .directory-filters .offer-quick-pills::-webkit-scrollbar { display: none; }
   .brand-quotes-pricememo .quote-market-table tbody tr { height: auto; min-height: 0; padding: 16px 2px; }
   .brand-quotes-pricememo .quote-market-table td { border: 0; }
   .brand-quotes-pricememo .quote-market-table td:nth-child(2) > small { display: block; }

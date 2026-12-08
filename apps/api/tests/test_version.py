@@ -1,3 +1,5 @@
+import asyncio
+import inspect
 import json
 from pathlib import Path
 
@@ -13,4 +15,5 @@ def test_api_reports_release_version():
         if name == "package-lock.json":
             assert package["packages"][""]["version"] == VERSION
     assert app.version == VERSION
-    assert health() == {"status": "ok", "version": VERSION}
+    assert inspect.iscoroutinefunction(health)
+    assert asyncio.run(health()) == {"status": "ok", "version": VERSION}

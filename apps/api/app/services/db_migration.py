@@ -16,6 +16,7 @@ def _ensure_sqlite_offer_click_indexes(conn) -> None:
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_ip_hash ON offer_clicks(ip_hash)",
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_created_at ON offer_clicks(created_at)",
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_shop_created ON offer_clicks(shop_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS ix_offer_clicks_offer_created ON offer_clicks(offer_id, created_at)",
         "CREATE INDEX IF NOT EXISTS ix_offer_clicks_ip_dedup ON offer_clicks(offer_id, ip_hash, created_at)",
     ]
     for statement in statements:
@@ -96,6 +97,7 @@ def ensure_db_schema(engine: Engine) -> None:
         ensure_relay_benchmark(conn)
         ensure_qq_group_subscriptions(conn)
         ensure_user_2fa_and_selfservice(conn)
+        ensure_search_description(conn)
         _hide_retired_products(conn)
 
 
@@ -168,6 +170,202 @@ def ensure_user_2fa_and_selfservice(conn) -> None:
             Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
             UniqueConstraint("user_id", "secret_fingerprint", name="uq_user_totp_user_secret"),
         ).create(conn, checkfirst=True)
+
+
+def ensure_search_description(conn) -> None:
+    """Add plain-text description column to raw_products for fast HTML-free search."""
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    if "raw_products" not in set(inspector.get_table_names()):
+        return
+    cols = {row["name"] for row in inspector.get_columns("raw_products")}
+    if "description_text" not in cols:
+        conn.execute(text("ALTER TABLE raw_products ADD COLUMN description_text TEXT NOT NULL DEFAULT ''"))
+
+
+def ensure_search_description_indexes(conn) -> bool:
+    """Create pg_trgm GIN indexes on PostgreSQL when the extension is available."""
+    if conn.dialect.name != "postgresql":
+        return False
+    from sqlalchemy import inspect
+
+    if "raw_products" not in set(inspect(conn).get_table_names()):
+        return False
+    try:
+        with conn.begin_nested():
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_raw_products_description_trgm "
+                "ON raw_products USING gin (description_text gin_trgm_ops)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_raw_products_original_name_trgm "
+                "ON raw_products USING gin (original_name gin_trgm_ops)"
+            ))
+        return True
+    except Exception as exc:
+        logger.warning("Skipping pg_trgm GIN indexes on raw_products: %s", exc)
+        return False
+
+
+def ensure_perf_indexes(engine: Engine, *, reindex_offers: bool = False) -> dict[str, bool]:
+    """Create covering/composite performance indexes (v32) without blocking writes.
+
+    On PostgreSQL, runs in AUTOCOMMIT mode using ``CREATE INDEX CONCURRENTLY``
+    so production reads and writes stay unblocked, automatically cleans up any
+    ``indisvalid = false`` remnant from a previously interrupted build, and
+    refreshes planner statistics on hot catalog tables.
+    """
+    from sqlalchemy import inspect
+
+    results = {
+        "offer_history_covering": False,
+        "offer_clicks_offer_created": False,
+        "offers_reindexed": False,
+        "analyzed": False,
+    }
+    dialect = engine.dialect.name
+    if dialect == "postgresql":
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            tables = set(inspect(conn).get_table_names())
+
+            def _drop_if_invalid(index_name: str) -> None:
+                invalid = conn.execute(
+                    text(
+                        "SELECT 1 FROM pg_class c "
+                        "JOIN pg_index i ON i.indexrelid = c.oid "
+                        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE n.nspname = current_schema() "
+                        "  AND c.relname = :name AND i.indisvalid IS FALSE"
+                    ),
+                    {"name": index_name},
+                ).first()
+                if invalid is not None:
+                    conn.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"))
+
+            if "offer_history" in tables:
+                _drop_if_invalid("ix_offer_history_offer_currency_observed")
+                conn.execute(text(
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_offer_history_offer_currency_observed "
+                    "ON offer_history (offer_id, currency, observed_at) INCLUDE (price, stock_status)"
+                ))
+                results["offer_history_covering"] = True
+
+            if "offer_clicks" in tables:
+                _drop_if_invalid("ix_offer_clicks_offer_created")
+                conn.execute(text(
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_offer_clicks_offer_created "
+                    "ON offer_clicks (offer_id, created_at)"
+                ))
+                results["offer_clicks_offer_created"] = True
+
+            if reindex_offers and "offers" in tables:
+                conn.execute(text("REINDEX TABLE CONCURRENTLY offers"))
+                results["offers_reindexed"] = True
+
+            for tbl in ("offers", "raw_products", "offer_history", "offer_clicks"):
+                if tbl in tables:
+                    conn.execute(text(f"ANALYZE {tbl}"))
+                    results["analyzed"] = True
+        return results
+
+    with engine.begin() as conn:
+        tables = set(inspect(conn).get_table_names())
+        if "offer_history" in tables:
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_offer_history_offer_currency_observed "
+                "ON offer_history (offer_id, currency, observed_at)"
+            ))
+            results["offer_history_covering"] = True
+        if "offer_clicks" in tables:
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_offer_clicks_offer_created "
+                "ON offer_clicks (offer_id, created_at)"
+            ))
+            results["offer_clicks_offer_created"] = True
+    return results
+
+
+def backfill_search_descriptions(engine: Engine, *, batch_size: int = 1000) -> tuple[int, int]:
+    """Backfill raw_products.description_text in bounded id-ordered batches.
+
+    Returns (scanned_rows, updated_rows). Idempotent: rows already carrying
+    non-empty description_text are skipped.
+    """
+    import json
+    from sqlalchemy import inspect
+    from .offer_text import extract_raw_description
+
+    with engine.connect() as probe_conn:
+        if "raw_products" not in set(inspect(probe_conn).get_table_names()):
+            return 0, 0
+        cols = {row["name"] for row in inspect(probe_conn).get_columns("raw_products")}
+        if "description_text" not in cols:
+            return 0, 0
+
+    is_pg = engine.dialect.name == "postgresql"
+    select_sql = (
+        """
+        SELECT id, raw_json
+        FROM raw_products
+        WHERE id > :last_id
+          AND (description_text IS NULL OR description_text = '')
+          AND (
+              COALESCE(raw_json->>'description', '') <> ''
+              OR COALESCE(raw_json->>'content', '') <> ''
+          )
+        ORDER BY id ASC
+        LIMIT :batch_size
+        FOR UPDATE
+        """
+        if is_pg
+        else """
+        SELECT id, raw_json
+        FROM raw_products
+        WHERE id > :last_id
+          AND (description_text IS NULL OR description_text = '')
+        ORDER BY id ASC
+        LIMIT :batch_size
+        """
+    )
+
+    last_id = 0
+    scanned = 0
+    updated = 0
+    while True:
+        with engine.begin() as conn:
+            if is_pg:
+                conn.execute(text("SET LOCAL lock_timeout='15s'"))
+            rows = conn.execute(
+                text(select_sql),
+                {"last_id": last_id, "batch_size": batch_size},
+            ).fetchall()
+            if not rows:
+                break
+            updates: list[dict[str, object]] = []
+            for row_id, raw_val in rows:
+                last_id = int(row_id)
+                scanned += 1
+                parsed = raw_val
+                if isinstance(parsed, str):
+                    try:
+                        parsed = json.loads(parsed)
+                    except (TypeError, ValueError):
+                        parsed = {}
+                plain = extract_raw_description(parsed)
+                if plain:
+                    updates.append({"row_id": last_id, "description_text": plain})
+            if updates:
+                result = conn.execute(
+                    text(
+                        "UPDATE raw_products SET description_text = :description_text "
+                        "WHERE id = :row_id AND (description_text IS NULL OR description_text = '')"
+                    ),
+                    updates,
+                )
+                updated += result.rowcount if result.rowcount is not None and result.rowcount >= 0 else len(updates)
+    return scanned, updated
 
 
 def ensure_relay_monitoring(conn) -> None:

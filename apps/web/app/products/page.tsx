@@ -44,7 +44,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
     title: "AI 订阅比价｜全部商品报价",
     description: "浏览 ChatGPT、Claude、Gemini、Grok 与 X Premium 公开报价，比较库存、交付方式、更新时间和来源。",
     alternates: { canonical: IS_PRIMARY_SITE ? `${SITE_URL}/products` : SITE_URL },
-    robots: Object.keys(params).length ? { index: false, follow: true } : { index: true, follow: true },
+    robots: Object.keys(params).length ? { index: false, follow: false } : { index: true, follow: true },
     openGraph: {
       title: "全部 AI 商品报价",
       description: "浏览主流 AI 账号、订阅、充值与 API 服务的公开报价和库存。",

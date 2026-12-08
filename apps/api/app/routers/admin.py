@@ -221,6 +221,8 @@ def update_admin_settings(
     if payload.community_btn_text is not None:
         set_setting_str(db, "community_btn_text", payload.community_btn_text.strip())
     db.commit()
+    from ..services.catalog import clear_public_read_caches
+    clear_public_read_caches()
     return get_admin_settings(db)
 
 
@@ -509,6 +511,8 @@ def update_offer(offer_id: int, payload: AdminOfferUpdate, db: Session = Depends
     for key, value in data.items():
         setattr(offer, key, value)
     db.commit()
+    from ..services.catalog import clear_public_read_caches
+    clear_public_read_caches()
     return {"ok": True, "id": offer.id}
 
 
@@ -542,6 +546,8 @@ def reclassify_offer(offer_id: int, db: Session = Depends(get_db)) -> dict:
     offer.product_id = target_product.id if target_product else None
     offer.tags = [tag for tag in (offer.tags or []) if tag != "manual_override"]
     db.commit()
+    from ..services.catalog import clear_public_read_caches
+    clear_public_read_caches()
     return {
         "ok": True,
         "id": offer.id,
@@ -620,6 +626,8 @@ def reclassify(db: Session = Depends(get_db), published_only: bool = False) -> d
             db.commit()
     if published_only:
         db.commit()
+    from ..services.catalog import clear_public_read_caches
+    clear_public_read_caches()
     return {"ok": True, "changed": changed, "delivery_changed": delivery_changed, "scanned": scanned, "manual_skipped": manual_skipped, "unclassified": unclassified}
 
 
@@ -2428,6 +2436,8 @@ def admin_create_relay_station(payload: RelayStationCreate, db: Session = Depend
         raise HTTPException(status_code=422 if isinstance(exc, ValueError) else 503, detail="检测配置无效或凭据加密服务未配置") from None
     db.add(station)
     db.commit()
+    from ..services.relay_icons import clear_relay_icon_cache
+    clear_relay_icon_cache(station.url)
     db.refresh(station)
     return relay_admin_out(db, station)
 
@@ -2451,6 +2461,8 @@ def admin_update_relay_station(
         db.rollback()
         raise HTTPException(status_code=422 if isinstance(exc, ValueError) else 503, detail="检测配置无效或凭据加密服务未配置") from None
     db.commit()
+    from ..services.relay_icons import clear_relay_icon_cache
+    clear_relay_icon_cache(station.url)
     db.refresh(station)
     return relay_admin_out(db, station)
 

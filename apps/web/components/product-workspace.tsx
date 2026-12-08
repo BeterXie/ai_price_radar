@@ -24,7 +24,7 @@ export function single(params: RawSearchParams, key: string) {
   return Array.isArray(value) ? value[value.length - 1] || "" : value || "";
 }
 
-const FILTER_KEYS = ["q", "delivery_type", "period", "warranty", "auto_delivery", "updated_within_hours", "min_price", "max_price", "source_platform"] as const;
+const FILTER_KEYS = ["q", "delivery_type", "period", "warranty", "auto_delivery", "updated_within_hours", "min_price", "max_price", "exclude", "sort", "source_platform"] as const;
 
 /**
  * Build the API query for an offer scope.
@@ -56,6 +56,8 @@ export function filterValues(params: RawSearchParams): OfferFilterValues {
     updated_within_hours: single(params, "updated_within_hours"),
     min_price: single(params, "min_price"),
     max_price: single(params, "max_price"),
+    exclude: single(params, "exclude"),
+    sort: single(params, "sort"),
   };
 }
 
@@ -145,7 +147,16 @@ export function ProductWorkspace({
         </details>
       </>}
 
-      <OfferScopeControls action={filterAction} values={filters} resetHref={resetHref} hiddenFields={hiddenFields} toolbarHeader={toolbarHeader} showDeliveryShortcuts={!isAuxiliaryCategory(product.brand)} />
+      <OfferScopeControls
+        action={filterAction}
+        values={filters}
+        resetHref={resetHref}
+        hiddenFields={hiddenFields}
+        toolbarHeader={toolbarHeader}
+        showDeliveryShortcuts={!isAuxiliaryCategory(product.brand)}
+        explicitComparable={single(rawParams, "comparable") === "true"}
+        scopeExpanded={scopeExpanded}
+      />
 
       {!IS_PRIMARY_SITE && <AdSlot placement="product_offers" limit={1} variant="compact" className="mb-6" />}
 
@@ -158,8 +169,10 @@ export function ProductWorkspace({
         </div>}
         {scopeExpanded ? (
           <p role="status" className="mb-5 rounded-[9px] border border-[color:var(--warning)]/40 bg-[color:var(--warning-soft)] px-4 py-3 text-sm leading-6 text-[color:var(--warning)]" data-vds-role="explanation">
-            该商品当前没有可直接比较的报价（官方直充、成品账号等），已自动显示全部相关报价，包括号池、中转、体验号等不参与主最低价的形态。
-            <Link href={comparableHref} className="ml-1 underline underline-offset-4">只看可直接比较</Link>
+            {hiddenFields.q
+              ? "可比报价中无匹配，已自动包含相关商品（含体验号、号池、中转等）。"
+              : "该商品当前没有可直接比较的报价（官方直充、成品账号等），已自动显示全部相关报价，包括号池、中转、体验号等不参与主最低价的形态。"}
+            <Link prefetch={false} rel="nofollow" href={comparableHref} className="ml-1 underline underline-offset-4">只看可直接比较</Link>
           </p>
         ) : null}
         <OfferGroupTable

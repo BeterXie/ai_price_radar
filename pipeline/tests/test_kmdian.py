@@ -61,8 +61,10 @@ def api(monkeypatch):
         def get(self, url, *, accept, headers=None):
             state.calls.append((url, accept, headers, state.now))
             if '/api/v1/products/' in url:
-                source = state.products[url.rsplit('/', 1)[-1]]
-                response = state.detail_override or {'code':0,'data':{'product':{'goods_no':source['goods_no'],'description':'<p>公开商品说明</p>'},'shop':{'shop_code':source['shop_code']}}}
+                goods_no = url.rsplit('/', 1)[-1]
+                source = state.products[goods_no]
+                override = state.detail_override(goods_no) if callable(state.detail_override) else state.detail_override
+                response = override or {'code':0,'data':{'product':{'goods_no':source['goods_no'],'description':'<p>公开商品说明</p>'},'shop':{'shop_code':source['shop_code']}}}
             else:
                 response = state.responses.pop(0)
                 if isinstance(response, dict):
@@ -300,3 +302,90 @@ def test_credential_echo_is_rejected_even_when_json_escapes_the_key(api, monkeyp
     with pytest.raises(ValueError, match="response contains the API credential") as caught:
         list(kmdian.load_records(kmdian.API_URL))
     assert key not in str(caught.value)
+
+
+@pytest.mark.parametrize("status_body", [
+    {"code": 10004, "message": "该商家因违规已被封禁，如有疑问可联系卡密小店客服。", "data": None},
+    {"code": 10004, "message": "该商家因违规已被限制交易，如有疑问可联系卡密小店客服。", "data": None},
+    {"code": 30002, "message": "商品不存在或已下架", "data": None},
+])
+def test_unavailable_item_or_banned_merchant_404_is_skipped_without_failing_catalog(api, monkeypatch, tmp_path, status_body):
+    monkeypatch.setenv("COLLECTOR_RESULTS_DIR", str(tmp_path))
+    cache_dir = tmp_path / "kmdian-details"
+    cache_dir.mkdir(parents=True)
+    # Simulate an expired stale cache entry for the item that later became banned.
+    stale_cache = cache_dir / "KM_BANNED.json"
+    stale_cache.write_text(json.dumps({
+        "identity": ["KM_BANNED", "S_BAD", "2026-01-01T00:00:00+08:00"],
+        "saved_at": -100_000.0,
+        "category_name": "旧分类",
+        "raw_json": {"description": "旧说明", "description_images": []},
+    }), encoding="utf-8")
+
+    items = [product("KM_OK1", "S1"), product("KM_BANNED", "S_BAD"), product("KM_OK2", "S2")]
+    api.responses = [page(items)]
+    api.detail_override = lambda goods_no: (
+        PinnedResponse(404, {"content-type": "application/json"}, json.dumps(status_body, ensure_ascii=False).encode())
+        if goods_no == "KM_BANNED" else None
+    )
+
+    first = list(kmdian.load_records(kmdian.API_URL))
+    assert [row["variant_key"] for row in first] == ["KM_OK1", "KM_OK2"]
+    assert not stale_cache.exists()
+    assert (cache_dir / "KM_OK1.json").is_file()
+    assert (cache_dir / "KM_OK2.json").is_file()
+    assert (cache_dir / "completed").is_file()
+
+    # Subsequent run within TTL serves healthy items from cache and still skips the banned item cleanly.
+    api.calls.clear()
+    api.responses = [page(items)]
+    second = list(kmdian.load_records(kmdian.API_URL))
+    assert [row["variant_key"] for row in second] == ["KM_OK1", "KM_OK2"]
+    assert [url.rsplit("/", 1)[-1] for url, _, _, _ in api.calls if "/api/v1/products/" in url] == ["KM_BANNED"]
+
+
+@pytest.mark.parametrize("response_body", [
+    json.dumps({"code": 10004, "message": "路由未定义，请确认 url 与请求方法是否正确", "data": None}, ensure_ascii=False).encode(),
+    json.dumps({"code": 10004, "message": "not found", "data": None}).encode(),
+    json.dumps({"code": 30002, "message": "", "data": None}).encode(),
+    json.dumps({"code": 30002, "message": "商品不存在或已下架", "data": {}}).encode(),
+    json.dumps({"code": 99999, "message": "该商家因违规已被封禁", "data": None}, ensure_ascii=False).encode(),
+    b"<html>404 Not Found</html>",
+])
+def test_route_error_or_unrecognized_404_still_aborts_catalog_import(api, response_body):
+    api.responses = [page([product("KM_OK", "S1"), product("KM_ERR", "S2")])]
+    api.detail_override = lambda goods_no: (
+        PinnedResponse(404, {"content-type": "application/json"}, response_body)
+        if goods_no == "KM_ERR" else None
+    )
+    with pytest.raises(SourceFetchError, match="HTTP 404"):
+        list(kmdian.load_records(kmdian.API_URL))
+
+
+@pytest.mark.parametrize("count", [1, 5])
+def test_all_unavailable_404_catalog_aborts_to_preserve_existing_offers(api, monkeypatch, tmp_path, count):
+    monkeypatch.setenv("COLLECTOR_RESULTS_DIR", str(tmp_path))
+    items = [product(f"KM{i}", f"S{i}") for i in range(count)]
+    body = json.dumps({"code": 30002, "message": "商品不存在或已下架", "data": None}, ensure_ascii=False).encode()
+    api.responses = [page(items)]
+    api.detail_override = PinnedResponse(404, {"content-type": "application/json"}, body)
+    with pytest.raises(SourceFetchError, match="all kmdian product details returned unavailable"):
+        list(kmdian.load_records(kmdian.API_URL))
+    assert not (tmp_path / "kmdian-details" / "completed").exists()
+
+
+@pytest.mark.parametrize("leaked_message", [
+    "该商家因违规已被封禁 test-app.test-secret",
+    "该商家因违规已被封禁 test-app.test-&#115;ecret",
+    "该商家因违规已被封禁 test-app.test-%73ecret",
+    "该商家因违规已被封禁 test-app.<script>x</script>test-secret",
+])
+def test_unavailable_404_echoing_credential_aborts_mixed_catalog_without_leaking_key(api, leaked_message):
+    api.responses = [page([product("KM_OK", "S1"), product("KM_LEAK", "S2")])]
+    body = json.dumps({"code": 10004, "message": leaked_message, "data": None}, ensure_ascii=False).encode()
+    api.detail_override = lambda goods_no: (
+        PinnedResponse(404, {"content-type": "application/json"}, body) if goods_no == "KM_LEAK" else None
+    )
+    with pytest.raises(ValueError, match="credential") as caught:
+        list(kmdian.load_records(kmdian.API_URL))
+    assert "test-secret" not in str(caught.value)

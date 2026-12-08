@@ -189,3 +189,318 @@ def test_current_snapshot_cache_is_isolated_per_engine():
 
     assert get_current_snapshot(db_a).source == "a"
     assert get_current_snapshot(db_b).source == "b"
+
+
+def test_concurrency_budget_prevents_threadpool_queuepool_priority_inversion(monkeypatch):
+    """Public concurrency limit must stay strictly below both DB pool and AnyIO workers."""
+    settings = get_settings()
+    pool_total = settings.db_pool_size + settings.db_pool_max_overflow
+    assert settings.api_max_concurrent_requests < pool_total
+    assert settings.api_max_concurrent_requests < settings.api_worker_threads
+
+    import importlib
+    import app.database as database
+
+    monkeypatch.setattr(settings, "database_url", "postgresql+psycopg://u:p@localhost:5432/db")
+    reloaded = importlib.reload(database)
+    try:
+        opts = str(reloaded.connect_args.get("options") or "")
+        assert "idle_in_transaction_session_timeout=" in opts
+        assert "statement_timeout=" in opts
+    finally:
+        monkeypatch.undo()
+        importlib.reload(database)
+
+
+def test_public_concurrency_guard_sheds_excess_load_while_keeping_health_instant(monkeypatch):
+    """When public slots are full, excess requests fail fast with 503 while /health stays 200."""
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "api_max_concurrent_requests", 1)
+    monkeypatch.setattr(settings, "api_concurrency_wait_seconds", 0.05)
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def inner_app(scope, receive, send):
+        if scope["path"] == "/health":
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b'{"status":"ok"}'})
+            return
+        started.set()
+        await release.wait()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"done"})
+
+    guard = _PublicConcurrencyGuardMiddleware(inner_app)
+
+    async def call(path: str):
+        captured: dict[str, object] = {}
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                captured["status"] = message["status"]
+                captured["headers"] = {k.lower(): v for k, v in message.get("headers", [])}
+
+        await guard({"type": "http", "path": path, "headers": []}, receive, send)
+        return captured
+
+    async def scenario():
+        first = asyncio.create_task(call("/api/v1/catalog/groups"))
+        await started.wait()
+        # /health must bypass the saturated public gate immediately.
+        health_res = await call("/health")
+        assert health_res["status"] == 200
+        # Second public request must shed quickly with 503 + Retry-After.
+        second_res = await call("/api/v1/products/chatgpt-plus")
+        assert second_res["status"] == 503
+        assert second_res["headers"].get(b"retry-after") == b"6"
+        # Filling the pending queue must shed extra public load immediately without waiting.
+        monkeypatch.setattr(settings, "api_concurrency_wait_seconds", 5.0)
+        waiters = [
+            asyncio.create_task(call("/api/v1/products/chatgpt-plus")),
+            asyncio.create_task(call("/api/v1/products/chatgpt-plus")),
+        ]
+        await asyncio.sleep(0.02)
+        t0 = time.monotonic()
+        overflow_res = await call("/api/v1/products/chatgpt-plus")
+        elapsed = time.monotonic() - t0
+        assert overflow_res["status"] == 503
+        assert overflow_res["headers"].get(b"retry-after") == b"6"
+        assert elapsed < 0.5, f"queue overflow should shed immediately, took {elapsed:.2f}s"
+        # Control endpoints must still bypass even when the public queue is full.
+        assert (await call("/health"))["status"] == 200
+        release.set()
+        first_res = await first
+        assert first_res["status"] == 200
+        for waiter in waiters:
+            assert (await waiter)["status"] == 200
+
+    asyncio.run(scenario())
+
+
+def test_app_cors_wraps_concurrency_guard_503_responses(monkeypatch):
+    """Saturated 503 responses on the real app must still carry CORS headers for web_origin."""
+    import asyncio
+    from starlette.middleware.cors import CORSMiddleware
+    from app.main import _PublicConcurrencyGuardMiddleware, app
+
+    middleware_classes = [mw.cls for mw in app.user_middleware]
+    assert middleware_classes.index(CORSMiddleware) < middleware_classes.index(_PublicConcurrencyGuardMiddleware)
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "api_max_concurrent_requests", 1)
+    monkeypatch.setattr(settings, "api_concurrency_wait_seconds", 0.05)
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_inner(scope, receive, send):
+        started.set()
+        await release.wait()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    # Mirror the exact outer -> inner middleware ordering configured on `app`.
+    guarded = CORSMiddleware(
+        _PublicConcurrencyGuardMiddleware(slow_inner),
+        allow_origins=[settings.web_origin],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Total-Count"],
+    )
+
+    async def send_request(path: str, *, method: str = "GET", extra_headers: list[tuple[bytes, bytes]] | None = None):
+        captured: dict[str, object] = {}
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                captured["status"] = message["status"]
+                captured["headers"] = {k.lower(): v for k, v in message.get("headers", [])}
+
+        headers = [(b"origin", settings.web_origin.encode("latin-1"))]
+        if extra_headers:
+            headers.extend(extra_headers)
+        await guarded(
+            {
+                "type": "http",
+                "method": method,
+                "path": path,
+                "headers": headers,
+                "query_string": b"",
+            },
+            receive,
+            send,
+        )
+        return captured
+
+    async def scenario():
+        first = asyncio.create_task(send_request("/api/v1/catalog/groups"))
+        await started.wait()
+
+        # CORS preflight succeeds even while public slots are saturated.
+        preflight = await send_request(
+            "/api/v1/catalog/groups",
+            method="OPTIONS",
+            extra_headers=[(b"access-control-request-method", b"GET")],
+        )
+        assert preflight["status"] == 200
+        assert preflight["headers"].get(b"access-control-allow-origin") == settings.web_origin.encode("latin-1")
+
+        # Shedding response carries both Retry-After and Access-Control-Allow-Origin.
+        shed = await send_request("/api/v1/products/chatgpt-plus")
+        assert shed["status"] == 503
+        assert shed["headers"].get(b"retry-after") == b"6"
+        assert shed["headers"].get(b"access-control-allow-origin") == settings.web_origin.encode("latin-1")
+        assert shed["headers"].get(b"access-control-allow-credentials") == b"true"
+
+        release.set()
+        first_res = await first
+        assert first_res["status"] == 200
+
+    asyncio.run(scenario())
+
+
+def test_public_read_caches_and_slim_raw_product_loading():
+    """Catalog/product reads skip raw_json transfer, serve cache hits without SQL, and invalidate."""
+    from decimal import Decimal
+    from sqlalchemy import event
+    from app.models import Offer, Product, RawProduct, Shop
+    from app.services.catalog import (
+        OfferFilters,
+        clear_public_read_caches,
+        get_catalog_group_page,
+        get_product_detail,
+    )
+
+    db = _sqlite_session()
+    now = datetime.now(timezone.utc)
+    snap = CatalogSnapshot(source="cache-test", published_at=now)
+    shop = Shop(token="shop-cache", name="Cache Shop", source_url="https://example.com/s", platform="ldxp", is_visible=True)
+    prod = Product(slug="chatgpt-plus", platform="OpenAI", display_name="ChatGPT Plus", subtitle="", description="", product_type="subscription", is_visible=True)
+    db.add_all([snap, shop, prod])
+    db.flush()
+    raw = RawProduct(
+        shop_id=shop.id,
+        source_product_key="k1",
+        original_name="ChatGPT Plus 月卡",
+        original_category="AI",
+        source_url="https://example.com/item/1",
+        description_text="支持真机兑换说明",
+        raw_json={
+            "goods_type": "card",
+            "market_price": "199.00",
+            "description": "<p>支持真机兑换说明</p>",
+            "description_images": ["https://img.kmdian.com/pic.jpg"],
+        },
+        first_seen_at=now,
+        last_seen_at=now,
+    )
+    db.add(raw)
+    db.flush()
+    offer = Offer(
+        raw_product_id=raw.id,
+        product_id=prod.id,
+        shop_id=shop.id,
+        snapshot_id=snap.id,
+        price=Decimal("99.00"),
+        currency="CNY",
+        stock_count=5,
+        stock_status="in_stock",
+        is_comparable=True,
+        delivery_type="finished_account",
+        service_period="one_month",
+        warranty="covered",
+        active=True,
+        approved=True,
+        source_url="https://example.com/item/1",
+        observed_at=now,
+    )
+    db.add(offer)
+    db.commit()
+
+    clear_public_read_caches()
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", _record)
+    try:
+        items, total, *_ = get_catalog_group_page(db, offset=0, limit=10, filters=OfferFilters(comparable=True))
+        assert total == 1 and len(items) == 1
+        rep = items[0].representative
+        assert rep.description_available is True
+        assert rep.goods_type == "card"
+        assert rep.market_price == Decimal("199.00")
+        # Full raw_json column must not be selected in list reads (only JSON field extraction).
+        assert not any(", raw_products.raw_json," in s or "raw_products.raw_json AS" in s for s in statements)
+
+        # Second call inside TTL must hit memory cache with zero SQL statements.
+        statements.clear()
+        items2, total2, *_ = get_catalog_group_page(db, offset=0, limit=10, filters=OfferFilters(comparable=True))
+        assert total2 == 1 and len(items2) == 1
+        assert statements == []
+
+        detail1 = get_product_detail(db, "chatgpt-plus", filters=OfferFilters(comparable=True))
+        assert detail1 is not None and detail1.offer_count == 1
+        statements.clear()
+        detail2 = get_product_detail(db, "chatgpt-plus", filters=OfferFilters(comparable=True))
+        assert detail2 is not None and detail2.offer_count == 1
+        assert statements == []
+
+        clear_public_read_caches()
+        detail3 = get_product_detail(db, "chatgpt-plus", filters=OfferFilters(comparable=True))
+        assert detail3 is not None
+        assert len(statements) > 0
+
+        # A concurrent clear() between miss and put() must discard stale backfill.
+        from app.services.catalog import get_cached_meta, put_cached_meta
+
+        cached_before, stale_gen = get_cached_meta(db, ("meta-race",))
+        assert cached_before is None
+        clear_public_read_caches()
+        assert put_cached_meta(db, ("meta-race",), {"notice": "stale"}, generation=stale_gen) is False
+        cached_after, fresh_gen = get_cached_meta(db, ("meta-race",))
+        assert cached_after is None
+        assert fresh_gen != stale_gen
+        assert put_cached_meta(db, ("meta-race",), {"notice": "fresh"}, generation=fresh_gen) is True
+        cached_hit, _ = get_cached_meta(db, ("meta-race",))
+        assert cached_hit == {"notice": "fresh"}
+
+        # Search in get_catalog_group_page must scan raw_products once (plus representative hydrate),
+        # not three separate times across selected/medians/metrics.
+        from app.services.catalog import clear_click_read_caches, get_shop_detail
+
+        clear_public_read_caches()
+        statements.clear()
+        search_items, search_total, offer_total, *_ = get_catalog_group_page(
+            db, offset=0, limit=10, q="真机", filters=OfferFilters(comparable=True)
+        )
+        assert search_total == 1 and offer_total == 1 and len(search_items) == 1
+        assert "真机" in search_items[0].representative.match_snippet
+        search_scans = [s for s in statements if "description_text" in s and "LIKE" in s.upper()]
+        assert len(search_scans) == 1, f"expected 1 search scan against description_text, got {len(search_scans)}"
+
+        # Shop detail must serve cached reads without SQL and clear on click cache invalidation.
+        shop1 = get_shop_detail(db, "shop-cache")
+        assert shop1 is not None and shop1.offer_count == 1
+        statements.clear()
+        shop2 = get_shop_detail(db, "shop-cache")
+        assert shop2 is not None and shop2.offer_count == 1
+        assert statements == []
+        clear_click_read_caches()
+        shop3 = get_shop_detail(db, "shop-cache")
+        assert shop3 is not None and len(statements) > 0
+    finally:
+        event.remove(engine, "before_cursor_execute", _record)
