@@ -1,0 +1,61 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { IS_PRIMARY_SITE, promoApiPath } from "@/lib/brands";
+
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+
+export function RelayRetryFallback({ advertiseEnabled }: { advertiseEnabled: boolean }) {
+  const router = useRouter();
+  const [status, setStatus] = useState<"retrying" | "failed">("retrying");
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    fetch(`${apiBase}${promoApiPath("/relays")}`, { cache: "no-store", signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("relay retry"))))
+      .then((data) => {
+        if (!active) return;
+        if (data && Array.isArray(data.items) && data.items.length > 0) {
+          router.refresh();
+        } else {
+          setStatus("failed");
+        }
+      })
+      .catch(() => {
+        if (active) setStatus("failed");
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [router]);
+
+  const Heading = IS_PRIMARY_SITE ? "h1" : "h2";
+
+  if (status === "retrying") {
+    return (
+      <section className="empty-state" role="status" aria-busy="true">
+        <Heading className="text-2xl font-semibold text-[color:var(--ink)]">正在加载中转站目录…</Heading>
+        <p className="mt-3 text-sm leading-6">正在同步最新探活与分组倍率数据。</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="empty-state" role="status">
+      <Heading className="text-2xl font-semibold text-[color:var(--ink)]">中转站目录暂时无法加载</Heading>
+      <p className="mt-3 text-sm leading-6">可以稍后刷新，或先浏览报价目录中的“中转 / 反代”形态商品。</p>
+      <div className="mt-6 flex flex-wrap gap-3">
+        <button type="button" onClick={() => router.refresh()} className="button-primary">重新加载</button>
+        <Link href="/products?comparable=false&delivery_type=relay_api" className="button-secondary">查看中转类报价</Link>
+        {advertiseEnabled ? <Link href="/advertise" className="button-secondary">申请收录 / 商务合作</Link> : null}
+      </div>
+    </section>
+  );
+}

@@ -582,6 +582,11 @@ button, input, select, textarea, a, summary { outline-offset: 3px; }
 .filter-options { display: flex; align-items: center; gap: 5px; }
 
 @media (min-width: 769px) {
+  .filter-rail {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    scrollbar-width: none;
+  }
   .filter-group,
   .filter-options {
     display: contents;
@@ -1332,6 +1337,52 @@ table { font-variant-numeric: tabular-nums; }
   border-radius: 10px;
   background: var(--warning-soft, #fef3c7);
   color: var(--warning, #b45309);
+}
+
+.sponsor-logo img { display: block; object-fit: contain; }
+
+/* Reusable horizontal chip rail with edge fade that disappears at scroll ends. */
+.scroll-rail {
+  scroll-padding-inline: 24px;
+  scrollbar-width: none;
+}
+.scroll-rail::-webkit-scrollbar { display: none; }
+.scroll-rail[data-fade-right="true"]:not([data-fade-left="true"]) {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
+}
+.scroll-rail[data-fade-left="true"]:not([data-fade-right="true"]) {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 26px);
+  mask-image: linear-gradient(to right, transparent, #000 26px);
+}
+.scroll-rail[data-fade-left="true"][data-fade-right="true"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+}
+
+/* Neutral auth pending placeholder (prevents "账户" -> "登录" hydration text flash). */
+.header-account-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  opacity: 0.72;
+}
+.header-account-skeleton {
+  display: inline-block;
+  width: 28px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  opacity: 0.55;
+}
+
+@media (max-width: 480px) {
+  .header-layout { gap: 6px; min-height: 60px; }
+  .brand-wordmark { font-size: 0.9375rem; }
+  .header-actions { gap: 6px; }
+  .header-action-submit { min-height: 36px; padding-inline: 8px; gap: 4px; font-size: 0.75rem; }
+  .header-action-submit svg { width: 15px; height: 15px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

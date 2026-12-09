@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bell, BellRinging } from "@phosphor-icons/react";
+import { Bell, BellRinging, Check } from "@phosphor-icons/react";
 import { canonicalProductSlug } from "@/lib/catalog";
 import {
   AUTH_CHANGE_EVENT,
@@ -9,6 +10,7 @@ import {
   fetchAuthMe,
   fetchUserSubscriptions,
   saveUserSubscription,
+  updateUserSubscription,
   type UserSubscriptionItem,
 } from "@/lib/auth-client";
 
@@ -172,24 +174,78 @@ function subscriptionToWatchItem(sub: UserSubscriptionItem): WatchItem {
   };
 }
 
+let pendingMigration: Promise<number> | null = null;
+
+/**
+ * Migrate any locally saved anonymous watchlist items to the authenticated
+ * account. Safe to call from any page after login; concurrent callers share
+ * one flight and failed items stay in localStorage for later retry.
+ */
+export function migrateAnonymousWatchlistToCloud(): Promise<number> {
+  if (typeof window === "undefined") return Promise.resolve(0);
+  if (pendingMigration) return pendingMigration;
+  pendingMigration = (async () => {
+    const local = readAnonymousWatchlist();
+    if (!local.length) return 0;
+    try {
+      const cloud = await fetchUserSubscriptions();
+      const toMigrate = watchItemsToMigrate(local, cloud.items);
+      if (!toMigrate.length) {
+        writeAnonymousWatchlist([]);
+        return 0;
+      }
+      const results: boolean[] = [];
+      for (const item of toMigrate) {
+        try {
+          await saveUserSubscription({
+            product_slug: item.slug,
+            target_price: item.threshold || null,
+            notify_email: true,
+            notify_bot: true,
+          });
+          results.push(true);
+        } catch {
+          results.push(false);
+        }
+      }
+      const remaining = toMigrate.filter((_, index) => !results[index]);
+      writeAnonymousWatchlist(remaining);
+      return results.filter(Boolean).length;
+    } catch {
+      return 0;
+    } finally {
+      pendingMigration = null;
+    }
+  })();
+  return pendingMigration;
+}
+
 export function WatchButton({
   slug: inputSlug,
   name,
   currency = "CNY",
   suggestedPrice = "",
+  compact = false,
 }: {
   slug: string;
   name: string;
   currency?: string;
   suggestedPrice?: string | null;
+  compact?: boolean;
 }) {
   const slug = canonicalProductSlug(inputSlug);
   const [watched, setWatched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [savingTarget, setSavingTarget] = useState(false);
+  const [targetSaved, setTargetSaved] = useState(false);
+  const [showTargetBar, setShowTargetBar] = useState(false);
+  const [targetDraft, setTargetDraft] = useState(
+    () => normalizeWatchThreshold(suggestedPrice || "") ?? ""
+  );
   const [error, setError] = useState<string | null>(null);
   const [userId, setUserId] = useState<number | null>(null);
   const [cloudSlugs, setCloudSlugs] = useState<Set<string> | null>(null);
-  const [authStatus, setAuthStatus] = useState<"loading" | "authenticated" | "anonymous" | "error">("loading");
+  const [authStatus, setAuthStatus] = useState<"loading" | "authenticated" | "anonymous">("loading");
 
   useEffect(() => {
     let cancelled = false;
@@ -199,24 +255,35 @@ export function WatchButton({
         const auth = await fetchAuthMe();
         if (cancelled) return;
         if (auth.authenticated && auth.user) {
+          await migrateAnonymousWatchlistToCloud();
           const cloud = await fetchUserSubscriptions();
           if (cancelled) return;
           const slugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
+          const match = cloud.items.find((item) => canonicalProductSlug(item.product_slug) === slug);
           setUserId(auth.user.id);
           setCloudSlugs(slugs);
           setWatched(slugs.has(slug));
+          if (match?.target_price) setTargetDraft(match.target_price);
           setAuthStatus("authenticated");
           writeUserWatchlist(auth.user.id, cloud.items.map(subscriptionToWatchItem));
         } else {
           setUserId(null);
           setCloudSlugs(null);
-          setWatched(readAnonymousWatchlist().some((item) => item.slug === slug));
+          const anon = readAnonymousWatchlist();
+          const match = anon.find((item) => item.slug === slug);
+          setWatched(Boolean(match));
+          if (match?.threshold) setTargetDraft(match.threshold);
           setAuthStatus("anonymous");
         }
       } catch {
         if (!cancelled) {
-          setAuthStatus("error");
-          setError("暂时无法读取登录与关注状态，请稍后重试");
+          const anon = readAnonymousWatchlist();
+          const match = anon.find((item) => item.slug === slug);
+          setUserId(null);
+          setCloudSlugs(null);
+          setWatched(Boolean(match));
+          if (match?.threshold) setTargetDraft(match.threshold);
+          setAuthStatus("anonymous");
         }
       }
     };
@@ -233,7 +300,9 @@ export function WatchButton({
   useEffect(() => {
     const syncAnonymousState = () => {
       if (authStatus === "anonymous") {
-        setWatched(readAnonymousWatchlist().some((item) => item.slug === slug));
+        const match = readAnonymousWatchlist().find((item) => item.slug === slug);
+        setWatched(Boolean(match));
+        if (match) setTargetDraft(match.threshold);
       }
     };
     window.addEventListener(WATCHLIST_EVENT, syncAnonymousState);
@@ -257,7 +326,7 @@ export function WatchButton({
 
   async function performAddSubscription(accountId: number) {
     setError(null);
-    const threshold = normalizeWatchThreshold(suggestedPrice || "") ?? "";
+    const threshold = normalizeWatchThreshold(targetDraft || suggestedPrice || "") ?? "";
     try {
       const saved = await saveUserSubscription({
         product_slug: slug,
@@ -273,6 +342,8 @@ export function WatchButton({
       setAuthStatus("authenticated");
       setCloudSlugs((prev) => new Set([...(prev || []), slug]));
       setWatched(true);
+      setTargetDraft(saved.target_price || threshold);
+      setShowTargetBar(true);
     } catch (err: any) {
       setError(err?.message || "关注失败，请稍后重试");
     }
@@ -282,15 +353,22 @@ export function WatchButton({
     if (loading) return;
     setLoading(true);
     setError(null);
+    setTargetSaved(false);
 
     try {
-      const auth = await fetchAuthMe();
+      let auth: { authenticated: boolean; user?: { id: number } | null } = { authenticated: false, user: null };
+      try {
+        auth = await fetchAuthMe();
+      } catch {
+        auth = { authenticated: false, user: null };
+      }
       if (!auth.authenticated || !auth.user) {
         setUserId(null);
         setCloudSlugs(null);
         setAuthStatus("anonymous");
         const current = readAnonymousWatchlist();
         const isWatched = current.some((item) => item.slug === slug);
+        const threshold = normalizeWatchThreshold(targetDraft || suggestedPrice || "") ?? "";
         const next = isWatched
           ? current.filter((item) => item.slug !== slug)
           : [
@@ -299,7 +377,7 @@ export function WatchButton({
                 slug,
                 name,
                 currency,
-                threshold: normalizeWatchThreshold(suggestedPrice || "") ?? "",
+                threshold,
                 added_at: new Date().toISOString(),
               },
             ];
@@ -312,6 +390,12 @@ export function WatchButton({
           return;
         }
         setWatched(!isWatched);
+        if (!isWatched) {
+          setTargetDraft(threshold);
+          setShowTargetBar(true);
+        } else {
+          setShowTargetBar(false);
+        }
         return;
       }
 
@@ -337,6 +421,7 @@ export function WatchButton({
           return next;
         });
         setWatched(false);
+        setShowTargetBar(false);
       } else {
         await performAddSubscription(accountId);
       }
@@ -347,27 +432,116 @@ export function WatchButton({
     }
   }
 
+  async function saveTargetPrice() {
+    const normalized = normalizeWatchThreshold(targetDraft);
+    if (normalized === null) {
+      setError("目标价请填写大于 0 的数字（最多两位小数），或留空");
+      return;
+    }
+    setSavingTarget(true);
+    setError(null);
+    setTargetSaved(false);
+    try {
+      if (authStatus === "authenticated" && userId !== null) {
+        const updated = await updateUserSubscription(slug, { target_price: normalized || null });
+        writeUserWatchlist(userId, [
+          ...readUserWatchlist(userId).filter((item) => item.slug !== slug),
+          subscriptionToWatchItem(updated),
+        ]);
+      } else {
+        const current = readAnonymousWatchlist();
+        const next = current.map((item) =>
+          item.slug === slug ? { ...item, threshold: normalized } : item
+        );
+        if (!writeAnonymousWatchlist(next)) {
+          setError("浏览器未允许保存本地关注清单");
+          return;
+        }
+      }
+      setTargetDraft(normalized);
+      setTargetSaved(true);
+    } catch (err: any) {
+      setError(err?.message || "目标价保存失败，请稍后重试");
+    } finally {
+      setSavingTarget(false);
+    }
+  }
+
   return (
-    <>
-      <button
-        type="button"
-        onClick={toggle}
-        disabled={loading || authStatus === "loading"}
-        aria-pressed={watched}
-        className={`tactile inline-flex items-center gap-2 rounded-[10px] px-4 py-2.5 text-sm font-medium transition ${
-          watched
-            ? "bg-[color:var(--accent)] text-[color:var(--accent-ink)]"
-            : "border border-[color:var(--line-strong)] hover:bg-[color:var(--paper)]"
-        }`}
-      >
-        {watched ? <BellRinging size={17} weight="fill" /> : <Bell size={17} />}
-        <span>{watched ? "已关注 (降价提醒)" : "关注商品 (降价提醒)"}</span>
-      </button>
+    <div className={compact ? "watch-action-wrap watch-action-compact" : "watch-action-wrap"}>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={loading}
+          aria-pressed={watched}
+          className={`tactile inline-flex items-center gap-1.5 font-medium transition ${
+            compact
+              ? "min-h-8 rounded-full px-3 text-xs"
+              : "rounded-[10px] px-4 py-2.5 text-sm"
+          } ${
+            watched
+              ? "bg-[color:var(--ink)] text-[color:var(--paper)]"
+              : "border border-[color:var(--line-strong)] bg-[color:var(--panel)] text-[color:var(--ink)] hover:border-[color:var(--ink)]"
+          }`}
+        >
+          {watched ? <BellRinging size={compact ? 14 : 17} weight="fill" aria-hidden="true" /> : <Bell size={compact ? 14 : 17} aria-hidden="true" />}
+          <span>{watched ? "已设降价提醒" : "降价提醒"}</span>
+        </button>
+        {watched && !showTargetBar ? (
+          <button
+            type="button"
+            onClick={() => setShowTargetBar(true)}
+            className="text-xs text-[color:var(--muted)] underline underline-offset-4 hover:text-[color:var(--ink)]"
+          >
+            {targetDraft ? `目标价 ≤ ¥${targetDraft}` : "设置目标价"}
+          </button>
+        ) : null}
+      </div>
+      {watched && showTargetBar ? (
+        <div className="watch-target-bar mt-2 flex flex-wrap items-center gap-2 rounded-[8px] border border-[color:var(--line-strong)] bg-[color:var(--panel)] px-3 py-2 text-xs">
+          <label className="inline-flex items-center gap-1.5 text-[color:var(--muted)]">
+            <span>低于</span>
+            <span className="inline-flex items-center rounded border border-[color:var(--line-strong)] bg-[color:var(--paper)] px-1.5 py-0.5 text-[color:var(--ink)]">
+              <span className="text-[color:var(--muted)]">{currency === "USD" ? "$" : "¥"}</span>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
+                value={targetDraft}
+                onChange={(e) => {
+                  setTargetDraft(e.target.value);
+                  setTargetSaved(false);
+                }}
+                placeholder="不限"
+                aria-label={`${name} 目标提醒价`}
+                className="w-16 bg-transparent pl-0.5 text-xs tabular-nums outline-none"
+              />
+            </span>
+            <span>提醒</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => void saveTargetPrice()}
+            disabled={savingTarget}
+            className="rounded border border-[color:var(--line-strong)] px-2 py-0.5 font-medium text-[color:var(--ink)] hover:border-[color:var(--ink)]"
+          >
+            {targetSaved ? <span className="inline-flex items-center gap-1"><Check size={11} weight="bold" aria-hidden="true" />已保存</span> : savingTarget ? "保存中…" : "保存"}
+          </button>
+          <span className="text-[color:var(--muted)]">
+            {authStatus === "authenticated" ? "已同步云端" : "已暂存本浏览器"} ·{" "}
+            <Link prefetch={false} href="/watchlist" className="font-medium text-[color:var(--ink)] underline underline-offset-4">
+              {authStatus === "authenticated" ? "管理关注清单" : "管理 / 绑定 QQ 推送"}
+            </Link>
+          </span>
+        </div>
+      ) : null}
       {error && (
         <p className="mt-1.5 text-xs text-[color:var(--danger)]" role="alert">
           {error}
         </p>
       )}
-    </>
+    </div>
   );
 }

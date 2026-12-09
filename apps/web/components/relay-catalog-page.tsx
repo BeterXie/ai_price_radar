@@ -7,6 +7,8 @@ import { getMeta, getRelayStations } from "@/lib/api";
 import { PRODUCT_CATEGORIES, RELAY_CATALOG_HREF } from "@/lib/catalog";
 import { RelayStationCard } from "@/components/relay-station-card";
 import { RelayRefresh } from "@/components/relay-refresh";
+import { RelayRetryFallback } from "@/components/relay-retry-fallback";
+import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
 import { single, type RawSearchParams } from "@/components/product-workspace";
 import { SITE_ID, IS_PRIMARY_SITE } from "@/lib/brands";
 import { BrandRelayFrame } from "./brand-content";
@@ -37,7 +39,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
       ])} />
       <BrandRelayFrame count={relays ? stations.length : null}>
       {IS_PRIMARY_SITE && <section className="border-b border-[color:var(--line-strong)] py-4" aria-label="平台切换">
-        <nav className="filter-rail" aria-label="品牌与商品筛选">
+        <CatalogScrollNav className="filter-rail" label="品牌与商品筛选" activeKey="中转站">
           <span className="filter-label">品牌</span>
           <div className="filter-group">
             <Link href="/products" prefetch={true} className="filter-chip filter-all"><PlatformIcon platform="" />全部</Link>
@@ -50,7 +52,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
               <Link href={RELAY_CATALOG_HREF} aria-current="page" className="filter-chip"><PlatformIcon platform="中转站" />中转站</Link>
             </div>
           </div>
-        </nav>
+        </CatalogScrollNav>
       </section>}
 
       <div className="content-stage py-5 sm:py-6">
@@ -62,13 +64,13 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
             <p className="mt-3 text-sm leading-6">运营者已暂时关闭该专区。可以先浏览报价目录中的“中转 / 反代”形态商品。</p>
             <Link href="/products?comparable=false&delivery_type=relay_api" className="button-primary mt-6">查看中转类报价</Link>
           </section>
+        ) : !relays ? (
+          <RelayRetryFallback advertiseEnabled={Boolean(meta?.advertise_enabled)} />
         ) : stations.length === 0 ? (
           <section className="empty-state" role="status">
-            {IS_PRIMARY_SITE ? <h1 className="text-2xl font-semibold text-[color:var(--ink)]">{relays ? "还没有收录中转站" : "中转站目录暂时无法加载"}</h1> : <h2 className="text-2xl font-semibold text-[color:var(--ink)]">{relays ? "还没有收录中转站" : "中转站目录暂时无法加载"}</h2>}
+            {IS_PRIMARY_SITE ? <h1 className="text-2xl font-semibold text-[color:var(--ink)]">还没有收录中转站</h1> : <h2 className="text-2xl font-semibold text-[color:var(--ink)]">还没有收录中转站</h2>}
             <p className="mt-3 text-sm leading-6">
-              {relays
-                ? "如果你运营一个公开的 API 中转站，可以提交官网、Base URL 和检测密钥申请收录。"
-                : "可以稍后刷新，或先浏览报价目录中的“中转 / 反代”形态商品。"}
+              如果你运营一个公开的 API 中转站，可以提交官网、Base URL 和检测密钥申请收录。
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link href="/shops/submit?type=relay" className="button-primary">申请录入中转站</Link>

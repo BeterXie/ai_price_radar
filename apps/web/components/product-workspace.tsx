@@ -7,6 +7,7 @@ import { JsonLd } from "@/components/structured-data";
 import { ProductEvidence } from "@/components/product-evidence";
 import { ProductHistoryPanel } from "@/components/product-history-panel";
 import { ReportForm } from "@/components/report-form";
+import { WatchButton } from "@/components/watch-button";
 import { DELIVERY_TYPE_LABELS, isAuxiliaryCategory } from "@/lib/catalog";
 import { exactTime, relativeTime } from "@/lib/format";
 import { getProductGuide } from "@/lib/guides/registry";
@@ -163,8 +164,24 @@ export function ProductWorkspace({
       <section className="product-offers-section pb-12" id="product-offers">
         {IS_PRIMARY_SITE ? <div className="catalog-results-heading">
           <h2>{filters.comparable === "false" ? "全部报价" : "可比报价"}<span>{product.offer_group_count.toLocaleString("zh-CN")} 组</span></h2>
+          <WatchButton
+            slug={product.slug}
+            name={product.display_name}
+            currency={product.price_currency}
+            suggestedPrice={product.lowest_price}
+            compact
+          />
         </div> : <div className="product-offers-heading mb-5 border-b border-[color:var(--line-strong)] pb-5">
-          <h2 className="text-3xl font-semibold tracking-[-.04em]">报价</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-3xl font-semibold tracking-[-.04em]">报价</h2>
+            <WatchButton
+              slug={product.slug}
+              name={product.display_name}
+              currency={product.price_currency}
+              suggestedPrice={product.lowest_price}
+              compact
+            />
+          </div>
           <p className="mt-2 text-sm text-[color:var(--muted)]">共 {product.offer_group_count} 组报价。直接查看店铺价格与库存，点击“去原站下单”前往店铺；同款其他店铺可点开比较。</p>
         </div>}
         {scopeExpanded ? (

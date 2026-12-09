@@ -1,4 +1,5 @@
 import { AdLink } from "@/components/ad-link";
+import { SponsorLogo } from "@/components/sponsor-logo";
 import type { AdSlotPublic } from "@/lib/types";
 
 export function SponsorCard({ item, variant = "showcase", primary = false }: {
@@ -11,9 +12,7 @@ export function SponsorCard({ item, variant = "showcase", primary = false }: {
   return (
     <article className={`sponsor-card sponsor-${variant}${primary ? " sponsor-primary" : ""}`} data-ad-id={item.id} data-sponsor={item.sponsor_name.trim().toLowerCase()}>
       <div className="sponsor-identity">
-        <span className="sponsor-logo" aria-hidden="true">
-          {item.image_url ? <img src={item.image_url} alt="" width={40} height={40} loading="lazy" decoding="async" /> : name.slice(0, 1)}
-        </span>
+        <SponsorLogo src={item.image_url} name={name} />
         <AdLink kind="ads" id={item.id} href={item.link_url} className="sponsor-name">{name}</AdLink>
         <span className="sponsor-disclosure">赞助</span>
       </div>

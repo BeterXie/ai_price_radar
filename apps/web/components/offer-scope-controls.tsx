@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CaretDown, Check, SlidersHorizontal, X } from "@phosphor-icons/react/ssr";
 import { SearchBox } from "@/components/search-box";
+import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
 import { FilterDisclosureBehavior, OfferPricePresets, OfferSortControl } from "@/components/offer-filter-enhancer";
 import { buildFilterHref, SORT_OPTIONS } from "@/lib/search";
 
@@ -300,7 +301,7 @@ export function OfferScopeControls({
         <div className="mt-3"><FilterForm key={scopeKey} action={action} values={values} hiddenFields={hiddenFields} /></div>
       </details>
       <div className="offer-toolbar-search">
-        <SearchBox key={JSON.stringify({ action, urlFilters })} action={action} defaultValue={searchTerm} filters={urlFilters} placeholder={searchPlaceholder} compact />
+        <SearchBox key={JSON.stringify({ action, urlFilters })} action={action} defaultValue={searchTerm} filters={urlFilters} placeholder={searchPlaceholder} mobilePlaceholder="搜索标题、店铺或关键词" compact />
       </div>
       {quickFilter ? (
         <div className="filter-toolbar-actions">
@@ -308,7 +309,7 @@ export function OfferScopeControls({
         </div>
       ) : null}
       <div className="offer-quick-bar">
-        <div className="offer-quick-pills" role="group" aria-label="快捷筛选">
+        <CatalogScrollNav as="div" role="group" label="快捷筛选" className="offer-quick-pills" activeKey={quickPills.filter((p) => p.active).map((p) => p.key).join(",") || "none"}>
           {quickPills.map((pill) => (
             <Link
               key={pill.key}
@@ -324,7 +325,7 @@ export function OfferScopeControls({
               {pill.active ? <span className="sr-only">（已选）</span> : null}
             </Link>
           ))}
-        </div>
+        </CatalogScrollNav>
         <OfferSortControl
           action={action}
           currentFilters={urlFilters}

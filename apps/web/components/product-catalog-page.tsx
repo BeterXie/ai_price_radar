@@ -162,12 +162,12 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const intro = product ? getProductSeoContent(product.slug, product.display_name, product.description).intro
     : BRAND_TABS.includes(activeBrand as BrandName) ? getBrandSeoContent(activeBrand as BrandName).description : "比较公开商品的价格、库存、交付方式和更新时间。";
   const sourceNavigation = <div className="catalog-source-row">
-    <nav className="catalog-sources" aria-label="来源平台筛选">
+    <CatalogScrollNav className="catalog-sources" label="来源平台筛选" activeKey={activeSourcePlatform || "all"}>
       <Link prefetch={false} rel={scopedRel} href={sourceHref()} aria-current={!activeSourcePlatform ? "page" : undefined}>全部来源</Link>
       {meta.source_platforms.map((source) => (
         <Link prefetch={false} rel="nofollow" key={source.id} href={sourceHref(source.id)} aria-current={activeSourcePlatform === source.id ? "page" : undefined}>{source.label}</Link>
       ))}
-    </nav>
+    </CatalogScrollNav>
     {!metaResult ? <span className="catalog-source-error" role="status">来源选项暂不可用</span> : null}
   </div>;
   const sponsor = contextAds.toolbar;
@@ -175,7 +175,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
     <div className="directory-source-line">
       {sourceNavigation}
       {sponsor && (
-        <SponsorGroup items={sponsor} className="directory-sponsor" />
+        <SponsorGroup items={sponsor} className="directory-sponsor directory-sponsor-desktop" />
       )}
     </div>
   );

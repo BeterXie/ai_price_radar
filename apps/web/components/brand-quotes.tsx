@@ -122,9 +122,11 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
           {quote.offer.low_price_warning && <p className="quote-detail-warning">{quote.offer.low_price_warning}</p>}
           <p className="quote-detail-terms">质保：{WARRANTY_LABELS[quote.offer.warranty] || quote.offer.warranty} · {quote.offer.auto_delivery === true ? "自动发货" : quote.offer.auto_delivery === false ? "人工交付" : "交付方式未提供"}</p>
         </div>
-        {sponsor && <SponsorGroup items={sponsor} className="quote-detail-sponsor" />}
+        {sponsor && <SponsorGroup items={sponsor} className="quote-detail-sponsor quote-detail-sponsor-desktop" />}
       </div>
-      {view === "description" ? <>{descriptionSection}{shopSection}</> : <>{shopSection}{descriptionSection}</>}
+      {view === "description"
+        ? <>{descriptionSection}{shopSection}{sponsor && <SponsorGroup items={sponsor} className="quote-detail-sponsor quote-detail-sponsor-mobile" />}</>
+        : <>{shopSection}{sponsor && <SponsorGroup items={sponsor} className="quote-detail-sponsor quote-detail-sponsor-mobile" />}{descriptionSection}</>}
     </div>;
   if (standalone) return <section className="quote-dialog quote-detail-page" aria-labelledby="quote-dialog-title">{content}</section>;
   return <dialog ref={dialog} className="quote-dialog" aria-labelledby="quote-dialog-title" onCancel={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>{content}</dialog>;
@@ -191,15 +193,26 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
   const updated = (quote: Quote) => <time className="quote-updated" dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}更新</time>;
   let body: ReactNode;
   if (isMarketTable) {
+    const mobileToolbarSponsor = contextAds?.toolbar;
+    const sponsorInsertAfter = Math.min(3, quotes.length) - 1;
     body = <div className="quote-market-table"><table>
       <caption className="sr-only">商品、展示店铺价格、库存和近期热度</caption>
       <thead><tr>
         <th scope="col">商品 / 分类</th><th scope="col">店铺</th><th scope="col">报价</th><th scope="col">库存</th>
         <th scope="col">商品热度{SITE_ID === "pricememo" && <small title="最近 7 天访问原站次数，非销量">近 7 天访问</small>}</th>
         <th scope="col">来源</th>
-      </tr></thead><tbody>{quotes.map((quote) =>
-      <tr key={quote.offer.id}><td>{identity(quote)}{updated(quote)}</td><td>{shop(quote)}<small>{quote.offer.source_platform_label}</small></td><td>{price(quote)}</td><td>{stock(quote)}</td><td>{heat(quote)}</td><td><div className="quote-market-actions">{purchase(quote)}{quote.group && quote.group.shop_count > 1 && more(quote)}{details(quote)}</div></td></tr>
-    )}</tbody></table></div>;
+      </tr></thead><tbody>{quotes.flatMap((quote, index) => {
+      const row = <tr key={quote.offer.id}><td>{identity(quote)}{updated(quote)}</td><td>{shop(quote)}<small>{quote.offer.source_platform_label}</small></td><td>{price(quote)}</td><td>{stock(quote)}</td><td>{heat(quote)}</td><td><div className="quote-market-actions">{purchase(quote)}{quote.group && quote.group.shop_count > 1 && more(quote)}{details(quote)}</div></td></tr>;
+      if (mobileToolbarSponsor && index === sponsorInsertAfter) {
+        return [
+          row,
+          <tr key="mobile-toolbar-sponsor" className="quote-mobile-sponsor-row">
+            <td colSpan={6}><SponsorGroup items={mobileToolbarSponsor} className="directory-sponsor directory-sponsor-mobile" /></td>
+          </tr>,
+        ];
+      }
+      return [row];
+    })}</tbody></table></div>;
   } else if (SITE_ID === "aisi") {
     const brands = [...new Set(quotes.map((quote) => quoteBrand(quote.slug)))];
     body = <div className="quote-brand-sections">{brands.map((brand) => <section className="quote-brand-section" key={brand}><header><PlatformIcon platform={brand} size={25} /><h2>{brand}</h2><span>商品报价</span></header><div>{quotes.filter((quote) => quoteBrand(quote.slug) === brand).map((quote) => <article className="quote-editorial" key={quote.offer.id}><div className="quote-editorial-main">{identity(quote)}<div className="quote-editorial-seller">{shop(quote)}{updated(quote)}</div></div><div className="quote-editorial-price">{price(quote)}{stock(quote)}</div><footer>{heat(quote)}<div>{more(quote)}{purchase(quote)}</div></footer></article>)}</div></section>)}</div>;

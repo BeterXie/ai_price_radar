@@ -38,8 +38,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, retries = 1, init?: RequestInit): Promise<T> {
-  const deadline = AbortSignal.timeout(6000);
+export async function apiFetch<T>(path: string, retries = 1, init?: RequestInit, timeoutMs = 6000): Promise<T> {
+  const deadline = AbortSignal.timeout(timeoutMs);
   const budget = init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
   const options: RequestInit = {
     ...(init?.next ? {} : { cache: "no-store" }),
@@ -47,7 +47,7 @@ export async function apiFetch<T>(path: string, retries = 1, init?: RequestInit)
   };
   const safeToRetry = ["GET", "HEAD"].includes((options.method || "GET").toUpperCase());
   const maxRetries = safeToRetry ? Math.min(Math.max(retries, 0), 1) : 0;
-  const expiresAt = Date.now() + 6000;
+  const expiresAt = Date.now() + timeoutMs;
   for (let attempt = 0; ; attempt += 1) {
     budget.throwIfAborted();
     let delayMs = 100;
@@ -172,7 +172,7 @@ export async function getAdSlots(placement: string, limit = 3): Promise<AdSlotLi
 }
 
 export async function getRelayStations(): Promise<RelayStationListOut> {
-  return apiFetch<RelayStationListOut>(promoApiPath("/relays"), 1, { cache: "no-store" });
+  return apiFetch<RelayStationListOut>(promoApiPath("/relays"), 1, { cache: "no-store" }, 10000);
 }
 
 export async function getCorrections(query = ""): Promise<PublicCorrectionPage> {

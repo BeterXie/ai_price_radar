@@ -226,6 +226,7 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
   .directory-title { margin-bottom: 12px; }
   [data-brand="pricememo"] .catalog-page .catalog-brands { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   [data-brand="pricememo"] .catalog-brands a { flex-shrink: 0; }
+  [data-brand="pricememo"] .catalog-plan-options { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   [data-brand="pricememo"] .catalog-content { padding-top: 8px; }
   [data-brand="pricememo"] .catalog-page .directory-filters,
   [data-brand="pricememo"] .catalog-page .directory-filters:has(.offer-delivery-switch),
@@ -236,6 +237,7 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
   .directory-source-line .catalog-sources { gap: 14px; scrollbar-width: none; }
   .directory-source-line .catalog-sources a:focus-visible { outline-offset: -3px; }
   .directory-sponsor { max-width: none; }
+  .directory-sponsor-desktop { display: none; }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-toolbar-search,
   [data-brand="pricememo"] .catalog-page .directory-filters:has(.filter-toolbar-actions) .offer-toolbar-search { grid-area: 2 / 1 / auto / -1; }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-delivery-switch { grid-area: 3 / 1; align-self: start; z-index: 1; }
@@ -243,7 +245,7 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-filter-disclosure > summary { margin-inline: auto 0; }
   [data-brand="pricememo"] .catalog-page .directory-filters .filter-toolbar-actions { grid-area: 4 / 1 / auto / -1; justify-content: flex-end; }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-quick-bar { flex-wrap: nowrap; gap: 8px; }
-  [data-brand="pricememo"] .catalog-page .directory-filters .offer-quick-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 18px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); }
+  [data-brand="pricememo"] .catalog-page .directory-filters .offer-quick-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   [data-brand="pricememo"] .catalog-page .directory-filters .offer-quick-pills::-webkit-scrollbar { display: none; }
   .brand-quotes-pricememo .quote-market-table tbody tr { height: auto; min-height: 0; padding: 16px 2px; }
   .brand-quotes-pricememo .quote-market-table td { border: 0; }
