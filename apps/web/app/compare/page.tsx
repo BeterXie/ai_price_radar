@@ -62,7 +62,7 @@ export default async function ComparePage() {
         <div className="mt-5 grid gap-6 md:grid-cols-3">
           <div><h3 className="font-semibold">日常问答与写作</h3><p className="mt-2 text-sm leading-6 text-[color:var(--muted)]">用相同的真实任务比较答案准确度、文件处理、使用额度和工具支持。套餐名称不等于固定模型版本，具体可用模型以产品内说明为准。</p></div>
           <div><h3 className="font-semibold">编程与模型能力</h3><p className="mt-2 text-sm leading-6 text-[color:var(--muted)]">比较时记录模型版本、提示词、工具权限和结果。本站的单项测试只能说明该任务表现，不能推导所有编程或推理任务的综合排名。</p><Link href="/skills/pelican-bicycle-benchmark" className="mt-3 inline-block text-sm underline underline-offset-4">查看模型评测与测试条件</Link></div>
-          <div><h3 className="font-semibold">API 与自动化</h3><p className="mt-2 text-sm leading-6 text-[color:var(--muted)]">按输入、输出、缓存命中、重试次数和成功完成任务的成本比较。网页订阅与 API 额度应分别核对；中转服务还需查看接口可用性与计费口径。</p><Link href="/relays" className="mt-3 inline-block text-sm underline underline-offset-4">查看 API 中转站</Link></div>
+          <div><h3 className="font-semibold">API 与自动化</h3><p className="mt-2 text-sm leading-6 text-[color:var(--muted)]">按输入、输出、缓存命中、重试次数和成功完成任务的成本比较。网页订阅与 API 额度应分别核对；中转服务还需查看接口可用性与计费口径。</p><Link href="/relays" className="mt-3 inline-block text-sm underline underline-offset-4">查看 API 中转站</Link><Link href="/tools/cost-calculator" className="mt-3 ml-4 inline-block text-sm underline underline-offset-4">订阅 vs API 月费计算</Link></div>
         </div>
       </section>
 
