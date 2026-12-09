@@ -6,6 +6,7 @@ import type {
   CommunitySkillPage,
   Meta,
   Offer,
+  OfferDetail,
   ProductDetail,
   PublicCorrectionPage,
   RelayStationListOut,
@@ -105,10 +106,10 @@ export const getProduct = cache(async function getProduct(slug: string, query = 
   }
 });
 
-export const getOffer = cache(async function getOffer(id: string): Promise<Offer | null> {
+export const getOffer = cache(async function getOffer(id: string): Promise<OfferDetail | null> {
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return null;
   try {
-    return await apiFetch<Offer>(`/api/v1/offers/${id}`, 1, { cache: "no-store" });
+    return await apiFetch<OfferDetail>(`/api/v1/offers/${id}`, 1, { cache: "no-store" });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;

@@ -173,7 +173,25 @@ export type ShopDetail = {
   today_clicks?: number;
   total_clicks?: number;
   products: ShopProduct[];
+  trust_signals?: ShopTrustSignals | null;
   offers: Offer[];
+};
+
+export type ShopTrustSignals = {
+  computed_at: string;
+  listed_days: number | null;
+  offer_lifetime: { window_days: number; median_days: number | null; sample_size: number };
+  churn: { window_days: number; new_count: number | null; gone_count: number | null; sample_size: number };
+  price_changes: { window_days: number; change_count: number | null; per_offer: number | null; offer_sample_size: number };
+  low_price: { flagged_count: number; share: number | null; sample_size: number };
+  warranty_mix: { warranty: string; count: number }[];
+  warranty_sample_size: number;
+  auto_delivery: { auto_count: number; manual_count: number; unknown_count: number; share: number | null; sample_size: number };
+  corrections: { total: number; resolved: number; merchant_responded: number };
+};
+
+export type OfferDetail = Offer & {
+  shop_signals?: ShopTrustSignals | null;
 };
 
 export type ShopProduct = {

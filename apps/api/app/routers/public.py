@@ -55,6 +55,7 @@ from ..schemas import (
     CommunityNoticeOut,
     OfferClickResponse,
     OfferDescriptionResponse,
+    OfferDetailPublic,
     OfferPublic,
     OfferGroupPageResponse,
     OfferPageResponse,
@@ -115,6 +116,7 @@ from ..services.catalog import (
     put_cached_offer_activity,
     SnapshotNotFoundError,
 )
+from ..services.shop_signals import get_shop_trust_signals_for_token
 from ..services.source_platform import (
     SOURCE_PLATFORM_GROUP_LABELS,
     canonical_source_platform,
@@ -727,14 +729,17 @@ def product_group_offers(
     return GroupOffersResponse(items=items)
 
 
-@router.get("/offers/{offer_id}", response_model=OfferPublic)
-def offer_detail(offer_id: int, db: Session = Depends(get_db)) -> OfferPublic:
+@router.get("/offers/{offer_id}", response_model=OfferDetailPublic)
+def offer_detail(offer_id: int, db: Session = Depends(get_db)) -> OfferDetailPublic:
     if not 0 < offer_id <= 2**63 - 1:
         raise HTTPException(status_code=404, detail="offer not found")
     offer = get_offer_detail(db, offer_id)
     if offer is None:
         raise HTTPException(status_code=404, detail="offer not found")
-    return offer
+    # Shop signals are cached per shop and snapshot, so the detail page gets
+    # them without a second request or a recomputed shop offer page.
+    signals = get_shop_trust_signals_for_token(db, offer.shop_token)
+    return OfferDetailPublic(**offer.model_dump(), shop_signals=signals)
 
 
 @router.get("/offers/{offer_id}/description", response_model=OfferDescriptionResponse)
