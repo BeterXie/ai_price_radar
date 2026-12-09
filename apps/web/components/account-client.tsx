@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import {
+  ArrowRight,
   ArrowSquareOut,
   Bell,
   Check,
@@ -52,11 +53,29 @@ import { LoginModal } from "@/components/login-modal";
 import { TotpVault } from "@/components/totp-vault";
 import { AccountSelfServiceSections } from "@/components/account-selfservice-sections";
 import { handleShopOutboundAuxClick, handleShopOutboundClick } from "@/components/shop-risk-modal";
+import {
+  migrateAnonymousWatchlistToCloud,
+  readAnonymousWatchlist,
+  WATCHLIST_EVENT,
+} from "@/components/watch-button";
+import { TOTP_TOOL_PATH, WATCHLIST_PATH } from "@/lib/mobile-tabbar";
 
 export function AccountClient() {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfileResponse | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [localWatchCount, setLocalWatchCount] = useState(0);
+
+  useEffect(() => {
+    const syncLocalWatchCount = () => setLocalWatchCount(readAnonymousWatchlist().length);
+    syncLocalWatchCount();
+    window.addEventListener(WATCHLIST_EVENT, syncLocalWatchCount);
+    window.addEventListener("storage", syncLocalWatchCount);
+    return () => {
+      window.removeEventListener(WATCHLIST_EVENT, syncLocalWatchCount);
+      window.removeEventListener("storage", syncLocalWatchCount);
+    };
+  }, []);
 
   // Coupon wallet states
   const [coupons, setCoupons] = useState<ShopCoupon[]>([]);
@@ -514,27 +533,70 @@ export function AccountClient() {
 
   if (!profile) {
     return (
-      <div className="empty-state max-w-xl mx-auto py-12 px-6 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-[color:var(--subtle)] border border-[color:var(--line)] flex items-center justify-center mx-auto mb-5 text-[color:var(--ink)]">
-          <User size={30} />
-        </div>
-        <h2 className="text-2xl font-bold text-[color:var(--ink)] mb-2">您尚未登录</h2>
-        <p className="text-[color:var(--muted)] text-sm mb-7 leading-relaxed max-w-md mx-auto">
-          登录后可管理账号信息、开启商品降价提醒，并绑定 QQ 机器人享受私聊自动推送。
-        </p>
-        <button
-          type="button"
-          onClick={() => setShowLoginModal(true)}
-          className="button-primary tactile px-6 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2"
-        >
-          <User size={18} />
-          <span>立即登录 / 注册</span>
-        </button>
+      <div className="max-w-xl mx-auto space-y-4 py-4">
+        <section className="surface-panel p-6 sm:p-8 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-[color:var(--subtle)] border border-[color:var(--line)] flex items-center justify-center mx-auto mb-4 text-[color:var(--ink)]">
+            <User size={28} aria-hidden="true" />
+          </div>
+          <h2 className="text-xl sm:text-2xl font-bold text-[color:var(--ink)] mb-2">登录账号</h2>
+          <p className="text-[color:var(--muted)] text-sm mb-6 leading-relaxed max-w-md mx-auto">
+            登录后同步关注清单与 2FA 验证码，并开启 QQ 机器人降价推送。
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowLoginModal(true)}
+            className="button-primary tactile px-6 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2"
+          >
+            <User size={18} aria-hidden="true" />
+            <span>立即登录 / 注册</span>
+          </button>
+        </section>
+
+        <section aria-label="免登录本地工具" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Link
+            href={WATCHLIST_PATH}
+            prefetch={false}
+            className="surface-panel tactile flex items-center justify-between gap-3 p-4 hover:border-[color:var(--ink)] transition"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[color:var(--subtle)] text-[color:var(--ink)]">
+                <Bell size={20} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[color:var(--ink)]">本机关注清单</span>
+                <span className="block text-xs text-[color:var(--muted)] mt-0.5">
+                  {localWatchCount > 0 ? `已暂存 ${localWatchCount} 项降价提醒` : "查看已关注的商品"}
+                </span>
+              </span>
+            </span>
+            <ArrowRight size={16} className="shrink-0 text-[color:var(--muted)]" aria-hidden="true" />
+          </Link>
+
+          <Link
+            href={TOTP_TOOL_PATH}
+            prefetch={false}
+            className="surface-panel tactile flex items-center justify-between gap-3 p-4 hover:border-[color:var(--ink)] transition"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[color:var(--subtle)] text-[color:var(--ink)]">
+                <Key size={20} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[color:var(--ink)]">2FA 验证器</span>
+                <span className="block text-xs text-[color:var(--muted)] mt-0.5">本地管理动态验证码</span>
+              </span>
+            </span>
+            <ArrowRight size={16} className="shrink-0 text-[color:var(--muted)]" aria-hidden="true" />
+          </Link>
+        </section>
 
         <LoginModal
           isOpen={showLoginModal}
           onClose={() => setShowLoginModal(false)}
-          onSuccess={() => loadData()}
+          onSuccess={() => {
+            void migrateAnonymousWatchlistToCloud().catch(() => {});
+            loadData();
+          }}
         />
       </div>
     );

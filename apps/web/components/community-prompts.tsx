@@ -238,7 +238,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                 ? "开源项目提示"
                 : "支持作者提示"
           }
-          className="fixed inset-x-4 bottom-20 z-40 rounded-[18px] border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-5 shadow-[0_20px_50px_rgba(18,19,15,.18)] md:right-auto md:bottom-8 md:left-8 md:w-[420px]"
+          className="floating-above-tabbar fixed inset-x-4 bottom-20 z-40 rounded-[18px] border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-5 shadow-[0_20px_50px_rgba(18,19,15,.18)] md:right-auto md:bottom-8 md:left-8 md:w-[420px]"
         >
           <div className="flex items-start gap-4">
             <div className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-[color:var(--ink)] text-white">

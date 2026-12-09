@@ -12,6 +12,8 @@ import { alertView } from "@/lib/alert-report";
 import { BRAND } from "@/lib/brands";
 import { GITHUB_REPOSITORY_URL } from "@/lib/community";
 import { COST_CALCULATOR_PATH } from "@/lib/cost-calculator";
+import { RELAYS_PATH, SHOP_SUBMIT_PATH, SKILLS_PATH, TOTP_TOOL_PATH } from "@/lib/mobile-tabbar";
+import { PRODUCTS_PATH } from "@/lib/catalog";
 import { REPORTS_PATH } from "@/lib/weekly-report";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -47,16 +49,16 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
   else if (pathname.startsWith("/brands/") || pathname.startsWith("/offers/")) current = "/products";
 
   const mainLinks = [
-    { href: "/products", label: "报价目录", icon: ArrowsDownUp },
-    ...(relayHubEnabled ? [{ href: "/relays", label: "中转站", icon: Plugs }] : []),
-    { href: "/skills", label: "技能与实验室", icon: Flask },
+    { href: PRODUCTS_PATH, label: "报价目录", icon: ArrowsDownUp },
+    ...(relayHubEnabled ? [{ href: RELAYS_PATH, label: "中转站", icon: Plugs }] : []),
+    { href: SKILLS_PATH, label: "技能与实验室", icon: Flask },
   ];
   const alertLinks = [
     { href: "/alerts?view=team", label: "Team 车提醒", icon: Bell },
     { href: "/alerts?view=drops", label: "降价榜", icon: ChartLineDown },
   ];
   const utilityLinks = [
-    { href: "/tools/2fa", label: "2FA 验证器" },
+    { href: TOTP_TOOL_PATH, label: "2FA 验证器" },
     { href: "/compare", label: "模型对比" },
     { href: COST_CALCULATOR_PATH, label: "订阅 vs API 计算器" },
     { href: REPORTS_PATH, label: "价格周报" },
@@ -73,7 +75,7 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
   const navigation = <>
     <nav className="directory-main-links" aria-label="主要导航" onClick={closeMenu}>{mainLinks.map(navLink)}</nav>
     <nav className="directory-alert-links" aria-label="报价动态" onClick={closeMenu}>{alertLinks.map(navLink)}</nav>
-    <Link href="/shops/submit" className="directory-submit" onClick={closeMenu} aria-current={isCurrent("/shops/submit") ? "page" : undefined}>
+    <Link href={SHOP_SUBMIT_PATH} className="directory-submit" onClick={closeMenu} aria-current={isCurrent(SHOP_SUBMIT_PATH) ? "page" : undefined}>
       <Storefront size={18} aria-hidden="true" />申请收录<ArrowRight size={15} aria-hidden="true" />
     </Link>
     <details className="directory-guides" open={guidesOpen}
@@ -106,6 +108,16 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
         {account}
         <a href={GITHUB_REPOSITORY_URL || "https://github.com/BeterXie/ai_price_radar"} target="_blank" rel="noreferrer" aria-label="GitHub 开源项目"><GithubLogo size={19} aria-hidden="true" /></a>
       </div>
+      <Link
+        href={SHOP_SUBMIT_PATH}
+        prefetch={false}
+        className="directory-mobile-submit"
+        aria-label="申请收录"
+        aria-current={isCurrent(SHOP_SUBMIT_PATH) ? "page" : undefined}
+      >
+        <Storefront size={15} aria-hidden="true" />
+        <span>收录</span>
+      </Link>
       <ThemeToggle />
       <details className="directory-mobile-menu" ref={menu} onKeyDown={(event) => {
         if (event.key === "Escape" && menu.current?.open) {

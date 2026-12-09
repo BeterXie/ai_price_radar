@@ -1,0 +1,68 @@
+import { PRODUCTS_PATH } from "./catalog";
+
+export const RELAYS_PATH = "/relays";
+export const SKILLS_PATH = "/skills";
+export const ACCOUNT_PATH = "/account";
+export const WATCHLIST_PATH = "/watchlist";
+export const SHOP_SUBMIT_PATH = "/shops/submit";
+export const TOTP_TOOL_PATH = "/tools/2fa";
+
+export type MobileTabId = "quotes" | "relays" | "lab" | "account";
+
+export type MobileTabItem = {
+  id: MobileTabId;
+  href: string;
+  label: string;
+};
+
+export function getMobileTabs(relayHubEnabled: boolean): MobileTabItem[] {
+  return [
+    { id: "quotes", href: PRODUCTS_PATH, label: "报价" },
+    ...(relayHubEnabled ? [{ id: "relays" as const, href: RELAYS_PATH, label: "中转站" }] : []),
+    { id: "lab", href: SKILLS_PATH, label: "实验室" },
+    { id: "account", href: ACCOUNT_PATH, label: "我的" },
+  ];
+}
+
+function matchesPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/**
+ * Determine which bottom tab should be highlighted for the current route.
+ * Returns null for standalone landing/utility routes (e.g. `/`, `/shops/submit`,
+ * `/alerts`, `/tools/cost-calculator`) so no misleading tab is marked active.
+ */
+export function activeMobileTab(
+  pathname: string,
+  queryString = "",
+  relayHubEnabled = true
+): MobileTabId | null {
+  const path = pathname || "/";
+  if (path === PRODUCTS_PATH && relayHubEnabled && queryString) {
+    const query = new URLSearchParams(queryString);
+    if ((query.get("brand") || query.get("platform")) === "中转站") {
+      return "relays";
+    }
+  }
+  if (
+    matchesPrefix(path, PRODUCTS_PATH) ||
+    matchesPrefix(path, "/brands") ||
+    matchesPrefix(path, "/offers")
+  ) {
+    return "quotes";
+  }
+  if (matchesPrefix(path, "/shops") && !matchesPrefix(path, SHOP_SUBMIT_PATH)) {
+    return "quotes";
+  }
+  if (relayHubEnabled && matchesPrefix(path, RELAYS_PATH)) {
+    return "relays";
+  }
+  if (matchesPrefix(path, SKILLS_PATH)) {
+    return "lab";
+  }
+  if (matchesPrefix(path, ACCOUNT_PATH) || matchesPrefix(path, WATCHLIST_PATH)) {
+    return "account";
+  }
+  return null;
+}

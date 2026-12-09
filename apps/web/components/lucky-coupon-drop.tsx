@@ -316,7 +316,7 @@ export function LuckyCouponDrop() {
       {!modalOpen && !showLoginModal && (
         <aside
           aria-label="店铺专享优惠券"
-          className="fixed bottom-20 right-4 sm:right-6 z-40 animate-in slide-in-from-bottom-5 fade-in duration-300"
+          className="floating-above-tabbar-high fixed bottom-20 right-4 sm:right-6 z-40 animate-in slide-in-from-bottom-5 fade-in duration-300"
         >
           <div className="relative group">
             {/* Close small cross */}

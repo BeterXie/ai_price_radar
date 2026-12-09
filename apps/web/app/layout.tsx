@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
@@ -22,6 +22,12 @@ import { getSearchEngineVerificationMetadata } from "@/lib/search-engine-verific
 import { SITE_URL } from "@/lib/site";
 import { THEME_COOKIE } from "@/lib/theme";
 import { version } from "@/package.json";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getShellSettings().catch(() => null);
