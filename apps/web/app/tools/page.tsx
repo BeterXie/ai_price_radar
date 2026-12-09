@@ -16,10 +16,12 @@ import {
 import { InfoPage } from "@/components/page-shell";
 import { GuideJsonLd } from "@/components/guides/guide-json-ld";
 import { breadcrumbJsonLd } from "@/app/guides/_shared";
+import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { COST_CALCULATOR_PATH } from "@/lib/cost-calculator";
 import {
   ADVERTISE_PATH,
   ALERTS_PATH,
+  ARTICLES_PATH,
   COMPARE_PATH,
   GUIDES_PATH,
   JSON_TO_COCKPIT_PATH,
@@ -88,18 +90,22 @@ export default async function ToolsHubPage() {
       id: "market",
       heading: "行情与动态",
       items: [
-        {
-          href: `${ALERTS_PATH}?view=drops`,
-          title: "降价榜",
-          summary: "近期公开报价降价排行与幅度变化",
-          icon: ChartLineDown,
-        },
-        {
-          href: `${ALERTS_PATH}?view=team`,
-          title: "Team 车提醒",
-          summary: "实时追踪可上车席位与发车倒计时",
-          icon: Bell,
-        },
+        ...(IS_PRIMARY_SITE
+          ? [
+              {
+                href: `${ALERTS_PATH}?view=drops`,
+                title: "降价榜",
+                summary: "近期公开报价降价排行与幅度变化",
+                icon: ChartLineDown,
+              },
+              {
+                href: `${ALERTS_PATH}?view=team`,
+                title: "Team 车提醒",
+                summary: "实时追踪可上车席位与发车倒计时",
+                icon: Bell,
+              },
+            ]
+          : []),
         {
           href: REPORTS_PATH,
           title: "价格周报",
@@ -112,12 +118,19 @@ export default async function ToolsHubPage() {
       id: "guides",
       heading: "参考与指南",
       items: [
-        {
-          href: GUIDES_PATH,
-          title: "购买指南",
-          summary: "分清账号、代充、席位与卡密的交付与避坑要点",
-          icon: BookOpenText,
-        },
+        IS_PRIMARY_SITE
+          ? {
+              href: GUIDES_PATH,
+              title: "购买指南",
+              summary: "分清账号、代充、席位与卡密的交付与避坑要点",
+              icon: BookOpenText,
+            }
+          : {
+              href: ARTICLES_PATH,
+              title: "行情文章",
+              summary: "订阅价格、交付方式与工具使用说明",
+              icon: BookOpenText,
+            },
         {
           href: METHODOLOGY_PATH,
           title: "数据方法",

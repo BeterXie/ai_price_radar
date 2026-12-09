@@ -199,7 +199,7 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
 }
 .brand-quotes-pricememo .quote-title-trigger:hover { text-decoration: underline; text-underline-offset: 3px; }
 .brand-quotes-pricememo .quote-title-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-.brand-quotes-pricememo .quote-label-short { display: none; }
+.quote-label-short { display: none; }
 .brand-quotes-pricememo .quote-mobile-meta { display: none; }
 .brand-quotes-pricememo .quote-product-label { margin-bottom: 4px; }
 .brand-quotes-pricememo .quote-shop { font-size: 13px; }
@@ -295,8 +295,18 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
     padding: 10px 2px;
   }
   .brand-quotes-pricememo .quote-market-table td { border: 0; }
-  .brand-quotes-pricememo .quote-label-full { display: none; }
-  .brand-quotes-pricememo .quote-label-short { display: inline; }
+  .brand-quotes-pricememo .quote-market-table .quote-label-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  .brand-quotes-pricememo .quote-market-table .quote-label-short { display: inline; }
   .brand-quotes-pricememo .quote-heat-label { display: none; }
   .brand-quotes-pricememo .quote-period-unknown { display: none; }
   .brand-quotes-pricememo .quote-stock-unknown { display: none; }

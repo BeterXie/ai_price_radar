@@ -142,8 +142,9 @@ test("landscape short viewports keep navigation/account accessible and floating 
   assert.match(globalsCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?html\[data-brand="pricememo"\] \.header-mobile-menu\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.mobile-nav-tab-dup\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.mobile-tab-bar\s*\{/);
   assert.match(directoryCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.directory-account\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.directory-mobile-menu\s*\{\s*display:\s*none;\s*\}/);
 
-  // Mobile quote cards hide unknown periods and desktop full button labels on <= 700px.
-  assert.match(directoryCss, /@media \(max-width: 700px\)[\s\S]*?\.brand-quotes-pricememo \.quote-label-full\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.brand-quotes-pricememo \.quote-period-unknown\s*\{\s*display:\s*none;\s*\}/);
+  // Mobile quote cards visually hide desktop full labels (preserving screen-reader text) and hide unknown periods on <= 700px.
+  assert.match(directoryCss, /^\.quote-label-short\s*\{\s*display:\s*none;\s*\}/m);
+  assert.match(directoryCss, /@media \(max-width: 700px\)[\s\S]*?\.brand-quotes-pricememo \.quote-market-table \.quote-label-full\s*\{[\s\S]*?clip-path:\s*inset\(50%\);[\s\S]*?\}[\s\S]*?\.brand-quotes-pricememo \.quote-period-unknown\s*\{\s*display:\s*none;\s*\}/);
 
   // Mobile relays page hides the multi-row product brand switcher (already reachable via bottom 报价 tab / drawer).
   assert.match(relayCatalogTsx, /className="relay-brand-switcher /);
