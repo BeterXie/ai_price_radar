@@ -135,12 +135,10 @@ export default async function WeeklyReportDetailPage({ params }: Props) {
           <span>统计口径：北京时间自然周</span>
           <span>币种：{report.price_currency}</span>
           <span>生成于：{exactTime(report.generated_at)}</span>
+          <Link href="/reports" className="font-medium text-[color:var(--ink)] underline underline-offset-4">
+            全部周报
+          </Link>
         </>
-      }
-      actions={
-        <Link href="/reports" className="button-secondary tactile text-sm">
-          全部周报
-        </Link>
       }
     >
       <JsonLd data={structuredData} />
