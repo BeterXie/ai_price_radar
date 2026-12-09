@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.132] - 2026-12-10
+
+- Hide the redundant 6-row product brand switcher block (`.relay-brand-switcher`) on mobile `/relays` (`<= 960px`) now that the bottom App tab bar and mobile drawer provide direct `报价` / `中转站` navigation, freeing up the first screen for relay stations while preserving the desktop brand switcher unchanged.
+
 ## [3.9.131] - 2026-12-10
 
 - Redesign mobile navigation (`<= 960px`, portrait/tall viewports) with an App-style fixed bottom 4-tab bar (`报价` / `中转站` / `实验室` / `我的`, gracefully degrading to 3 tabs when relay hub is disabled) and synchronized safe-area clearance across `BackToTop`, `CommunityPrompts`, `LuckyCouponDrop`, and analytics consent banners.

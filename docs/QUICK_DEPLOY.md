@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.132 无数据库迁移、`pipeline/`、`crawler/` 或 `shared_http/` 变更，隐藏移动端 `/relays` 顶部冗余的 6 行商品品牌切换区（桌面端保留不变），让中转站内容首屏直出。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变），切换后验证 `/health`、首页 `application-version`、百度验证文件及移动端与桌面端 `/relays` 渲染，确认无异常后恢复全部既有 systemd timer。
+
 v3.9.131 无数据库迁移、`pipeline/`、`crawler/` 或 `shared_http/` 变更，上线移动端 App 式底部四 Tab 导航（`报价`/`中转站`/`实验室`/`我的`）、顶栏精简 `收录` 入口、折叠抽屉去重与横屏降级兜底、未登录 `/account` 本地工具聚合页及移动端半高紧凑报价卡片。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变），切换后验证 `/health`、首页 `application-version`、百度验证文件及移动端首页、报价目录、`/account` 与 `/relays` 渲染，确认无异常后恢复全部既有 systemd timer。
 
 v3.9.130 无数据库迁移与 `crawler/`、`shared_http/` 变更，新增可解释店铺信号（`店铺信号`）、商品分类精度修复与回归集、订阅 vs API 月费用计算器（`/tools/cost-calculator`）、自动生成价格周报（`/reports`、`/reports/[week]` 与 `/articles` 联动）、匿名一键降价提醒及 Web Locks 云端同步、中转站近 30 天健康与故障时间线，以及多项移动端与桌面端体验修复。按标准流程暂停定时器、备份回滚点并重建 `api`、`source-detector`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变）；切换后验证 `/health`、首页 `application-version`、百度验证文件以及 `/tools/cost-calculator`、`/reports`、`/articles`、`/relays`、`/shops/{token}` 与 `/products/chatgpt-pro-100`，确认无异常后恢复全部既有 systemd timer（新分类规则将在下次 `importer` 目录发布时自动生效）。
