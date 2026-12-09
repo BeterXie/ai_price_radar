@@ -2,6 +2,13 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.133] - 2026-12-10
+
+- Expand the mobile App bottom navigation bar to 5 tabs (`报价` / `中转站` / `实验室` / `工具` / `我的`, degrading cleanly to 4 when relay hub is disabled), add the dedicated `/tools` hub page (实用工具 / 行情与动态 / 参考与指南, gated safely for sub-brand sites, indexed in `sitemap.xml`), and hide the redundant top-bar `≡` hamburger button on portrait mobile (`<= 960px` and `min-height: 461px`) while preserving full drawer and login restoration on short landscape viewports (`max-height: 460px`).
+- Redesign mobile quote cards on `pricememo` (`<= 700px`) into a scannable ~108px 3-row layout: clickable hero title + top-right price with stock directly beneath (eliminating right-side whitespace void), compact product pill + delivery form (omitting meaningless `期限未注明` on mobile and shortening caution copy to `偏离低价` / `相关商品` while preserving full screen-reader text), and a single-row footer combining shop, relative update time, heat counter, and compact action pills (`同款 N 家` / `详情` / `下单`), leaving desktop and standalone `/offers/[offerId]` untouched.
+- Exclude `price <= 0` (`¥0.00`) offers across all public API catalog/product/shop/meta/signal/weekly-report queries and exported JSON snapshots, and prevent zero-price transitions from emitting bogus price-change alert events.
+- Fix live catalog classification defects in `classifier.py` and `account_plans.py`: prevent broad SMS categories (`G / Codex接码`, `短信验证 / 认证服务`) and account status phrases (`已接马`, `未接马`, `邮箱可接马`) from hijacking Plus/Pro/Team/Free accounts; stop attached/prerequisite `资格号` and `可升级抵扣` phrases from demoting Plus/Team/Pro 500 listings to `chatgpt-account`; recognize `500 Pro`, `OpenAI Go` recharges, `Claude Pro 100刀/200刀` Max plans, `克劳德` brand alias, regional SMS codes (`接美国马`), and universal multi-app SMS (`verification-general`); exclude registration bots, auto-auth tools, and dead/banned accounts (`死号` while preserving negated `无死号`); and add opt-in `--include-manual` support to `scripts/reclassify_account_offers.py` and `/api/v1/admin/reclassify`.
+
 ## [3.9.132] - 2026-12-10
 
 - Hide the redundant 6-row product brand switcher block (`.relay-brand-switcher`) on mobile `/relays` (`<= 960px`) now that the bottom App tab bar and mobile drawer provide direct `报价` / `中转站` navigation, freeing up the first screen for relay stations while preserving the desktop brand switcher unchanged.
