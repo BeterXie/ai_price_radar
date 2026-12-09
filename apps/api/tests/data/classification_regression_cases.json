@@ -1,0 +1,2138 @@
+[
+  {
+    "title": "Xai Plus 质保订阅",
+    "category": "Grok Plus/Premium 充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "xai-brand"
+  },
+  {
+    "title": "【自营】Xai Plus 月卡 质保订阅",
+    "category": "Grok Plus/Premium 充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "xai-brand"
+  },
+  {
+    "title": "【自营】Xai Plus 年卡 质保订阅",
+    "category": "Grok Plus/Premium 充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "xai-brand"
+  },
+  {
+    "title": "gr0k官方直充 Plus|Premium|Super|Ultra",
+    "category": "gro k",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "gok plus会员月卡",
+    "category": "Grok",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "Gr0k Plus 30天成品号【质保订阅7天｜独享网页版】",
+    "category": "Gr0k专区",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "Gr0k Plus 稳定特殊渠道月卡独享成品号1（1~3个月，稳定度100%，不支持Gr0k Bot、X，质保24小时）",
+    "category": "gro",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "Gr0k plus30天成品号【质保订阅7天】 g-rok ！",
+    "category": "gro",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "Gr0k plus30天成品号【质保订阅7天】 g-ro ！",
+    "category": "gro",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "美区｜卡充官方充值 G.rok Plus CDK",
+    "category": "Gro.k",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "【官方充值】G。rok Plus 卡充CDK 一个月（质保订阅）",
+    "category": "Gro.k",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "G.rok Plus 月卡｜新版多合一｜官方正规充值【质保订阅】",
+    "category": "Gro-k Plus",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "【新版官充】Gr0k Plus 月卡充值【质保订阅30天】",
+    "category": "Gro-k Plus",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-plus",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "【质保30天·官方充值】Gr0k Plus 8 美刀 月卡（不是 Codex）",
+    "category": "Codex / Plus",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "negation-codex"
+  },
+  {
+    "title": "卡充GoK Plus 8$（不是Codex）【官冲】 质保30天订阅",
+    "category": "Grok Plus/Premium 充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "negation-codex"
+  },
+  {
+    "title": "Gr0k Plus 8刀新套餐 1个月成品号｜官方卡充有账单｜质保30天订阅",
+    "category": "Codex 【free号】",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "misleading-category"
+  },
+  {
+    "title": "Super gr0k ultra月卡成品（质保首登",
+    "category": "Gemini / 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "grok-in-gemini-cat"
+  },
+  {
+    "title": "Super gr0k ultra(原heavy)一个月成品(质保2天订阅）",
+    "category": "Gemini / 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "former-tier-label"
+  },
+  {
+    "title": "Gr0k Ultra (原Heavy) 代充号｜保订阅",
+    "category": "Gemini / 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "former-tier-label"
+  },
+  {
+    "title": "【官方充值】卡充Gr0K Ultra 200$【质保30天订阅",
+    "category": "Gemini / 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "grok-in-gemini-cat"
+  },
+  {
+    "title": "Gr0K Ultra 200$ 官方订阅卡充 质保30天订阅",
+    "category": "Gemini / 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "grok-in-gemini-cat"
+  },
+  {
+    "title": "Gro(k)格洛克 Ultra 200刀新套餐 正规充值|成品 一个月(源头)【安卓IOS通用】【质保30天订阅】",
+    "category": "Gemini / 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "grok-chinese-alias"
+  },
+  {
+    "title": "卡充马斯克GoK Ultra 200$【官冲】 质保30天订阅",
+    "category": "Gemini / 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "obfuscated-grok"
+  },
+  {
+    "title": "Gr0k Premium+Cursor Premium+Gr0k bot 成品号14-24天 $30/月档 质保一天",
+    "category": "X/Gr0k",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-premium",
+    "group": "bundle-primary-brand"
+  },
+  {
+    "title": "G·rok·X·Cursor 三合一订阅 Premium 半价优惠月卡",
+    "category": "Gro`k",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-premium",
+    "group": "bundle-primary-brand"
+  },
+  {
+    "title": "【代充】Gr0k·X·Cursor 三合一 Plus 订阅｜正价月卡",
+    "category": "AI 编程工具",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "bundle-primary-brand"
+  },
+  {
+    "title": "【代充】Gr0k·X·Cursor 三合一 Super 订阅｜半价优惠月卡",
+    "category": "Grok Heavy/Ultra充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plan-super",
+    "group": "bundle-primary-brand"
+  },
+  {
+    "title": "【代充】Gr0k·X·Cursor 三合一 Ultra 订阅｜半价优惠月卡",
+    "category": "Grok Heavy/Ultra充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "bundle-primary-brand"
+  },
+  {
+    "title": "Gro Super 15x 1个月",
+    "category": "Gr0k·X·Cursor 三合一",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plan-super",
+    "group": "bare-gro-with-grok-cat"
+  },
+  {
+    "title": "Gro Ultra 50x 1个月",
+    "category": "Gr0k·X·Cursor 三合一",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "bare-gro-with-grok-cat"
+  },
+  {
+    "title": "【质保1天】Supergro【Gro Premium】",
+    "category": "Gr0k/X/Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-premium",
+    "group": "bare-gro-with-grok-cat"
+  },
+  {
+    "title": "【旧版】Gro k Super官方正规充值1个月卡密（质保不掉订阅，手工充值）",
+    "category": "Grok",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-super",
+    "group": "retired-super-grok"
+  },
+  {
+    "title": "G2ok旧版 Super充值码30美元一个月的不包含cursor/x premium/ 非全家桶",
+    "category": "Gro-k Super",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-super",
+    "group": "retired-super-grok"
+  },
+  {
+    "title": "Gr0K Premium 成品号14-24天（原30刀老Super，质保12h",
+    "category": "gr0k",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-premium",
+    "group": "former-tier-label"
+  },
+  {
+    "title": "SuperGro​k Heavy 月卡｜成品号｜质保10天",
+    "category": "成品号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-heavy",
+    "group": "zero-width-obfuscation"
+  },
+  {
+    "title": "Gr0k 长效微软邮箱 SSO 普号｜账密+SSO｜支持 Web/Console",
+    "category": "Gr0k专区",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-account",
+    "group": "grok-account-with-email"
+  },
+  {
+    "title": "Gro-free普号【Gro2API账号+密码+sso】（今天新出）",
+    "category": "成品号 / Grok",
+    "description": "",
+    "source_platform": "schema_org",
+    "expected_slug": "grok-account",
+    "group": "gro2api-not-api"
+  },
+  {
+    "title": "Grok会员代充｜Plus/Premium/Super/Ultra｜自助充值｜订阅质保",
+    "category": "Grok",
+    "description": "",
+    "source_platform": "schema_org",
+    "expected_slug": "grok-plus",
+    "group": "first-tier-wins"
+  },
+  {
+    "title": "自营 ⭐ MUSE AI 10亿 Token 成品号",
+    "category": "Gemini 与 Antigravity",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "muse-account",
+    "group": "muse-brand"
+  },
+  {
+    "title": "Muse AI 10亿token成品号（跟SuperGroK bot一样好用！还能生视频）",
+    "category": "成品plus区",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "muse-account",
+    "group": "muse-vs-grok-comparison"
+  },
+  {
+    "title": "1000美元+赠送100美元兑换码【支持模型Codex Claude G.r-o /-k】",
+    "category": "OpenAI正价直充",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "dollar-credit-code"
+  },
+  {
+    "title": "1000美元+赠送100美元兑换码【支持模型Codex Claude 】",
+    "category": "Claude 专区",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "dollar-credit-code"
+  },
+  {
+    "title": "2000美元+赠送500美元兑换码【支持模型Codex Claude G-r-o、/-k】",
+    "category": "OpenAI正价直充",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "dollar-credit-code"
+  },
+  {
+    "title": "2000美元+赠送500美元兑换码【支持模型Codex Claude 】",
+    "category": "Claude 专区",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "dollar-credit-code"
+  },
+  {
+    "title": "500美元新用户体验兑换码【支持模型codex Claude. 】",
+    "category": "Claude 专区",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "dollar-credit-code"
+  },
+  {
+    "title": "500美元新用户体验兑换码【支持模型codex Claude. G /r 。o/ k】",
+    "category": "新用户体验套餐订阅【支持G/Claude/Grok】",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "dollar-credit-code"
+  },
+  {
+    "title": "Claude kyc认证｜先联系客服再拍 通过率100%",
+    "category": "邮箱",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-kyc",
+    "group": "kyc-service"
+  },
+  {
+    "title": "Gemini | 无订阅成品号 | 可用反重力",
+    "category": "OpenAI Team（席位）",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-account",
+    "group": "no-subscription-account"
+  },
+  {
+    "title": "Claude Team Standard 1.25x Pro 额度 VPS+team 质保订阅 质保封号",
+    "category": "Claude",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-team",
+    "group": "plan-quota-not-api"
+  },
+  {
+    "title": "Claude Max 20X｜20倍高额度｜海外渠道｜人工交付｜直充",
+    "category": "Claude",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-pro-20x",
+    "group": "plan-quota-not-api"
+  },
+  {
+    "title": "Gemini Ultra 20×｜Antigravity额度独享｜1个月·质保30天",
+    "category": "Gemini 成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-ultra-20x",
+    "group": "plan-quota-not-api"
+  },
+  {
+    "title": "【iOS】Gemini Ultra 5x 独享全部额度 CDK 代充 质保首登",
+    "category": "Gemini",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-ultra-5x",
+    "group": "plan-quota-not-api"
+  },
+  {
+    "title": "G!P!T 成品号 Free-账密 RT-长效邮箱-适合各类业务(可网页反代，除Codex)",
+    "category": "Codex free账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-account",
+    "group": "obfuscated-gpt"
+  },
+  {
+    "title": "G匹替 Free-账密 AT-RT-ic邮箱-适合各类业务(可网页，除Codex)",
+    "category": "GP普号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-account",
+    "group": "obfuscated-gpt"
+  },
+  {
+    "title": "G!P!T 成品号【gmail注册未接马free】AT号，没有接马，只质保首登，看清下单~小白勿扰",
+    "category": "Codex free账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-account",
+    "group": "obfuscated-gpt"
+  },
+  {
+    "title": "G​PT Go 埃区 卡冲（质保订阅）",
+    "category": "codex官方直充",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-go",
+    "group": "zero-width-obfuscation"
+  },
+  {
+    "title": "【卡充】G go 8刀 官充 月卡 【质保订阅30天】",
+    "category": "G..P.T直冲",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-go",
+    "group": "chatgpt-go-alias"
+  },
+  {
+    "title": "🇪🇬Go月卡 埃及卡充 质保掉订阅 囤卡不可超7天",
+    "category": "G..P.T直冲",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-go",
+    "group": "chatgpt-go-alias"
+  },
+  {
+    "title": "Plus | 已接马",
+    "category": "自营 | plus | 已接码",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-plus",
+    "group": "phone-verified-not-service"
+  },
+  {
+    "title": "team普通席位 | 已接马 | 质保28天",
+    "category": "自营 | team | 已接码",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-business",
+    "group": "phone-verified-not-service"
+  },
+  {
+    "title": "美区PayPal 接马 【长效30-90天 】不是codex接马，拍错不退！",
+    "category": "虚拟卡 / 接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-paypal",
+    "group": "negation-codex-verification"
+  },
+  {
+    "title": "100刀额度",
+    "category": "ChatGPT",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": null,
+    "group": "ambiguous-quota-excluded"
+  },
+  {
+    "title": "Codex 500刀额度",
+    "category": "OpenAI Pro 20x",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": null,
+    "group": "ambiguous-quota-excluded"
+  },
+  {
+    "title": "ChatGPT Plus土区稳定订阅保姆级教程",
+    "category": "教程",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": null,
+    "group": "tutorial-excluded"
+  },
+  {
+    "title": "gro super 速刷一天质保首登",
+    "category": "Gro-k Super",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": null,
+    "group": "sushu-excluded"
+  },
+  {
+    "title": "Supergro 30刀月卡",
+    "category": "",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": null,
+    "group": "16688-only-alias"
+  },
+  {
+    "title": "美区 Apple ID 免费应用下载专用号",
+    "category": "Apple ID",
+    "description": "",
+    "source_platform": "kmdian",
+    "expected_slug": "apple-id-account",
+    "group": "catalog-apple-id-account"
+  },
+  {
+    "title": "【港区】ID 账号 可下APP/独享/质保/gmail后缀高权重",
+    "category": "果子",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "apple-id-account",
+    "group": "catalog-apple-id-account"
+  },
+  {
+    "title": "【美区】ID账号 可下APP/独享/质保/gmail后缀高权重",
+    "category": "果子",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "apple-id-account",
+    "group": "catalog-apple-id-account"
+  },
+  {
+    "title": "美国实卡接马｜自动化codex接马/长效接马・Claude・Cursor・Google｜CDK 自动发货",
+    "category": "Chat G",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-access-service",
+    "group": "catalog-chatgpt-access-service"
+  },
+  {
+    "title": "【自营】G Free -未接🐎（ic/域名邮箱)—可生图",
+    "category": "G / Codex接码",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-access-service",
+    "group": "catalog-chatgpt-access-service"
+  },
+  {
+    "title": "【自营】G Free -未接🐎（ic/outlook邮箱)—可生图可冲plus",
+    "category": "G / Codex接码",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-access-service",
+    "group": "catalog-chatgpt-access-service"
+  },
+  {
+    "title": "GFree-iCloud邮箱账号【已注册】 【未绑手机号】 【网页生图】 【一号一住宅ip】已售88W+",
+    "category": "Openoi",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-account",
+    "group": "catalog-chatgpt-account"
+  },
+  {
+    "title": "GFree-iCloud格式：账密+2fa|部分有试用|未过验证码|可反代生图（高质量）",
+    "category": "Codex｜Free 账号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-account",
+    "group": "catalog-chatgpt-account"
+  },
+  {
+    "title": "GFree-iCloud【未接手机号】发货格式：账----密----2FA",
+    "category": "Codex｜Free 账号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-account",
+    "group": "catalog-chatgpt-account"
+  },
+  {
+    "title": "G/,,PT Team 商业版  企业母号代充（联系客服下单）",
+    "category": "G。/pt商业版（business",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-business",
+    "group": "catalog-chatgpt-business"
+  },
+  {
+    "title": "TEAM席位质保全程优惠码减免15",
+    "category": "team",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-business",
+    "group": "catalog-chatgpt-business"
+  },
+  {
+    "title": "TEAM席位质保全程优惠码减免15",
+    "category": "OpenAI Team（席位）",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-business",
+    "group": "catalog-chatgpt-business"
+  },
+  {
+    "title": "ChatGPT Go 兑换码",
+    "category": "埃及",
+    "description": "",
+    "source_platform": "acg_faka",
+    "expected_slug": "chatgpt-go",
+    "group": "catalog-chatgpt-go"
+  },
+  {
+    "title": "ChatGPT Go 兑换码｜自动发码",
+    "category": "菲区",
+    "description": "",
+    "source_platform": "acg_faka",
+    "expected_slug": "chatgpt-go",
+    "group": "catalog-chatgpt-go"
+  },
+  {
+    "title": "G_codex go订阅成品一个",
+    "category": "Codex【成品质保】",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-go",
+    "group": "catalog-chatgpt-go"
+  },
+  {
+    "title": "自营 Ai Plus K12  Edu 2年教育版 独享",
+    "category": "Codex｜成品号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-k12",
+    "group": "catalog-chatgpt-k12"
+  },
+  {
+    "title": "ChatGPT K12 教育版账号 两年独享账号 · SKU-1",
+    "category": "gpt",
+    "description": "",
+    "source_platform": "dujiao_next",
+    "expected_slug": "chatgpt-k12",
+    "group": "catalog-chatgpt-k12"
+  },
+  {
+    "title": "k12 成品 sub2 cpa ot邮箱",
+    "category": "k12",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-k12",
+    "group": "catalog-chatgpt-k12"
+  },
+  {
+    "title": "GPLUS注册机",
+    "category": "GPT",
+    "description": "",
+    "source_platform": "yunmao",
+    "expected_slug": "chatgpt-plus",
+    "group": "catalog-chatgpt-plus"
+  },
+  {
+    "title": "codex接美国马丨单次",
+    "category": "Plus成品号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-plus",
+    "group": "catalog-chatgpt-plus"
+  },
+  {
+    "title": "【Plus成品号】Pix未绑定手机 保1小时 张密2FA邮URL",
+    "category": "Plus 网页成品（其他 首登）",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-plus",
+    "group": "catalog-chatgpt-plus"
+  },
+  {
+    "title": "ChatGPT Pro 50x 兑换码",
+    "category": "埃及",
+    "description": "",
+    "source_platform": "acg_faka",
+    "expected_slug": "chatgpt-pro",
+    "group": "catalog-chatgpt-pro"
+  },
+  {
+    "title": "ChatGPT-Pro 10x 官方充值-自助卡密充值 卡付",
+    "category": "ChatGPT",
+    "description": "",
+    "source_platform": "yunmao",
+    "expected_slug": "chatgpt-pro",
+    "group": "catalog-chatgpt-pro"
+  },
+  {
+    "title": "ChatGPT-Pro 10x 官方充值-自助卡密充值 iOS",
+    "category": "ChatGPT",
+    "description": "",
+    "source_platform": "yunmao",
+    "expected_slug": "chatgpt-pro",
+    "group": "catalog-chatgpt-pro"
+  },
+  {
+    "title": "ChatGPT Pro 5x 兑换码",
+    "category": "埃及",
+    "description": "",
+    "source_platform": "acg_faka",
+    "expected_slug": "chatgpt-pro-100",
+    "group": "catalog-chatgpt-pro-100"
+  },
+  {
+    "title": "codex 100刀认证",
+    "category": "其他商品服务",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-pro-100",
+    "group": "catalog-chatgpt-pro-100"
+  },
+  {
+    "title": "速刷pro5x  随机1-3次重置   质保首登",
+    "category": "",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-pro-100",
+    "group": "catalog-chatgpt-pro-100"
+  },
+  {
+    "title": "ChatGPT PLUS、PRO 5X、PRO 20X、PRO 50X 一个月 正价直冲 CDK自助充值 · 新帳號(沒有帳號的可以搭配CDK一起拍)",
+    "category": "ChatGPT",
+    "description": "",
+    "source_platform": "dujiao_next",
+    "expected_slug": "chatgpt-pro-200",
+    "group": "catalog-chatgpt-pro-200"
+  },
+  {
+    "title": "批发速刷 可蹬60到90分钟全新pro20x 10个起拿",
+    "category": "OpenAI 200刀 成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-pro-200",
+    "group": "catalog-chatgpt-pro-200"
+  },
+  {
+    "title": "ChatGPT PLUS、PRO 5X、PRO 20X、PRO 50X 一个月 正价直冲 CDK自助充值 · 正价PLUS",
+    "category": "ChatGPT",
+    "description": "",
+    "source_platform": "dujiao_next",
+    "expected_slug": "chatgpt-pro-200",
+    "group": "catalog-chatgpt-pro-200"
+  },
+  {
+    "title": "🔥源头供货🔥【官网正价直充】Plus/Pro100/Pro200/Pro500 代充，全网第一",
+    "category": "Codex 代充",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "chatgpt-pro-500",
+    "group": "catalog-chatgpt-pro-500"
+  },
+  {
+    "title": "出 Gcodex 的 500 刀会员，交付账户密码 2fa，买不了吃亏买不了上当（质保首登）",
+    "category": "日抛速刷【小白不要买】",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-pro-500",
+    "group": "catalog-chatgpt-pro-500"
+  },
+  {
+    "title": "G Codex pro 50X 速刷20小时 （退款流）",
+    "category": "OpenAI 500刀 成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "chatgpt-pro-500",
+    "group": "catalog-chatgpt-pro-500"
+  },
+  {
+    "title": "claude成品号free套餐【优质🔥】美国顶级极度纯净家宽ip｜人工制作 稳定长期使用｜claude code普号",
+    "category": "Claude free",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "claude-account",
+    "group": "catalog-claude-account"
+  },
+  {
+    "title": "Claude Free账号，高质量Claude成品号（稳定版），直接登录即可使用Claude",
+    "category": "Claude 防封/kyc/成品/接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "claude-account",
+    "group": "catalog-claude-account"
+  },
+  {
+    "title": "无限出claude 普号50个 （人工交付）不质保封号",
+    "category": "Claude Pro",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "claude-account",
+    "group": "catalog-claude-account"
+  },
+  {
+    "title": "【官方自营】10合1极客云端效率工具箱永久通兑卡|含98+免费API台",
+    "category": "Claude · 编程与写作",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "claude-api-access",
+    "group": "catalog-claude-api-access"
+  },
+  {
+    "title": "【现货秒发·30天全保】Claude API 10M 开发者额度 1个月｜VIP2高速线路·全系模型",
+    "category": "API与AI语音",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-api-access",
+    "group": "catalog-claude-api-access"
+  },
+  {
+    "title": "【现货秒发·30天全保】Claude API 10M 开发者额度 1个月｜VIP2高速线路·全系模型",
+    "category": "API与AI语音",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "claude-api-access",
+    "group": "catalog-claude-api-access"
+  },
+  {
+    "title": "claude企业版子号某大学账号claude enterprise claude max 5x claude max 20x claude pro",
+    "category": "",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-enterprise",
+    "group": "catalog-claude-enterprise"
+  },
+  {
+    "title": "【国内直连】Claude/gkor/Gemini 免魔法网页版镜像站 max 日卡",
+    "category": "神秘小站max",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-max",
+    "group": "catalog-claude-max"
+  },
+  {
+    "title": "【国内直连】Claude/gkor/Gemini 免魔法网页版镜像站 max 三日卡",
+    "category": "神秘小站max",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-max",
+    "group": "catalog-claude-max"
+  },
+  {
+    "title": "【国内直连】Claude/gkor/Gemini 免魔法网页版镜像站 max 周卡",
+    "category": "神秘小站max",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-max",
+    "group": "catalog-claude-max"
+  },
+  {
+    "title": "美国真机Mac mini云托管 Claude Code自带号空席位 Max 5x档 30天【赠独享美国原生IP·免代理直连·不质保封号】",
+    "category": "",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-max-5x",
+    "group": "catalog-claude-max-5x"
+  },
+  {
+    "title": "Claude Claude Max 5× · 1 个月",
+    "category": "AI 订阅",
+    "description": "",
+    "source_platform": "schema_org",
+    "expected_slug": "claude-max-5x",
+    "group": "catalog-claude-max-5x"
+  },
+  {
+    "title": "【卡冲官方充值】Claude max5x （质保订阅）",
+    "category": "claude",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-max-5x",
+    "group": "catalog-claude-max-5x"
+  },
+  {
+    "title": "美国真机Mac mini云托管 Claude Code自带号空席位 Pro档 30天【赠独享美国原生IP·免代理直连·不质保封号】",
+    "category": "",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-pro",
+    "group": "catalog-claude-pro"
+  },
+  {
+    "title": "Claude Claude Pro · 1 个月",
+    "category": "AI 订阅",
+    "description": "",
+    "source_platform": "schema_org",
+    "expected_slug": "claude-pro",
+    "group": "catalog-claude-pro"
+  },
+  {
+    "title": "Claude pro【官方直充｜月卡｜风控变低，但请看清楚商品介绍】",
+    "category": "Claude",
+    "description": "",
+    "source_platform": "acg_faka",
+    "expected_slug": "claude-pro",
+    "group": "catalog-claude-pro"
+  },
+  {
+    "title": "claude克劳德 Pro、Max 5X、Max 20X 一个月 正价直冲 CDK自助充值 · 正价Pro",
+    "category": "claude",
+    "description": "",
+    "source_platform": "dujiao_next",
+    "expected_slug": "claude-pro-20x",
+    "group": "catalog-claude-pro-20x"
+  },
+  {
+    "title": "美国真机Mac mini云托管 Claude Code自带号空席位 Max 20x档 30天【赠独享美国原生IP·免代理直连·不质保封号】",
+    "category": "",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-pro-20x",
+    "group": "catalog-claude-pro-20x"
+  },
+  {
+    "title": "克劳德Claude Max 20倍 诚招代理",
+    "category": "克劳德 20X 成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "claude-pro-20x",
+    "group": "catalog-claude-pro-20x"
+  },
+  {
+    "title": "【Claude平替】Notion AI 商业版12个月（代充），质保订阅90天【封号较少，能用Claude模型】",
+    "category": "Notion / Figma/ Kiro/即梦",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "claude-subscription",
+    "group": "catalog-claude-subscription"
+  },
+  {
+    "title": "Claude Team 席位｜加拿大｜标准版｜Standard 1.25× 499/ Premium 6.25× 1299｜每席每月｜人工开通",
+    "category": "claude",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-team",
+    "group": "catalog-claude-team"
+  },
+  {
+    "title": "Claude Team 席位｜英国｜Standard 1.25× 539/ Premium 6.25× 1699｜每席每月｜质保首次封号，半价换号｜人工交付",
+    "category": "claude",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-team",
+    "group": "catalog-claude-team"
+  },
+  {
+    "title": "Claude Team 席位｜加拿大｜质保版｜Standard 1.25× 599 / Premium 6.25× 2199｜每席每月｜异常协助换号｜人工开通",
+    "category": "claude",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "claude-team",
+    "group": "catalog-claude-team"
+  },
+  {
+    "title": "700额度——30天使用时间——10额度1刀",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-account",
+    "group": "catalog-cursor-account"
+  },
+  {
+    "title": "1300额度——30天使用时间——10额度1刀",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-account",
+    "group": "catalog-cursor-account"
+  },
+  {
+    "title": "2600额度——30天使用时间——10额度1刀",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-account",
+    "group": "catalog-cursor-account"
+  },
+  {
+    "title": "Notion Business 3个月权益链接｜需有效支付方式｜人工发货",
+    "category": "06｜Cursor · 编程效率AI",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-business",
+    "group": "catalog-cursor-business"
+  },
+  {
+    "title": "Notion Business 1年（质保30天）｜人工发货",
+    "category": "06｜Cursor · 编程效率AI",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-business",
+    "group": "catalog-cursor-business"
+  },
+  {
+    "title": "已补货Cursor Team 5x 成品号，质保24小时有效期72小时左右 ｜非Ultra",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-business",
+    "group": "catalog-cursor-business"
+  },
+  {
+    "title": "【代充】Gro·X·Cursor 三合一 Plus 订阅 正价月卡",
+    "category": "Grok",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-plus",
+    "group": "catalog-cursor-plus"
+  },
+  {
+    "title": "Gro·X·Cursor 三合一订阅 Plus 月卡",
+    "category": "XAI / Cursor",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-plus",
+    "group": "catalog-cursor-plus"
+  },
+  {
+    "title": "Plus((·X·Cursor 三合一订阅) ) 月卡 质保不掉订阅 自动充值 同官方质保 招代理",
+    "category": "AI 编程工具",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-plus",
+    "group": "catalog-cursor-plus"
+  },
+  {
+    "title": "Adobe Express Premium 个人版｜12个月订阅激活链接｜登录账号即可领取",
+    "category": "06｜Cursor · 编程效率AI",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-premium",
+    "group": "catalog-cursor-premium"
+  },
+  {
+    "title": "gro premium+cursor Pro十四天仅质保一天成品号",
+    "category": "Premium 4X",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-premium",
+    "group": "catalog-cursor-premium"
+  },
+  {
+    "title": "【正规实付】Cursor Premium 高级会员30叨月卡成品号，质保订阅28-30天【官方会员】",
+    "category": "Cursor账号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-premium",
+    "group": "catalog-cursor-premium"
+  },
+  {
+    "title": "【拍前联系确认库存】CapCut pro 7天 成品独享账号 带500积分",
+    "category": "06｜Cursor · 编程效率AI",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-pro",
+    "group": "catalog-cursor-pro"
+  },
+  {
+    "title": "【拍前联系确认库存】CapCut Pro 国际版剪映会员成品账号 6天 质保订阅",
+    "category": "06｜Cursor · 编程效率AI",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-pro",
+    "group": "catalog-cursor-pro"
+  },
+  {
+    "title": "自营 Capcut Pro 一个月 成品 独享",
+    "category": "Cursor / Kiro / AI工具",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-pro",
+    "group": "catalog-cursor-pro"
+  },
+  {
+    "title": "【Kiro Pro+】2000 Credits/月｜账密+2FA/JSON｜首登质保",
+    "category": "Cursor / Kiro 编程工具",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-pro-plus",
+    "group": "catalog-cursor-pro-plus"
+  },
+  {
+    "title": "Cursor pro+ 成品号 60刀+auto 1200刀 质保订阅",
+    "category": "AI与效率",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-pro-plus",
+    "group": "catalog-cursor-pro-plus"
+  },
+  {
+    "title": "正规实付】 Cursor pro+ 12个月在线充值/成品|渠道礼品卡兑换|,已稳定两个多月",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-pro-plus",
+    "group": "catalog-cursor-pro-plus"
+  },
+  {
+    "title": "cursor日卡-不换号-插件 每天对话200-400次",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-subscription",
+    "group": "catalog-cursor-subscription"
+  },
+  {
+    "title": "cursor日卡-不换号-插件【先下单有问题售后联系CQ-alvin】",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-subscription",
+    "group": "catalog-cursor-subscription"
+  },
+  {
+    "title": "cursor日卡-不换号-插件【下单后有售后加V：CQ-alvin】",
+    "category": "Cursor 全品类",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-subscription",
+    "group": "catalog-cursor-subscription"
+  },
+  {
+    "title": "Super Duolingo 12个月国际服成品号|多邻国 12个月 质保24小时",
+    "category": "Cursor / Kiro / AI工具",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-super",
+    "group": "catalog-cursor-super"
+  },
+  {
+    "title": "【正规实付】Cursor Super月卡成品号，质保30天订阅【官方会员】",
+    "category": "Cursor账号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-super",
+    "group": "catalog-cursor-super"
+  },
+  {
+    "title": "Gro·X·Cursor 三合一订阅 super 半价优惠月卡",
+    "category": "Super 15X",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-super",
+    "group": "catalog-cursor-super"
+  },
+  {
+    "title": "【正规实付】Cursor ultra月卡成品号新套餐，质保订阅28天【官方会员】200美金",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "cursor-ultra",
+    "group": "catalog-cursor-ultra"
+  },
+  {
+    "title": "【旧版】Cursor Ultra  独享成品号 质保订阅",
+    "category": "Cursor",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-ultra",
+    "group": "catalog-cursor-ultra"
+  },
+  {
+    "title": "【正规实付】旧套餐Cursor ultra月卡成品号，质保订阅【官方会员】第三方模型不需额外充值，也不需要等重置，用完额度为止",
+    "category": "Cursor账号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "cursor-ultra",
+    "group": "catalog-cursor-ultra"
+  },
+  {
+    "title": "hot-无辅助邮箱",
+    "category": "邮箱账号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "email-account",
+    "group": "catalog-email-account"
+  },
+  {
+    "title": "微软令牌邮箱",
+    "category": "微软邮箱",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-account",
+    "group": "catalog-email-account"
+  },
+  {
+    "title": "域名邮箱",
+    "category": "邮箱email",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-account",
+    "group": "catalog-email-account"
+  },
+  {
+    "title": "【教育邮箱】【美区】edu 结尾【成品号非租用】",
+    "category": "邮箱",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-education",
+    "group": "catalog-email-education"
+  },
+  {
+    "title": "【教育邮箱】【美区】edu 结尾【成品号非租用】【附姓名学号】",
+    "category": "教育邮箱",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "email-education",
+    "group": "catalog-email-education"
+  },
+  {
+    "title": "Notion Plus Plan 成员位｜半年（6个月）｜非教育邮箱 无需重验证｜12h人工发邀请",
+    "category": "效率工具会员",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "email-education",
+    "group": "catalog-email-education"
+  },
+  {
+    "title": "gmail 短效谷歌验证码 接马邮箱（注册openai专用）",
+    "category": "手机验证码/邮箱验证码",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "email-gmail",
+    "group": "catalog-email-gmail"
+  },
+  {
+    "title": "谷歌邮箱24小时 API定制",
+    "category": "Gmail",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-gmail",
+    "group": "catalog-email-gmail"
+  },
+  {
+    "title": "gmail 短效谷歌验证码 接马邮箱（注册openai专用）",
+    "category": "谷歌邮箱",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-gmail",
+    "group": "catalog-email-gmail"
+  },
+  {
+    "title": "全新 iCloud 邮箱｜快餐质保1h｜ 【支持分裂】 【1000件起 0.01】",
+    "category": "邮箱",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-icloud",
+    "group": "catalog-email-icloud"
+  },
+  {
+    "title": "iCloud隐私邮箱 支持分裂 支持大并发( 满10件7折 全项目通用， 0.014)",
+    "category": "邮箱",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-icloud",
+    "group": "catalog-email-icloud"
+  },
+  {
+    "title": "【稳定可用】iCloud隐私邮箱|不分裂|通用项目",
+    "category": "iCloud邮箱丨苹果隐私邮箱丨邮箱+取码链接",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-icloud",
+    "group": "catalog-email-icloud"
+  },
+  {
+    "title": "outlook/hotmail 邮箱【二手】",
+    "category": "账号服务",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-outlook",
+    "group": "catalog-email-outlook"
+  },
+  {
+    "title": "outlook/hotmail 邮箱带令牌【二手】",
+    "category": "outlook 专栏",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "email-outlook",
+    "group": "catalog-email-outlook"
+  },
+  {
+    "title": "hotmail/outlook（邮箱带双令牌） 二手 注册过部分产品",
+    "category": "邮箱账号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "email-outlook",
+    "group": "catalog-email-outlook"
+  },
+  {
+    "title": "gemini pro 3个月 cdk兑换 目前已稳定一个多星期",
+    "category": "Gemini 链接/扫码/学生",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-account",
+    "group": "catalog-gemini-account"
+  },
+  {
+    "title": "Gemini Pro 独享成品号【三个月·全模型可用】网页/Flow满血｜账密2FA直登（不包反重力·质保1小时首登）",
+    "category": "哈基米",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-account",
+    "group": "catalog-gemini-account"
+  },
+  {
+    "title": "Gemini 代开3个月 可以使用 Gemini 4 模型 无需绑卡|质保开通成功",
+    "category": "Gemini",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-account",
+    "group": "catalog-gemini-account"
+  },
+  {
+    "title": "【10次额度·24h自助】反重力 Antigravity 代过验证 CDK（只过反重力扫码）",
+    "category": "Gemini",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-api-access",
+    "group": "catalog-gemini-api-access"
+  },
+  {
+    "title": "反重力antigravity 24小时自助代过 10次额度 (只过反重力扫码)不能过二次验证",
+    "category": "gemini 充值 代过扫码",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-api-access",
+    "group": "catalog-gemini-api-access"
+  },
+  {
+    "title": "（10额度）✨需排队✨ gemini 学生认证 仅认证 通过率10%-30%，需要多尝试几次 能接受再拍！",
+    "category": "Gemini",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-api-access",
+    "group": "catalog-gemini-api-access"
+  },
+  {
+    "title": "【美区】Google AI /Antigravity/Gemini Plus月卡",
+    "category": "Antigravity/Gemini",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-plus",
+    "group": "catalog-gemini-plus"
+  },
+  {
+    "title": "日区gemini plus正规卡冲 卡密充值 质保订阅30天",
+    "category": "Gemini 充值／激活",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-plus",
+    "group": "catalog-gemini-plus"
+  },
+  {
+    "title": "美区gemini plus正规卡冲 卡密充值 质保订阅30天",
+    "category": "Gemini 充值／激活",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-plus",
+    "group": "catalog-gemini-plus"
+  },
+  {
+    "title": "Gemini pro 协议3-12随机订阅（随机掉订阅 3小时到3个月 随机掉订阅 ）会掉订阅",
+    "category": "Gemini Pro 3个月充值/链接",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-pro",
+    "group": "catalog-gemini-pro"
+  },
+  {
+    "title": "Gemini Pro 3个月个人独享｜非家庭组·包绑卡全套自助开通（掉订阅无质保介意慎拍）",
+    "category": "Gemini",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-pro",
+    "group": "catalog-gemini-pro"
+  },
+  {
+    "title": "3个月 Gemini Ai Pro会员代订阅代充值 1次 包含订阅绑卡全套流程（掉订阅无质保，介意勿下单）",
+    "category": "🔥 Gemini Pro / Ultra 订阅、成品与车位",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-pro",
+    "group": "catalog-gemini-pro"
+  },
+  {
+    "title": "【反重力旗舰款】【质保】Gemini Pro 三个月成品号 | 【模型全开Gemini4 opus5.5】质保24小时首登及订阅时间",
+    "category": "反重力 成品号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-subscription",
+    "group": "catalog-gemini-subscription"
+  },
+  {
+    "title": "【质保30天】G pro20x 订阅 官方充值 免排队 秒充(5-10分钟到账)",
+    "category": "Gemini 20x",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-subscription",
+    "group": "catalog-gemini-subscription"
+  },
+  {
+    "title": "【卡充】Gemini Google AI 200刀 月卡【质保订阅】",
+    "category": "Gemini正价",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-subscription",
+    "group": "catalog-gemini-subscription"
+  },
+  {
+    "title": "【官方充值】 Gemini plus 卡冲",
+    "category": "🔥 Gemini Pro / Ultra 订阅、成品与车位",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-ultra",
+    "group": "catalog-gemini-ultra"
+  },
+  {
+    "title": "Google Gemini Plus / Pro / Ultra 会员【卡充渠道】质保订阅 · 不上号直充 · 【自助充值】Gemini Plus 月付（卡充不上号直充，质保订阅，即拍即用切勿囤货）",
+    "category": "Google谷歌",
+    "description": "",
+    "source_platform": "dujiao_next",
+    "expected_slug": "gemini-ultra",
+    "group": "catalog-gemini-ultra"
+  },
+  {
+    "title": "Google Gemini Plus / Pro / Ultra 会员【卡充渠道】质保订阅 · 不上号直充 · 【自助充值】Gemini Plus 月付【此选项才含普票相关费用，质保订阅，切勿囤货即用即拍，看商品详情】",
+    "category": "Google谷歌",
+    "description": "",
+    "source_platform": "dujiao_next",
+    "expected_slug": "gemini-ultra",
+    "group": "catalog-gemini-ultra"
+  },
+  {
+    "title": "4人 Google AI Ultra 20x Pro用量x20 Google AI Antigravity最高配额 30TB存储 当天开通",
+    "category": "Gemini｜官充与Ultra家庭组",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-ultra-20x",
+    "group": "catalog-gemini-ultra-20x"
+  },
+  {
+    "title": "【直充】Gemini ultra 20X 25000（质保订阅1个月，反重力）",
+    "category": "Gemini Ultra 反重力",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-ultra-20x",
+    "group": "catalog-gemini-ultra-20x"
+  },
+  {
+    "title": "【家庭组·随机积分】Google AI Ultra 20x Gemini 1个月家庭组席位 随机0-25000积分 可用Antigravity反重力 质保30天",
+    "category": "Gemini代充",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-ultra-20x",
+    "group": "catalog-gemini-ultra-20x"
+  },
+  {
+    "title": "家庭组Gemini Ultra 5x 1个月 质保订阅 可用4.0 支持Antigravity反重力",
+    "category": "Gemini",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "gemini-ultra-5x",
+    "group": "catalog-gemini-ultra-5x"
+  },
+  {
+    "title": "Gemini / Google AI Ultra 5x 成品号｜已经包含反重力｜质保 24 小时内首登｜人工交付 RT",
+    "category": "谷歌 Ultra (5x/20x)",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-ultra-5x",
+    "group": "catalog-gemini-ultra-5x"
+  },
+  {
+    "title": "【质保首登】【IOS渠道】Gemini Google AI Ultra 5x 100刀 月卡 代充",
+    "category": "Gemini正价",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gemini-ultra-5x",
+    "group": "catalog-gemini-ultra-5x"
+  },
+  {
+    "title": "Muse AI Token 充值卡｜1B（10亿Token）｜卡密自助兑换｜安全快速充值通道",
+    "category": "Muse AI｜账号与助力",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gift-card",
+    "group": "catalog-gift-card"
+  },
+  {
+    "title": "Muse AI 10亿额度充值卡",
+    "category": "Muse",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gift-card",
+    "group": "catalog-gift-card"
+  },
+  {
+    "title": "Muse AI 100亿额度充值卡",
+    "category": "Muse",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "gift-card",
+    "group": "catalog-gift-card"
+  },
+  {
+    "title": "Gro-free普号【Gro2API账号+密码+sso】（今天新出）",
+    "category": "Gro​k",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-account",
+    "group": "catalog-grok-account"
+  },
+  {
+    "title": "Gro-free普号【Gro2API账号+密码+sso】质保24（今天新出）",
+    "category": "GRO.K普号",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-account",
+    "group": "catalog-grok-account"
+  },
+  {
+    "title": "gro4.6 build号 质保一周｜自动发货 账号密码直登",
+    "category": "gro k",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-account",
+    "group": "catalog-grok-account"
+  },
+  {
+    "title": "Supergro heavy额度|1500美金|gro-4.7|gro-imagine-image-2.0",
+    "category": "Grok 额度",
+    "description": "",
+    "source_platform": "yunmao",
+    "expected_slug": "grok-api-access",
+    "group": "catalog-grok-api-access"
+  },
+  {
+    "title": "gork api 2毛一条 720P",
+    "category": "Grok Super 成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-api-access",
+    "group": "catalog-grok-api-access"
+  },
+  {
+    "title": "super gro heavy成品已稳定20天以上🔥火爆热销｜极其稳定",
+    "category": "Grok 账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-heavy",
+    "group": "catalog-grok-heavy"
+  },
+  {
+    "title": "GROK Heavy 独享成品号·月付30天【质保首登】自动发货",
+    "category": "Gro-k Heavy",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-heavy",
+    "group": "catalog-grok-heavy"
+  },
+  {
+    "title": "GROK-ulite（原heavy）",
+    "category": "team",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-heavy",
+    "group": "catalog-grok-heavy"
+  },
+  {
+    "title": "GR0K - super 30天成品号|安卓IOS渠道 [质保订阅48H]稳定性无忧",
+    "category": "Grok 账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plan-super",
+    "group": "catalog-grok-plan-super"
+  },
+  {
+    "title": "【美区官方充值】 G.rok Super 一个月半价开通（额度是plus15倍）",
+    "category": "Grok Super 充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plan-super",
+    "group": "catalog-grok-plan-super"
+  },
+  {
+    "title": "G.rok Super 月卡｜新版多合一｜官方正规充值【质保30天】",
+    "category": "Gro / xAI 专区",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-plan-super",
+    "group": "catalog-grok-plan-super"
+  },
+  {
+    "title": "Gr0k plus30天成品号【质保订阅7天】 g-rok ！",
+    "category": "Gro 成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "catalog-grok-plus"
+  },
+  {
+    "title": "Gr0k Plus 稳定特殊渠道月卡独享成品号1（1~3个月，稳定度100%，不支持Gr0k Bot、X，质保24小时）",
+    "category": "Grok Plus/Premium 成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "catalog-grok-plus"
+  },
+  {
+    "title": "gro Plus 稳定特殊渠道月卡独享成品号1（稳定度100%，不支持gro Bot、X，质保24小时）",
+    "category": "Grok",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-plus",
+    "group": "catalog-grok-plus"
+  },
+  {
+    "title": "Gr0k Premium 成品号14-24天（30刀版本原Gr0k Super 货源充足）",
+    "category": "gr0k",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-premium",
+    "group": "catalog-grok-premium"
+  },
+  {
+    "title": "Gr0k Premium 成品号14-24天（30刀版本原Gr0k Super 货源充足）",
+    "category": "Gro / xAI 专区",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "grok-premium",
+    "group": "catalog-grok-premium"
+  },
+  {
+    "title": "半价·GroK Premium 30$ 官方订阅卡充 质保30天订阅",
+    "category": "grok",
+    "description": "",
+    "source_platform": "yunmao",
+    "expected_slug": "grok-premium",
+    "group": "catalog-grok-premium"
+  },
+  {
+    "title": "G2ok旧版 Super充值码30美元一个月的不包含cursor/x premium/ 非全家桶",
+    "category": "Grok Super 充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-super",
+    "group": "catalog-grok-super"
+  },
+  {
+    "title": "旧版Gr0K Super一个月",
+    "category": "Gr0k/Cursor 直充(接马)",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-super",
+    "group": "catalog-grok-super"
+  },
+  {
+    "title": "【旧版】Gro k Super官方正规充值1个月卡密（质保不掉订阅，手工充值）",
+    "category": "Grok Super 充值",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-super",
+    "group": "catalog-grok-super"
+  },
+  {
+    "title": "Notion Business 商业版｜3个月订阅激活链接 | 可使用Opus 5.5 |",
+    "category": "✨ xAI / Gr0k / Notion 热门专区",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-team",
+    "group": "catalog-grok-team"
+  },
+  {
+    "title": "Super gr0k ultra月卡成品（质保首登",
+    "category": "Grok 账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "catalog-grok-ultra"
+  },
+  {
+    "title": "Super gr0k ultra(原heavy)一个月成品(质保2天订阅）",
+    "category": "gro k",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "catalog-grok-ultra"
+  },
+  {
+    "title": "Super GorK ultra(原heavy)一个月成品(质保2h内首登）",
+    "category": "GroK",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "grok-ultra",
+    "group": "catalog-grok-ultra"
+  },
+  {
+    "title": "【 Meta / Muse 自助接马 】一次性兑换码 专业接马 100%包成功",
+    "category": "手机号接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "muse-access-service",
+    "group": "catalog-muse-access-service"
+  },
+  {
+    "title": "没技术勿拍 Meta/Muse 接马 美+1【自动换号】2-4天",
+    "category": "Meta接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "muse-access-service",
+    "group": "catalog-muse-access-service"
+  },
+  {
+    "title": "Meta/Muse 接马 美区自动换号2-4天",
+    "category": "接马链接接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "muse-access-service",
+    "group": "catalog-muse-access-service"
+  },
+  {
+    "title": "大降价！！MUSE 10亿 成品号【质保24小时】【微软邮箱注册换绑】",
+    "category": "Muse",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "muse-account",
+    "group": "catalog-muse-account"
+  },
+  {
+    "title": "MUSE10B账号(质保首登)",
+    "category": "Muse",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "muse-account",
+    "group": "catalog-muse-account"
+  },
+  {
+    "title": "Muse10亿成品号 3毛送人 当交个朋友！",
+    "category": "muse",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "muse-account",
+    "group": "catalog-muse-account"
+  },
+  {
+    "title": "绘梦API 100额度 image2.6 1k|muse生图|muse视频",
+    "category": "codex",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "muse-api-credit",
+    "group": "catalog-muse-api-credit"
+  },
+  {
+    "title": "Muse Ai 邀请码，另有10亿/310亿成品号/代邀请服务 助力满30单送成品号",
+    "category": "muse",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "muse-invite",
+    "group": "catalog-muse-invite"
+  },
+  {
+    "title": "Muse Ai 邀请码",
+    "category": "Muse",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "muse-invite",
+    "group": "catalog-muse-invite"
+  },
+  {
+    "title": "Muse Ai 邀请码 共享",
+    "category": "Muse专区",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "muse-invite",
+    "group": "catalog-muse-invite"
+  },
+  {
+    "title": "MUSE token 助力代充  · 拍下秒发",
+    "category": "Muse",
+    "description": "",
+    "source_platform": "kmdian",
+    "expected_slug": "muse-subscription",
+    "group": "catalog-muse-subscription"
+  },
+  {
+    "title": "MUSE token 助力代充  · 拍下秒发",
+    "category": "Muse",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "muse-subscription",
+    "group": "catalog-muse-subscription"
+  },
+  {
+    "title": "MUSE token 助力代充 · 拍下秒发",
+    "category": "MUSE【全网最便宜】",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "muse-subscription",
+    "group": "catalog-muse-subscription"
+  },
+  {
+    "title": "1元｜Codex搭建小红书PPT生产流程｜新手从0到1拆解 45分钟短视频",
+    "category": "Codex / API额度",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "catalog-openai-api-credit"
+  },
+  {
+    "title": "【codex手机号验证】【一次性美国实卡】【5次自助换号】",
+    "category": "Codex / API额度",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "catalog-openai-api-credit"
+  },
+  {
+    "title": "【GPŢ Codex 手机号】桌面端 GPŢ、Codex 过一次性验证【自动发货】",
+    "category": "Codex / API额度",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "openai-api-credit",
+    "group": "catalog-openai-api-credit"
+  },
+  {
+    "title": "Discord 高配成品号 | 手机已验 + 已开启2FA + 含Token | 含outlbook .com 邮箱 | 质保2小时内首登",
+    "category": "Discord",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "social-media-account",
+    "group": "catalog-social-media-account"
+  },
+  {
+    "title": "Instagram稳定成品（已开通2fa）",
+    "category": "Tiktok/instagram/X等账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "social-media-account",
+    "group": "catalog-social-media-account"
+  },
+  {
+    "title": "instagram成品",
+    "category": "Instagram成品",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "social-media-account",
+    "group": "catalog-social-media-account"
+  },
+  {
+    "title": "【全球自助短信接马系统】Claude短信接马 高质量 单次接马 100%包成功 可无限换号",
+    "category": "自助接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-claude",
+    "group": "catalog-verification-claude"
+  },
+  {
+    "title": "Claude 一次性手机验证｜自助兑换码",
+    "category": "Claude",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-claude",
+    "group": "catalog-verification-claude"
+  },
+  {
+    "title": "【 Claude自助接马 】一次性兑换码 100%接马成功",
+    "category": "手机号接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-claude",
+    "group": "catalog-verification-claude"
+  },
+  {
+    "title": "Cursor 一次性手机验证｜自助兑换码",
+    "category": "手机验证·虚拟卡·邮箱",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-cursor",
+    "group": "catalog-verification-cursor"
+  },
+  {
+    "title": "Cursor 接马 美区【长效60天】业务自测 没问题在批量上（不售后） 代理对接：u0fffzj6",
+    "category": "接马系列【短效/长效】",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-cursor",
+    "group": "catalog-verification-cursor"
+  },
+  {
+    "title": "Cursor 接马 美区【长效60天】业务自测 没问题在批量上（不售后） 代理对接：u0fffzj6",
+    "category": "接马",
+    "description": "",
+    "source_platform": "yunmao",
+    "expected_slug": "verification-cursor",
+    "group": "catalog-verification-cursor"
+  },
+  {
+    "title": "【点我点我，各种低价正规AI服务】免费GV接马网页号",
+    "category": "𝑮𝒐𝒐𝒈𝒍𝒆 𝑽𝒐𝒊𝒄𝒆",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-general",
+    "group": "catalog-verification-general"
+  },
+  {
+    "title": "【 美国虚拟长效接马60天 】 福利用 售出不退",
+    "category": "手机号接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-general",
+    "group": "catalog-verification-general"
+  },
+  {
+    "title": "自营全球接马",
+    "category": "短信验证 / 认证服务",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-general",
+    "group": "catalog-verification-general"
+  },
+  {
+    "title": "【gmail注册未接马free】AT号，没有接马， 不是谷歌号看清下单",
+    "category": "free",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-google",
+    "group": "catalog-verification-google"
+  },
+  {
+    "title": "【gmail注册未接马free】AT号，没有接马， 不是谷歌号看清下单",
+    "category": "代理-G FREE",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-google",
+    "group": "catalog-verification-google"
+  },
+  {
+    "title": "【gmail注册未接马free】AT号，没有接马， 不是谷歌号看清下单",
+    "category": "Free账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-google",
+    "group": "catalog-verification-google"
+  },
+  {
+    "title": "Claude KYC portal 门户验证 通过率100% 不成功不收费【欧美区】【韩区】都有联系客服咨询下单即可】",
+    "category": "claude",
+    "description": "",
+    "source_platform": "kmdian",
+    "expected_slug": "verification-kyc",
+    "group": "catalog-verification-kyc"
+  },
+  {
+    "title": "Claude代认证包过【订阅KYC】【门户KYC】Personal 通过率98%（先咨询客服再拍!）极速交付",
+    "category": "claude",
+    "description": "",
+    "source_platform": "kmdian",
+    "expected_slug": "verification-kyc",
+    "group": "catalog-verification-kyc"
+  },
+  {
+    "title": "Claude-KYC-portal 韩国门户验证 99%通过率 不过/秒封不收费",
+    "category": "全部",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-kyc",
+    "group": "catalog-verification-kyc"
+  },
+  {
+    "title": "巴西Paypal 接马 （一次码|巴西|看清楚商品说明）",
+    "category": "虚拟卡 / 接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-paypal",
+    "group": "catalog-verification-paypal"
+  },
+  {
+    "title": "Paypal 接马 （一次码|巴西|看清楚商品说明）",
+    "category": "接码",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-paypal",
+    "group": "catalog-verification-paypal"
+  },
+  {
+    "title": "【全球自助接马系统】Paypal接马 高质量 【3次内必成功】单次接马 业务自测 来马率100%",
+    "category": "自助接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-paypal",
+    "group": "catalog-verification-paypal"
+  },
+  {
+    "title": "【 TikTok / douyin 自助接马 】一次性兑换码 专业接马 100%包成功",
+    "category": "手机号接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-social",
+    "group": "catalog-verification-social"
+  },
+  {
+    "title": "【 Facebook 自助接马 】一次性兑换码 专业接马 100%包成功",
+    "category": "手机号接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-social",
+    "group": "catalog-verification-social"
+  },
+  {
+    "title": "【 Discord 自助接马 】一次性兑换码 专业接马 100%包成功",
+    "category": "手机号接马",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "verification-social",
+    "group": "catalog-verification-social"
+  },
+  {
+    "title": "485954 验证试用0刀卡(下单必看介绍) 严禁某PT/奥特曼/谷歌 耗材自测兑后不退",
+    "category": "虚拟卡",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "virtual-card",
+    "group": "catalog-virtual-card"
+  },
+  {
+    "title": "485954 验证试用0美元卡(下单必看介绍) 严禁某PT/奥特曼/谷歌 （谷歌用4513 5317）耗材自测兑后不退",
+    "category": "代理-虚拟卡",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "virtual-card",
+    "group": "catalog-virtual-card"
+  },
+  {
+    "title": "虚拟卡定制金额卡",
+    "category": "虚拟卡",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "virtual-card",
+    "group": "catalog-virtual-card"
+  },
+  {
+    "title": "免费领取ai额度、vps、服务器",
+    "category": "店长主推👍",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": "vps",
+    "group": "catalog-vps"
+  },
+  {
+    "title": "Claude 环境安装 纯净度高 环境部署+VPS远程服务器",
+    "category": "claude",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "vps",
+    "group": "catalog-vps"
+  },
+  {
+    "title": "X账号【只读账号，主页冻结】可用于AI信息抓取监控",
+    "category": "海外社媒账号/买粉/会员等",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "x-account",
+    "group": "catalog-x-account"
+  },
+  {
+    "title": "X账号 成品号 | 附带邮箱使用权可改密码与邮箱 | 首登保30分钟",
+    "category": "Twiiter X",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "x-account",
+    "group": "catalog-x-account"
+  },
+  {
+    "title": "X账号【正常成品号】新号/附2fa/首登保30分钟",
+    "category": "海外社媒账号/买粉/会员等",
+    "description": "",
+    "source_platform": "16688",
+    "expected_slug": "x-account",
+    "group": "catalog-x-account"
+  },
+  {
+    "title": "推特蓝V会员代充 / X (Twitter) Premium 蓝标直充 / Verified Badge Gift Service 推特蓝V 3个月 / X Premium 3 Months",
+    "category": "",
+    "description": "",
+    "source_platform": "schema_org",
+    "expected_slug": "x-premium",
+    "group": "catalog-x-premium"
+  },
+  {
+    "title": "推特蓝V会员代充 / X (Twitter) Premium 蓝标直充 / Verified Badge Gift Service 推特蓝V 6个月 / X Premium 6 Months",
+    "category": "",
+    "description": "",
+    "source_platform": "schema_org",
+    "expected_slug": "x-premium",
+    "group": "catalog-x-premium"
+  },
+  {
+    "title": "推特蓝V会员代充 / X (Twitter) Premium 蓝标直充 / Verified Badge Gift Service 推特蓝V 12个月 / X Premium 12 Months",
+    "category": "",
+    "description": "",
+    "source_platform": "schema_org",
+    "expected_slug": "x-premium",
+    "group": "catalog-x-premium"
+  },
+  {
+    "title": "X Premium+ 一年成品号（送Super Grok 1年）【质保一年】",
+    "category": "",
+    "description": "",
+    "source_platform": "acg_faka",
+    "expected_slug": "x-premium-plus",
+    "group": "catalog-x-premium-plus"
+  }
+]
