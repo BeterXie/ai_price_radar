@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import RelayStation, SystemSetting, utcnow
-from ..schemas import AdSlotCreate, AdSlotOut, AdSlotUpdate, RelayStationListOut
+from ..schemas import AdSlotCreate, AdSlotOut, AdSlotUpdate, RelayHistoryOut, RelayStationListOut
 from ..security import require_admin
 from ..services.promo import ad_slot_public, is_ad_live, public_link, relay_station_public
+from ..services.relay_history import cached_relay_history, public_relay_station
 from ..site_models import SiteAd, SiteArticle, SiteRelay
 
 SITES = {
@@ -239,6 +240,18 @@ def site_relays(key: str = Depends(site_id), db: Session = Depends(get_db)) -> R
         item.click_count = publication.click_count
         items.append(item)
     return RelayStationListOut(items=items, total=len(items), enabled=True)
+
+
+@router.get("/relays/{station_id}/history", response_model=RelayHistoryOut)
+def site_relay_history(station_id: int, key: str = Depends(site_id), db: Session = Depends(get_db)) -> RelayHistoryOut:
+    if key == "pricememo":
+        from .public import public_relay_history
+        return public_relay_history(station_id, db)
+    row = db.get(SiteRelay, (key, station_id))
+    station = public_relay_station(db, station_id)
+    if not row or not row.is_enabled or station is None or not read_settings(db, key).relay_hub_enabled:
+        raise HTTPException(404, "Relay not found")
+    return cached_relay_history(db, station)
 
 
 @router.post("/relays/{station_id}/click")

@@ -312,6 +312,42 @@ export type RelayHealth = {
   recent_samples?: { checked_at: string; status: string; latency_ms: number }[];
 };
 
+export type RelayHistoryDay = {
+  date: string;
+  sample_count: number;
+  success_count: number;
+  diagnostic_count: number;
+  availability: number | null;
+  candy_passed_count: number;
+  candy_failed_count: number;
+  candy_pass_rate: number | null;
+  latency_p50_ms: number | null;
+  first_token_p50_ms: number | null;
+};
+
+export type RelayIncident = {
+  kind: "outage" | "candy_degradation";
+  started_at: string;
+  last_failed_at: string;
+  ended_at: string | null;
+  ongoing: boolean;
+  probe_count: number;
+  status: string | null;
+  http_status_class: string | null;
+};
+
+export type RelayHistory = {
+  station_id: number;
+  probe_model: string;
+  probe_protocol: string;
+  timezone: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  daily: RelayHistoryDay[];
+  incidents: RelayIncident[];
+};
+
 export type RelayModelInfo = {
   id: string;
   name: string;

@@ -1836,6 +1836,42 @@ class RelayHealthOut(BaseModel):
     recent_samples: list[RelayProbeSampleOut] = Field(default_factory=list)
 
 
+class RelayHistoryDayOut(BaseModel):
+    date: str = Field(description="Asia/Shanghai calendar day (YYYY-MM-DD).")
+    sample_count: int = Field(default=0, description="Probes of the current monitor revision, excluding configuration diagnostics.")
+    success_count: int = 0
+    diagnostic_count: int = 0
+    availability: float | None = None
+    candy_passed_count: int = 0
+    candy_failed_count: int = 0
+    candy_pass_rate: float | None = None
+    latency_p50_ms: int | None = None
+    first_token_p50_ms: int | None = None
+
+
+class RelayIncidentOut(BaseModel):
+    kind: Literal["outage", "candy_degradation"]
+    started_at: datetime
+    last_failed_at: datetime
+    ended_at: datetime | None = Field(default=None, description="First recovering probe; null while ongoing.")
+    ongoing: bool = False
+    probe_count: int
+    status: str | None = Field(default=None, description="Most common probe status during an outage.")
+    http_status_class: str | None = Field(default=None, description="Most common HTTP status class during an outage, e.g. 5xx.")
+
+
+class RelayHistoryOut(BaseModel):
+    station_id: int
+    probe_model: str = ""
+    probe_protocol: str = "openai"
+    timezone: str = "Asia/Shanghai"
+    days: int = 30
+    window_start: datetime
+    window_end: datetime
+    daily: list[RelayHistoryDayOut] = Field(default_factory=list)
+    incidents: list[RelayIncidentOut] = Field(default_factory=list)
+
+
 class RelaySubmissionCreate(RelayStationBase):
     tagline: str = Field(min_length=1, max_length=160)
     description: str = Field(min_length=1, max_length=2000)
