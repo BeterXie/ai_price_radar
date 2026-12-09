@@ -904,3 +904,51 @@ export type UserRelayUpdateInput = {
   probe_protocol?: "openai" | "anthropic" | "gemini";
   probe_model?: string;
 };
+
+export type WeeklyReportSummary = {
+  week: string;
+  year: number;
+  week_number: number;
+  starts_at: string;
+  ends_at: string;
+  headline: string;
+};
+
+export type WeeklyReportListOut = { items: WeeklyReportSummary[] };
+
+export type WeeklyReportPriceChange = {
+  slug: string;
+  display_name: string;
+  brand: string;
+  price_currency: string;
+  trusted_lowest_price: string | null;
+  previous_trusted_lowest_price: string | null;
+  change_percent: number | null;
+  observation_count: number;
+};
+
+export type WeeklyReportShop = { token: string; name: string };
+export type WeeklyReportShopBlock = { count: number; items: WeeklyReportShop[] };
+
+export type WeeklyReportRelay = {
+  id: number;
+  name: string;
+  sample_count: number;
+  success_rate: number | null;
+  candy_sample_count: number;
+  candy_pass_rate: number | null;
+};
+
+export type WeeklyReport = WeeklyReportSummary & {
+  price_currency: string;
+  products: WeeklyReportPriceChange[];
+  drops: WeeklyReportPriceChange[];
+  rises: WeeklyReportPriceChange[];
+  new_shops: WeeklyReportShopBlock;
+  stopped_shops: WeeklyReportShopBlock;
+  relays: WeeklyReportRelay[] | null;
+  corrections_resolved: number;
+  previous_week: string | null;
+  next_week: string | null;
+  generated_at: string;
+};
