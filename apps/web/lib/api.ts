@@ -12,6 +12,8 @@ import type {
   ShopCard,
   ShopDetail,
   ShopListResponse,
+  WeeklyReport,
+  WeeklyReportSummary,
 } from "@/lib/types";
 
 
@@ -22,6 +24,7 @@ import { getSiteSettings } from "@/lib/site-content";
 import { getSnapshotCatalog } from "@/lib/snapshot-catalog";
 import { normalizeProductIdentity } from "@/lib/product-identity";
 import { canonicalProductSlug } from "@/lib/catalog";
+import { parseReportWeek } from "@/lib/weekly-report";
 
 // Keep the final fallback identical to next.config.ts and snapshot-catalog.ts:
 // local development assumes the API runs on the host at 127.0.0.1:8000.
@@ -174,6 +177,23 @@ export async function getRelayStations(): Promise<RelayStationListOut> {
 export async function getCorrections(query = ""): Promise<PublicCorrectionPage> {
   return apiFetch(`/api/v1/corrections${query ? `?${query}` : ""}`);
 }
+
+// Completed weeks are immutable on the API side; a short page cache still lets
+// a newly completed week appear within minutes.
+export const getWeeklyReports = cache(async function getWeeklyReports(): Promise<WeeklyReportSummary[]> {
+  const data = await apiFetch<{ items: WeeklyReportSummary[] }>("/api/v1/reports/weekly", 1, { next: { revalidate: 600 } });
+  return data.items;
+});
+
+export const getWeeklyReport = cache(async function getWeeklyReport(week: string): Promise<WeeklyReport | null> {
+  if (!parseReportWeek(week)) return null;
+  try {
+    return await apiFetch<WeeklyReport>(`/api/v1/reports/weekly/${week}`, 1, { next: { revalidate: 600 } });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+});
 
 export async function getSkills(query = ""): Promise<CommunitySkillPage | null> {
   try {
