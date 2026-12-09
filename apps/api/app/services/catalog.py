@@ -228,6 +228,9 @@ _catalog_groups_cache = _BoundedTTLCache(maxsize=256)
 _product_detail_cache = _BoundedTTLCache(maxsize=256)
 _shop_detail_cache = _BoundedTTLCache(maxsize=256)
 _offer_activity_cache = _BoundedTTLCache(maxsize=512)
+# Shop signals are independent of offer pagination and clicks, so they are kept
+# apart from _shop_detail_cache (which every recorded click clears).
+_shop_signals_cache = _BoundedTTLCache(maxsize=512)
 
 
 def _engine_cache_key(db: Session) -> int:
@@ -246,6 +249,7 @@ def clear_public_read_caches() -> None:
     _meta_cache.clear()
     _catalog_groups_cache.clear()
     _product_detail_cache.clear()
+    _shop_signals_cache.clear()
     clear_click_read_caches()
 
 
@@ -2482,6 +2486,10 @@ def get_shop_detail(
     total_clicks = int(click_row.total_clicks or 0)
     today_clicks = int(click_row.today_clicks or 0)
 
+    from .shop_signals import get_shop_trust_signals
+
+    trust_signals = get_shop_trust_signals(db, shop, snapshot=snapshot)
+
     detail = ShopDetail(
         token=shop.token,
         name=shop.custom_name or shop.name or shop.token,
@@ -2502,6 +2510,7 @@ def get_shop_detail(
         today_clicks=today_clicks,
         total_clicks=total_clicks,
         products=products,
+        trust_signals=trust_signals,
         offers=[
             _offer_public(
                 row.Offer,

@@ -253,6 +253,70 @@ class ShopProduct(BaseModel):
     in_stock_count: int
 
 
+class ShopOfferLifetimeSignal(BaseModel):
+    window_days: int
+    median_days: float | None
+    sample_size: int
+
+
+class ShopChurnSignal(BaseModel):
+    window_days: int
+    new_count: int | None
+    gone_count: int | None
+    sample_size: int
+
+
+class ShopPriceChangeSignal(BaseModel):
+    window_days: int
+    change_count: int | None
+    per_offer: float | None
+    offer_sample_size: int
+
+
+class ShopLowPriceSignal(BaseModel):
+    flagged_count: int
+    share: float | None
+    sample_size: int
+
+
+class ShopWarrantyCount(BaseModel):
+    warranty: str
+    count: int
+
+
+class ShopAutoDeliverySignal(BaseModel):
+    auto_count: int
+    manual_count: int
+    unknown_count: int
+    share: float | None
+    sample_size: int
+
+
+class ShopCorrectionSignal(BaseModel):
+    total: int
+    resolved: int
+    merchant_responded: int
+
+
+class ShopTrustSignals(BaseModel):
+    """Observed shop facts, each with its own sample; never a composite score."""
+
+    computed_at: datetime
+    listed_days: int | None
+    offer_lifetime: ShopOfferLifetimeSignal
+    churn: ShopChurnSignal
+    price_changes: ShopPriceChangeSignal
+    low_price: ShopLowPriceSignal
+    warranty_mix: list[ShopWarrantyCount] = Field(default_factory=list)
+    warranty_sample_size: int = 0
+    auto_delivery: ShopAutoDeliverySignal
+    corrections: ShopCorrectionSignal
+
+
+class OfferDetailPublic(OfferPublic):
+    shop_signals: ShopTrustSignals | None = None
+
+
 class ShopDetail(BaseModel):
     token: str
     name: str
@@ -273,6 +337,7 @@ class ShopDetail(BaseModel):
     today_clicks: int = 0
     total_clicks: int = 0
     products: list[ShopProduct] = Field(default_factory=list)
+    trust_signals: ShopTrustSignals | None = None
     offers: list[OfferPublic]
 
 
