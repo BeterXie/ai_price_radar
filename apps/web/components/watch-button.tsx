@@ -31,6 +31,7 @@ export type WatchItem = {
   currency?: string;
   threshold: string;
   added_at: string;
+  pendingThresholdSync?: boolean;
 };
 
 export function normalizeWatchThreshold(value: string): string | null {
@@ -54,6 +55,7 @@ function normalizeWatchItem(value: unknown): WatchItem | null {
     currency: typeof item.currency === "string" && item.currency.trim() ? item.currency : "CNY",
     threshold,
     added_at: item.added_at,
+    ...(item.pendingThresholdSync === true ? { pendingThresholdSync: true } : {}),
   };
 }
 
@@ -213,13 +215,25 @@ export function migrateAnonymousWatchlistToCloud(): Promise<number> {
       const cloud = await fetchUserSubscriptions();
       const cloudSlugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
       const toMigrate = watchItemsToMigrate(local, cloud.items);
-      const handledThresholdBySlug = new Map<string, string>();
-      const migratedByUs = new Map<string, string>();
+      const syncedThresholdBySlug = new Map<string, string>();
+      const needsPatchTracking = new Set<string>();
+
       for (const item of local) {
-        if (cloudSlugs.has(item.slug)) {
-          handledThresholdBySlug.set(item.slug, item.threshold);
+        if (!cloudSlugs.has(item.slug)) continue;
+        if (item.pendingThresholdSync) {
+          needsPatchTracking.add(item.slug);
+          try {
+            await updateUserSubscription(item.slug, { target_price: item.threshold || null });
+            syncedThresholdBySlug.set(item.slug, item.threshold);
+          } catch {
+            // Retain pendingThresholdSync so a later retry still reconciles this edit.
+          }
+        } else {
+          // Pre-existing cloud subscription wins over an untouched anonymous duplicate.
+          syncedThresholdBySlug.set(item.slug, item.threshold);
         }
       }
+
       let succeeded = 0;
       for (const item of toMigrate) {
         try {
@@ -229,35 +243,45 @@ export function migrateAnonymousWatchlistToCloud(): Promise<number> {
             notify_email: true,
             notify_bot: true,
           });
-          migratedByUs.set(item.slug, item.threshold);
-          handledThresholdBySlug.set(item.slug, item.threshold);
+          needsPatchTracking.add(item.slug);
+          syncedThresholdBySlug.set(item.slug, item.threshold);
           succeeded += 1;
         } catch {
           // Leave failed entries in localStorage for later retry.
         }
       }
-      if (migratedByUs.size > 0) {
-        // If another tab edited an item we just created mid-flight, sync the new threshold
-        // immediately so the edit isn't dropped on a future migration pass.
+
+      if (needsPatchTracking.size > 0) {
+        // Reconcile any mid-flight edits to subscriptions created or retried in this flight.
         const latestBeforeSync = readAnonymousWatchlist();
         for (const item of latestBeforeSync) {
-          const sent = migratedByUs.get(item.slug);
-          if (sent !== undefined && item.threshold !== sent) {
+          if (!needsPatchTracking.has(item.slug)) continue;
+          const synced = syncedThresholdBySlug.get(item.slug);
+          if (synced === undefined || item.threshold !== synced) {
             try {
               await updateUserSubscription(item.slug, { target_price: item.threshold || null });
-              handledThresholdBySlug.set(item.slug, item.threshold);
+              syncedThresholdBySlug.set(item.slug, item.threshold);
             } catch {
-              // Keep the edited entry locally for later reconciliation if PATCH fails.
+              // Mark pendingThresholdSync below so a future retry applies this threshold.
             }
           }
         }
       }
-      if (handledThresholdBySlug.size > 0) {
+
+      if (syncedThresholdBySlug.size > 0 || needsPatchTracking.size > 0) {
         const latestLocal = readAnonymousWatchlist();
-        const remaining = latestLocal.filter((item) => {
-          if (!handledThresholdBySlug.has(item.slug)) return true;
-          return handledThresholdBySlug.get(item.slug) !== item.threshold;
-        });
+        const remaining: WatchItem[] = [];
+        for (const item of latestLocal) {
+          const synced = syncedThresholdBySlug.get(item.slug);
+          if (synced !== undefined && synced === item.threshold) {
+            continue;
+          }
+          if (needsPatchTracking.has(item.slug)) {
+            remaining.push({ ...item, pendingThresholdSync: true });
+          } else {
+            remaining.push(item);
+          }
+        }
         writeAnonymousWatchlist(remaining);
       }
       return succeeded;

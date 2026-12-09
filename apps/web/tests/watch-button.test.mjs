@@ -151,6 +151,69 @@ test("migrateAnonymousWatchlistToCloud preserves concurrent tab additions and th
   }
 });
 
+test("failed mid-flight PATCH retains pendingThresholdSync and reconciles on next migration pass", async () => {
+  const initialItems = [
+    { slug: "claude-pro", name: "Claude Pro", threshold: "120", added_at: "2026-12-09T00:00:00Z" },
+  ];
+  const env = installMockBrowser({
+    [ANONYMOUS_WATCHLIST_KEY]: JSON.stringify(initialItems),
+  });
+  try {
+    let cloudHasClaude = false;
+    let patchAttempts = 0;
+    const syncedTargets = [];
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).includes("/api/v1/user/subscriptions") && (!init.method || init.method === "GET")) {
+        const items = cloudHasClaude
+          ? [{ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: "120", created_at: "2026-12-09T00:00:00Z" }]
+          : [];
+        return new Response(JSON.stringify({ items, count: items.length, email_bound: false, bot_bound: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (String(url).includes("/api/v1/user/subscriptions") && init.method === "POST") {
+        cloudHasClaude = true;
+        // Another tab updates threshold to 95 right after POST.
+        env.store.set(
+          ANONYMOUS_WATCHLIST_KEY,
+          JSON.stringify([{ ...initialItems[0], threshold: "95" }])
+        );
+        return new Response(JSON.stringify({ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: "120", created_at: "2026-12-09T00:00:00Z" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (String(url).includes("/api/v1/user/subscriptions/claude-pro") && init.method === "PATCH") {
+        patchAttempts += 1;
+        if (patchAttempts === 1) {
+          return new Response(JSON.stringify({ detail: "temporary error" }), { status: 503 });
+        }
+        const body = JSON.parse(String(init.body));
+        syncedTargets.push(body.target_price);
+        return new Response(JSON.stringify({ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: body.target_price, created_at: "2026-12-09T00:00:00Z" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    assert.equal(await migrateAnonymousWatchlistToCloud(), 1);
+    const afterFirst = readAnonymousWatchlist();
+    assert.equal(afterFirst.length, 1);
+    assert.equal(afterFirst[0].threshold, "95");
+    assert.equal(afterFirst[0].pendingThresholdSync, true);
+
+    // Second pass sees claude-pro already in cloud, but retries PATCH because pendingThresholdSync is set.
+    await migrateAnonymousWatchlistToCloud();
+    assert.deepEqual(syncedTargets, ["95"]);
+    assert.deepEqual(readAnonymousWatchlist(), []);
+  } finally {
+    env.restore();
+  }
+});
+
 test("readAnonymousWatchlist and migration absorb localStorage SecurityError gracefully", async () => {
   const env = installMockBrowser({}, { throwOnGet: true });
   try {
