@@ -221,6 +221,7 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
   .directory-mobile-menu { display: block; }
   .directory-mobile-menu > div { max-height: calc(100dvh - 64px - var(--mobile-tabbar-h, 0px)); }
   .directory-mobile-menu .directory-guides { margin-top: 12px; }
+  .relay-brand-switcher { display: none; }
   [data-brand="pricememo"] .catalog-page { width: calc(100% - 40px); padding-top: 22px; }
 }
 @media (max-width: 960px) and (min-height: 461px) {

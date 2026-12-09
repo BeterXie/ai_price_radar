@@ -38,7 +38,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
         { name: "中转站", path: "/relays" },
       ])} />
       <BrandRelayFrame count={relays ? stations.length : null}>
-      {IS_PRIMARY_SITE && <section className="border-b border-[color:var(--line-strong)] py-4" aria-label="平台切换">
+      {IS_PRIMARY_SITE && <section className="relay-brand-switcher border-b border-[color:var(--line-strong)] py-4" aria-label="平台切换">
         <CatalogScrollNav className="filter-rail" label="品牌与商品筛选" activeKey="中转站">
           <span className="filter-label">品牌</span>
           <div className="filter-group">
