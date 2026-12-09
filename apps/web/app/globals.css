@@ -651,7 +651,7 @@ article h2, article h3 { text-wrap: balance; }
 [role="dialog"] { box-shadow: var(--shadow-overlay) !important; }
 table { font-variant-numeric: tabular-nums; }
 
-@media (min-width: 961px) {
+@media (min-width: 961px), (min-width: 640px) and (max-height: 460px) {
   .header-action-account { display: inline-flex; }
 }
 @media (min-width: 768px) {
@@ -1404,7 +1404,7 @@ table { font-variant-numeric: tabular-nums; }
 .mobile-tab-bar {
   display: none;
 }
-@media (max-width: 960px) {
+@media (max-width: 960px) and (min-height: 461px) {
   html[data-brand="pricememo"] {
     --mobile-tabbar-h: calc(60px + env(safe-area-inset-bottom, 0px));
   }
@@ -1490,14 +1490,6 @@ table { font-variant-numeric: tabular-nums; }
   }
   html[data-brand="pricememo"] .floating-above-tabbar-high {
     bottom: calc(70px + var(--mobile-tabbar-h));
-  }
-}
-@media (max-width: 960px) and (max-height: 460px) {
-  html[data-brand="pricememo"] {
-    --mobile-tabbar-h: 0px;
-  }
-  .mobile-tab-bar {
-    display: none;
   }
 }
 

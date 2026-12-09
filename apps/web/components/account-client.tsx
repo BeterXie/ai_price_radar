@@ -54,11 +54,40 @@ import { TotpVault } from "@/components/totp-vault";
 import { AccountSelfServiceSections } from "@/components/account-selfservice-sections";
 import { handleShopOutboundAuxClick, handleShopOutboundClick } from "@/components/shop-risk-modal";
 import {
-  migrateAnonymousWatchlistToCloud,
+  migrateAnonymousWatchlistToCloudDetailed,
   readAnonymousWatchlist,
   WATCHLIST_EVENT,
+  type WatchlistMigrationResult,
 } from "@/components/watch-button";
 import { TOTP_TOOL_PATH, WATCHLIST_PATH } from "@/lib/mobile-tabbar";
+
+export function formatAccountMigrationNotice(
+  result: WatchlistMigrationResult
+): { type: "success" | "warning"; text: string } | null {
+  if (result.error) {
+    return {
+      type: "warning",
+      text: "本地暂存的关注商品暂时无法自动同步，仍保留在当前浏览器中，请前往关注清单查看或稍后刷新重试。",
+    };
+  }
+  if (result.attempted <= 0) return null;
+  if (result.failed > 0 && result.succeeded > 0) {
+    return {
+      type: "warning",
+      text: `已同步 ${result.succeeded} 项本地关注至云端，另有 ${result.failed} 项未同步（已保留在当前浏览器中）。`,
+    };
+  }
+  if (result.failed > 0) {
+    return {
+      type: "warning",
+      text: `本机 ${result.failed} 项关注同步失败（已保留在当前浏览器中），请前往关注清单重试。`,
+    };
+  }
+  return {
+    type: "success",
+    text: `已将本机暂存的 ${result.succeeded} 项关注同步至云端。`,
+  };
+}
 
 export function AccountClient() {
   const [loading, setLoading] = useState(true);
@@ -98,6 +127,7 @@ export function AccountClient() {
   const [bindStarting, setBindStarting] = useState(false);
   const [bindError, setBindError] = useState<string | null>(null);
   const [bindSuccess, setBindSuccess] = useState<string | null>(null);
+  const [migrationNotice, setMigrationNotice] = useState<{ type: "success" | "warning"; text: string } | null>(null);
   const [prefSaving, setPrefSaving] = useState(false);
 
   // Login password (account security) states
@@ -187,6 +217,12 @@ export function AccountClient() {
       if (authEpochRef.current !== epoch || profileReqGenRef.current !== reqGen) return;
       setProfile(data);
       if (data?.user) {
+        void migrateAnonymousWatchlistToCloudDetailed().then((res) => {
+          if (authEpochRef.current === epoch && profileReqGenRef.current === reqGen) {
+            const notice = formatAccountMigrationNotice(res);
+            if (notice) setMigrationNotice(notice);
+          }
+        });
         fetchUserCoupons()
           .then((res) => {
             if (authEpochRef.current === epoch && profileReqGenRef.current === reqGen) {
@@ -238,6 +274,7 @@ export function AccountClient() {
       setBindStarting(false);
       setBindError(null);
       setBindSuccess(null);
+      setMigrationNotice(null);
       setPrefSaving(false);
       setShowPasswordForm(false);
       setPwCurrent("");
@@ -593,10 +630,7 @@ export function AccountClient() {
         <LoginModal
           isOpen={showLoginModal}
           onClose={() => setShowLoginModal(false)}
-          onSuccess={() => {
-            void migrateAnonymousWatchlistToCloud().catch(() => {});
-            loadData();
-          }}
+          onSuccess={() => loadData()}
         />
       </div>
     );
@@ -610,6 +644,33 @@ export function AccountClient() {
         <div className="p-4 rounded-xl border border-[color:var(--success)]/30 bg-[color:var(--success-soft)] text-[color:var(--success)] text-sm flex items-center gap-3">
           <CheckCircle size={20} className="shrink-0" weight="fill" />
           <span>{bindSuccess}</span>
+        </div>
+      )}
+
+      {migrationNotice && (
+        <div
+          role={migrationNotice.type === "warning" ? "alert" : "status"}
+          className={`p-4 rounded-xl border text-sm flex flex-wrap items-center justify-between gap-3 ${
+            migrationNotice.type === "warning"
+              ? "border-[color:var(--warning)]/35 bg-[color:var(--warning-soft)] text-[color:var(--warning)]"
+              : "border-[color:var(--success)]/30 bg-[color:var(--success-soft)] text-[color:var(--success)]"
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            {migrationNotice.type === "warning" ? (
+              <WarningCircle size={20} className="shrink-0" weight="fill" />
+            ) : (
+              <CheckCircle size={20} className="shrink-0" weight="fill" />
+            )}
+            <span>{migrationNotice.text}</span>
+          </span>
+          <Link
+            href={WATCHLIST_PATH}
+            prefetch={false}
+            className="font-semibold underline underline-offset-4 shrink-0"
+          >
+            查看关注清单
+          </Link>
         </div>
       )}
 

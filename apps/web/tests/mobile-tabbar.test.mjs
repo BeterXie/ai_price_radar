@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { activeMobileTab, getMobileTabs } from "../lib/mobile-tabbar.ts";
 import { MobileTabBarContent } from "../components/mobile-tab-bar.tsx";
+import { formatAccountMigrationNotice } from "../components/account-client.tsx";
+
+const WEB_ROOT = path.resolve(import.meta.dirname, "..");
 
 test("getMobileTabs exposes 4 App tabs when relay hub is enabled and degrades cleanly to 3", () => {
   const full = getMobileTabs(true);
@@ -79,4 +84,40 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
   assert.doesNotMatch(authedHtml, /中转站/);
   assert.match(authedHtml, /<a[^>]*aria-current="page"[^>]*href="\/account"/);
   assert.match(authedHtml, /mobile-tab-auth-dot/);
+});
+
+test("formatAccountMigrationNotice reports success, partial failure, full failure and GET errors explicitly", () => {
+  assert.equal(formatAccountMigrationNotice({ attempted: 0, succeeded: 0, failed: 0 }), null);
+
+  const errNotice = formatAccountMigrationNotice({ attempted: 0, succeeded: 0, failed: 0, error: true });
+  assert.equal(errNotice?.type, "warning");
+  assert.match(errNotice?.text || "", /暂时无法自动同步/);
+
+  const partial = formatAccountMigrationNotice({ attempted: 3, succeeded: 2, failed: 1 });
+  assert.equal(partial?.type, "warning");
+  assert.match(partial?.text || "", /已同步 2 项.*另有 1 项未同步/);
+
+  const allFailed = formatAccountMigrationNotice({ attempted: 2, succeeded: 0, failed: 2 });
+  assert.equal(allFailed?.type, "warning");
+  assert.match(allFailed?.text || "", /2 项关注同步失败/);
+
+  const ok = formatAccountMigrationNotice({ attempted: 2, succeeded: 2, failed: 0 });
+  assert.equal(ok?.type, "success");
+  assert.match(ok?.text || "", /2 项关注同步至云端/);
+});
+
+test("landscape short viewports keep navigation/account accessible and floating prompts clear BackToTop", () => {
+  const globalsCss = readFileSync(path.join(WEB_ROOT, "app", "globals.css"), "utf8");
+  const directoryCss = readFileSync(path.join(WEB_ROOT, "app", "directory.css"), "utf8");
+  const communityPrompts = readFileSync(path.join(WEB_ROOT, "components", "community-prompts.tsx"), "utf8");
+  const layoutTsx = readFileSync(path.join(WEB_ROOT, "app", "layout.tsx"), "utf8");
+
+  // Both headers must scope tab-bar deduplication to the same (max-width: 960px) and (min-height: 461px) query.
+  assert.match(globalsCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.mobile-nav-tab-dup\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.mobile-tab-bar\s*\{/);
+  assert.match(directoryCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.directory-account\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.directory-mobile-menu \.directory-main-links\s*\{\s*display:\s*none;\s*\}/);
+
+  // CommunityPrompts must use the high floating offset so it does not cover BackToTop on mobile.
+  assert.match(communityPrompts, /floating-above-tabbar-high/);
+  // Default viewport fit stays intact so landscape notched devices are not clipped horizontally.
+  assert.doesNotMatch(layoutTsx, /viewportFit:\s*"cover"/);
 });
