@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowsDownUp, Flask, Plugs, User } from "@phosphor-icons/react";
+import { ArrowsDownUp, Flask, Plugs, User, Wrench } from "@phosphor-icons/react";
 import { activeMobileTab, getMobileTabs, type MobileTabId } from "@/lib/mobile-tabbar";
 
 type MobileTabBarProps = {
@@ -15,6 +15,7 @@ const TAB_ICONS: Record<MobileTabId, typeof ArrowsDownUp> = {
   quotes: ArrowsDownUp,
   relays: Plugs,
   lab: Flask,
+  tools: Wrench,
   account: User,
 };
 

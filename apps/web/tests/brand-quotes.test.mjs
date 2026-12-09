@@ -37,13 +37,41 @@ for (const site of ["pricememo", "aiprice", "aisi", "pricein", "openprice"]) {
     assert.match(result.stdout,/aria-haspopup="dialog"/);
     assert.doesNotMatch(result.stdout,/href="https:\/\/example.com\/item-5"/);
     assert.match(result.stdout,/Visible merchant/);
-    assert.match(result.stdout,/>去原站下单<svg/);
-    if (site === "pricememo" || site === "aiprice") {
+    if (site === "pricememo") {
+      assert.match(result.stdout,/<span class="quote-label-full">去原站下单<\/span><span class="quote-label-short" aria-hidden="true">下单<\/span><svg/);
       assert.match(result.stdout,/quote-market-table/);
       assert.match(result.stdout,/同款 <b\b[^>]*>2<\/b> 家/);
-      assert.match(result.stdout,/>商品详情<\/button>/);
+      assert.match(result.stdout,/<span class="quote-label-full">商品详情<\/span><span class="quote-label-short" aria-hidden="true">详情<\/span><\/button>/);
+    } else {
+      assert.match(result.stdout,/>去原站下单<svg/);
+      if (site === "aiprice") {
+        assert.match(result.stdout,/quote-market-table/);
+        assert.match(result.stdout,/同款 <b\b[^>]*>2<\/b> 家/);
+        assert.match(result.stdout,/>商品详情<\/button>/);
+      }
     }
     assert.match(result.stdout,/官方直充 \/ 代充/);
     assert.doesNotMatch(result.stdout,/66\.00|有货 · 999|<details/);
   });
 }
+
+test("pricememo standalone QuoteDetails never duplicates responsive short labels", () => {
+  const script = `
+    import React from 'react';
+    import {renderToStaticMarkup} from 'react-dom/server';
+    import {createRequire} from 'node:module';
+    const require=createRequire(import.meta.url);
+    const {QuoteDetails}=require('./components/brand-quotes.tsx');
+    const offer={id:9,shop_name:'Solo Shop',shop_token:'solo',original_name:'Pro Plan',delivery_type:'card_code',service_period:'unknown',warranty:'none',auto_delivery:true,price:'20.00',currency:'CNY',stock_status:'in_stock',stock_count:2,is_comparable:true,is_trusted_price:false,risk_flags:[],source_url:'https://example.com/item-9',source_platform_label:'Public source',observed_at:'2026-11-11T00:00:00Z'};
+    process.stdout.write(renderToStaticMarkup(React.createElement(QuoteDetails,{quote:{offer,slug:'chatgpt-pro-100',name:'ChatGPT Pro 100'},view:'description',filterQuery:'',standalone:true})));
+  `;
+  const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    env: { ...process.env, NEXT_PUBLIC_SITE_ID: "pricememo" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, />去原站下单<svg/);
+  assert.match(result.stdout, />价格偏离同类报价<\/span>/);
+  assert.doesNotMatch(result.stdout, /quote-label-short/);
+});

@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.133 无数据库结构迁移及 `crawler/`、`shared_http/` 变更，上线移动端底部 5 Tab（新增「工具」与 `/tools` 聚合页）、竖屏隐藏顶栏 `≡` 折叠菜单、移动端 3 行紧凑报价卡片重构、公开目录与快照过滤 `price <= 0` 报价，以及商品分类规则修复与 `reclassify_account_offers.py --include-manual` 选项。按标准流程暂停定时器、备份回滚点并重建 `api`、`source-detector`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变）；切换服务并核验 `/health` 与首页 `application-version` 后，使用新 `api` 镜像运行 `scripts/reclassify_account_offers.py --published-only` 预览并按核对结果重分类在售商品、同步刷新公开快照，确认公网无 `¥0.00` 报价且移动端 5 Tab、`/tools` 与 3 行报价卡正常渲染后恢复全部既有 systemd timer。
+
 v3.9.132 无数据库迁移、`pipeline/`、`crawler/` 或 `shared_http/` 变更，隐藏移动端 `/relays` 顶部冗余的 6 行商品品牌切换区（桌面端保留不变），让中转站内容首屏直出。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变），切换后验证 `/health`、首页 `application-version`、百度验证文件及移动端与桌面端 `/relays` 渲染，确认无异常后恢复全部既有 systemd timer。
 
 v3.9.131 无数据库迁移、`pipeline/`、`crawler/` 或 `shared_http/` 变更，上线移动端 App 式底部四 Tab 导航（`报价`/`中转站`/`实验室`/`我的`）、顶栏精简 `收录` 入口、折叠抽屉去重与横屏降级兜底、未登录 `/account` 本地工具聚合页及移动端半高紧凑报价卡片。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变），切换后验证 `/health`、首页 `application-version`、百度验证文件及移动端首页、报价目录、`/account` 与 `/relays` 渲染，确认无异常后恢复全部既有 systemd timer。

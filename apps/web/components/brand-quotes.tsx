@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Fire, Storefront, X } from "@phosphor-icons/react";
 import { SITE_ID } from "@/lib/brands";
-import { quoteBrand, quoteCategory, quoteInventory, quoteProductHref } from "@/lib/brand-quotes";
+import { quoteBrand, quoteCategory, quoteDelivery, quoteInventory, quotePeriod, quoteProductHref } from "@/lib/brand-quotes";
 import { money, exactTime, relativeTime } from "@/lib/format";
 import { WARRANTY_LABELS } from "@/lib/catalog";
 import { fetchGroupShopOffers } from "@/lib/group-offers";
@@ -19,9 +19,20 @@ type Activity = { window_days: number; end_at: string; items: { offer_id: number
 type QuoteActivity = { count: number; endAt: string } | null;
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
 const isMarketTable = SITE_ID === "pricememo" || SITE_ID === "aiprice";
+const isPrimaryMarket = SITE_ID === "pricememo";
 const MOBILE_SPONSOR_AFTER_OFFERS = 3;
 
-function Visit({ offer }: { offer: Offer }) {
+function ResponsiveLabel({ full, short }: { full: string; short: string }) {
+  if (!isPrimaryMarket) return <>{full}</>;
+  return (
+    <>
+      <span className="quote-label-full">{full}</span>
+      <span className="quote-label-short" aria-hidden="true">{short}</span>
+    </>
+  );
+}
+
+function Visit({ offer, compact = false }: { offer: Offer; compact?: boolean }) {
   if (!offer.source_url) return <span className="quote-no-link">暂无原站链接</span>;
   const recordClick = () => {
     void fetch(`${apiBase}/api/v1/offers/${offer.id}/click`, { method: "POST", credentials: "include", keepalive: true }).catch(() => {});
@@ -36,12 +47,14 @@ function Visit({ offer }: { offer: Offer }) {
     handleShopOutboundClick(event, visitTarget);
   }} onAuxClick={(event) => {
     handleShopOutboundAuxClick(event, visitTarget);
-  }} aria-label={`去原站下单：${offer.shop_name} · ${offer.original_name}（新窗口打开）`}>去原站下单<ArrowUpRight size={14} aria-hidden /></a>;
+  }} aria-label={`去原站下单：${offer.shop_name} · ${offer.original_name}（新窗口打开）`}>{compact ? <ResponsiveLabel full="去原站下单" short="下单" /> : "去原站下单"}<ArrowUpRight size={14} aria-hidden /></a>;
 }
 
-function Caution({ offer }: { offer: Offer }) {
+function Caution({ offer, compact = false }: { offer: Offer; compact?: boolean }) {
   if (offer.is_comparable && offer.is_trusted_price) return null;
-  return <span className="quote-caution">{!offer.is_comparable ? "相关商品 · 不直接比价" : "价格偏离同类报价"}</span>;
+  const full = !offer.is_comparable ? "相关商品 · 不直接比价" : "价格偏离同类报价";
+  const short = !offer.is_comparable ? "相关商品" : "偏离低价";
+  return <span className="quote-caution">{compact ? <ResponsiveLabel full={full} short={short} /> : full}</span>;
 }
 
 function Heat({ activity, grouped, failed }: { activity?: QuoteActivity; grouped: boolean; failed: boolean }) {
@@ -181,17 +194,39 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
       </span>
     </button>
   ) : null;
-  const identity = (quote: Quote) => <div className="quote-identity"><div className="quote-product-label">{quote.slug ? <Link prefetch={false} href={quoteProductHref(quote.slug, filterQuery)}>{quote.name || quoteBrand(quote.slug)}</Link> : <span>商品报价</span>}<span>{quoteCategory(quote.offer)}</span></div><h3>{quote.offer.original_name}</h3>{matchSnippet(quote)}<Caution offer={quote.offer} />{isMarketTable && <span className="quote-inline-shop">{shop(quote)}</span>}</div>;
+  const categoryMeta = (offer: Offer) => {
+    const period = quotePeriod(offer);
+    if (!isPrimaryMarket) return <span>{quoteCategory(offer)}</span>;
+    return (
+      <span className="quote-delivery-meta">
+        <span>{quoteDelivery(offer)}</span>
+        <span className={period.known ? "quote-period-known" : "quote-period-unknown"}> · {period.label}</span>
+      </span>
+    );
+  };
+  const identity = (quote: Quote) => <div className="quote-identity"><div className="quote-product-label">{quote.slug ? <Link prefetch={false} href={quoteProductHref(quote.slug, filterQuery)}>{quote.name || quoteBrand(quote.slug)}</Link> : <span>商品报价</span>}{categoryMeta(quote.offer)}</div><h3>{isPrimaryMarket ? <button type="button" className="quote-title-trigger" onClick={() => setSelected({ quote, view: "description" })}>{quote.offer.original_name}</button> : quote.offer.original_name}</h3>{matchSnippet(quote)}<Caution offer={quote.offer} compact />{isMarketTable && <span className="quote-inline-shop">{shop(quote)}</span>}</div>;
   const shop = (quote: Quote) => <Link prefetch={false} className="quote-shop" href={`/shops/${encodeURIComponent(quote.offer.shop_token)}`}>{quote.offer.shop_name}</Link>;
-  const stock = (quote: Quote) => <span className={`quote-stock ${quote.offer.stock_status === "in_stock" ? "is-available" : ""}`}>{quoteInventory(quote.offer).split(/(\d+)/).map((part, index) => index % 2 ? <b className="quote-stock-count" key={index}>{part}</b> : part)}</span>;
+  const stock = (quote: Quote) => {
+    const label = quoteInventory(quote.offer);
+    if (isPrimaryMarket && quote.offer.stock_status === "in_stock" && quote.offer.stock_count === null) {
+      return <span className="quote-stock is-available">有货<span className="quote-stock-unknown"> · 数量未提供</span></span>;
+    }
+    return <span className={`quote-stock ${quote.offer.stock_status === "in_stock" ? "is-available" : ""}`}>{label.split(/(\d+)/).map((part, index) => index % 2 ? <b className="quote-stock-count" key={index}>{part}</b> : part)}</span>;
+  };
   const heat = (quote: Quote) => <Heat activity={activity[quote.offer.id]} grouped={grouped} failed={heatFailed} />;
   const price = (quote: Quote) => <strong className="quote-price">{money(quote.offer.price, quote.offer.currency)}</strong>;
   const purchase = (quote: Quote) => quote.group && quote.group.shop_count > 1
-    ? <button type="button" className="quote-visit" onClick={() => setSelected({ quote, view: "shops" })} aria-haspopup="dialog" aria-label={`去原站下单：选择 ${quote.offer.original_name} 的店铺`}>去原站下单<Storefront size={14} aria-hidden /></button>
-    : <Visit offer={quote.offer} />;
+    ? <button type="button" className="quote-visit" onClick={() => setSelected({ quote, view: "shops" })} aria-haspopup="dialog" aria-label={`去原站下单：选择 ${quote.offer.original_name} 的店铺`}><ResponsiveLabel full="去原站下单" short="下单" /><Storefront size={14} aria-hidden /></button>
+    : <Visit offer={quote.offer} compact />;
   const more = (quote: Quote) => <button type="button" className={`quote-more${isMarketTable ? " quote-compare" : ""}`} onClick={() => setSelected({ quote, view: "shops" })} aria-label={`查看 ${quote.offer.original_name} 的同款店铺报价`}>{quote.group && quote.group.shop_count > 1 ? <>同款 <b className="quote-shop-count">{quote.group.shop_count}</b> 家</> : "商品详情"}</button>;
-  const details = (quote: Quote) => <button type="button" className="quote-more quote-details" onClick={() => setSelected({ quote, view: "description" })} aria-label={`查看 ${quote.offer.original_name} 的商品详情`}>商品详情</button>;
+  const details = (quote: Quote) => <button type="button" className="quote-more quote-details" onClick={() => setSelected({ quote, view: "description" })} aria-label={`查看 ${quote.offer.original_name} 的商品详情`}><ResponsiveLabel full="商品详情" short="详情" /></button>;
   const updated = (quote: Quote) => <time className="quote-updated" dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}更新</time>;
+  const mobileUpdated = (quote: Quote) => (
+    <span className="quote-mobile-meta">
+      <span aria-hidden="true">·</span>
+      <time dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}</time>
+    </span>
+  );
   let body: ReactNode;
   if (isMarketTable) {
     const mobileToolbarSponsor = contextAds?.toolbar;
@@ -203,7 +238,7 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
         <th scope="col">商品热度{SITE_ID === "pricememo" && <small title="最近 7 天访问原站次数，非销量">近 7 天访问</small>}</th>
         <th scope="col">来源</th>
       </tr></thead><tbody>{quotes.flatMap((quote, index) => {
-      const row = <tr key={quote.offer.id}><td>{identity(quote)}{updated(quote)}</td><td>{shop(quote)}<small>{quote.offer.source_platform_label}</small></td><td>{price(quote)}</td><td>{stock(quote)}</td><td>{heat(quote)}</td><td><div className="quote-market-actions">{purchase(quote)}{quote.group && quote.group.shop_count > 1 && more(quote)}{details(quote)}</div></td></tr>;
+      const row = <tr key={quote.offer.id}><td>{identity(quote)}{updated(quote)}</td><td>{shop(quote)}{isPrimaryMarket && mobileUpdated(quote)}<small>{quote.offer.source_platform_label}</small></td><td>{price(quote)}</td><td>{stock(quote)}</td><td>{heat(quote)}</td><td><div className="quote-market-actions">{purchase(quote)}{quote.group && quote.group.shop_count > 1 && more(quote)}{details(quote)}</div></td></tr>;
       if (mobileToolbarSponsor && index === sponsorInsertAfter) {
         return [
           row,

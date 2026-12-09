@@ -281,6 +281,7 @@ def _export_public_snapshot(
                     Offer.product_id == product.id,
                     Offer.active == True,
                     Offer.approved == True,
+                    or_(Offer.price.is_(None), Offer.price > 0),
                     Shop.is_visible == True,
                     Shop.status != "closed",
                     # Keep parity with the public catalog: hidden offers must not

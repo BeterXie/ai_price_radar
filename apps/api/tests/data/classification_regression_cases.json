@@ -564,16 +564,16 @@
     "category": "G / Codex接码",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "chatgpt-access-service",
-    "group": "catalog-chatgpt-access-service"
+    "expected_slug": "chatgpt-account",
+    "group": "free-account-in-sms-category"
   },
   {
     "title": "【自营】G Free -未接🐎（ic/outlook邮箱)—可生图可冲plus",
     "category": "G / Codex接码",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "chatgpt-access-service",
-    "group": "catalog-chatgpt-access-service"
+    "expected_slug": "chatgpt-account",
+    "group": "free-account-in-sms-category"
   },
   {
     "title": "GFree-iCloud邮箱账号【已注册】 【未绑手机号】 【网页生图】 【一号一住宅ip】已售88W+",
@@ -676,16 +676,16 @@
     "category": "GPT",
     "description": "",
     "source_platform": "yunmao",
-    "expected_slug": "chatgpt-plus",
-    "group": "catalog-chatgpt-plus"
+    "expected_slug": null,
+    "group": "non-product-bot-excluded"
   },
   {
     "title": "codex接美国马丨单次",
     "category": "Plus成品号",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "chatgpt-plus",
-    "group": "catalog-chatgpt-plus"
+    "expected_slug": "chatgpt-access-service",
+    "group": "sms-service-in-account-category"
   },
   {
     "title": "【Plus成品号】Pix未绑定手机 保1小时 张密2FA邮URL",

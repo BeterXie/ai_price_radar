@@ -641,8 +641,8 @@ def test_sub_yuan_prices_sort_consistently_across_public_pages(slug, platform, n
             ))
         _publish_offers(db)
 
-        expected_groups = [Decimal("0.00"), Decimal("0.22"), Decimal("0.50"), Decimal("8.00"), None]
-        expected_offers = [Decimal("0.00"), Decimal("0.22"), Decimal("0.50"), Decimal("2.00"), Decimal("8.00"), None]
+        expected_groups = [Decimal("0.22"), Decimal("0.50"), Decimal("8.00"), None]
+        expected_offers = [Decimal("0.22"), Decimal("0.50"), Decimal("2.00"), Decimal("8.00"), None]
         detail = get_product_detail(db, slug)
         assert detail is not None
         assert [group.representative.price for group in detail.offer_groups] == expected_groups
@@ -655,21 +655,21 @@ def test_sub_yuan_prices_sort_consistently_across_public_pages(slug, platform, n
         catalog, total, offer_total, *_ = get_catalog_group_page(
             db, product_slug=slug, offset=0, limit=10, filters=OfferFilters(),
         )
-        assert total == 5 and offer_total == 6
+        assert total == 4 and offer_total == 5
         assert [group.representative.price for group in catalog] == expected_groups
         assert [group.lowest_price for group in catalog] == expected_groups
-        assert catalog[2].highest_price == Decimal("2.00")
-        assert catalog[2].representative.low_price_warning
+        assert catalog[1].highest_price == Decimal("2.00")
+        assert catalog[1].representative.low_price_warning
 
         page, total, offer_total = get_product_group_page(
-            db, product.id, offset=2, limit=2, filters=OfferFilters(),
+            db, product.id, offset=1, limit=2, filters=OfferFilters(),
         )
-        assert total == 5 and offer_total == 6
-        assert [group.representative.price for group in page] == expected_groups[2:4]
+        assert total == 4 and offer_total == 5
+        assert [group.representative.price for group in page] == expected_groups[1:3]
         catalog_page, *_ = get_catalog_group_page(
-            db, product_slug=slug, offset=2, limit=2, filters=OfferFilters(),
+            db, product_slug=slug, offset=1, limit=2, filters=OfferFilters(),
         )
-        assert [group.representative.price for group in catalog_page] == expected_groups[2:4]
+        assert [group.representative.price for group in catalog_page] == expected_groups[1:3]
 
         expanded = get_group_offers(db, slug, "shared")
         assert expanded is not None
@@ -805,3 +805,63 @@ def test_group_lowest_price_matches_lowest_in_stock_and_group_offers_sorted_by_p
 
         historical_group_offers = get_group_offers(db, product.slug, group_fp, snapshot_id=empty_old_snapshot.id)
         assert historical_group_offers == []
+
+
+def test_zero_price_offers_excluded_from_public_catalog_and_shops():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        product = Product(slug="chatgpt-plus", platform="OpenAI", display_name="ChatGPT Plus")
+        zero_shop = Shop(token="zero-only-shop", name="Zero Shop", source_url="https://zero.example")
+        paid_shop = Shop(token="paid-shop", name="Paid Shop", source_url="https://paid.example")
+        db.add_all([product, zero_shop, paid_shop])
+        db.flush()
+
+        for shop, key, price in (
+            (zero_shop, "zero-item", Decimal("0.00")),
+            (paid_shop, "paid-zero-item", Decimal("0.00")),
+            (paid_shop, "paid-neg-item", Decimal("-1.00")),
+            (paid_shop, "paid-real-item", Decimal("99.00")),
+        ):
+            raw = RawProduct(
+                shop_id=shop.id,
+                source_product_key=key,
+                original_name=f"Offer {key}",
+                first_seen_at=now,
+                last_seen_at=now,
+            )
+            db.add(raw)
+            db.flush()
+            db.add(Offer(
+                raw_product_id=raw.id,
+                product_id=product.id,
+                shop_id=shop.id,
+                price=price,
+                stock_status="in_stock",
+                stock_count=10,
+                currency="CNY",
+                delivery_type="finished_account",
+                is_comparable=True,
+                item_fingerprint=key,
+                source_url=f"https://example.com/{key}",
+                observed_at=now,
+            ))
+        _publish_offers(db)
+
+        detail = get_product_detail(db, "chatgpt-plus")
+        assert detail is not None
+        assert [g.representative.price for g in detail.offer_groups] == [Decimal("99.00")]
+
+        tokens = list_public_shop_tokens(db)
+        assert tokens == ["paid-shop"]
+
+        from app.services.catalog import list_public_shops
+        shops_page = list_public_shops(db)
+        assert [s.token for s in shops_page.items] == ["paid-shop"]
+        assert shops_page.items[0].offer_count == 1
+
+        shop_detail = get_shop_detail(db, "paid-shop")
+        assert shop_detail is not None
+        assert [o.price for o in shop_detail.offers] == [Decimal("99.00")]
+        assert shop_detail.products[0].offer_count == 1

@@ -850,6 +850,7 @@ def meta(db: Session = Depends(get_db)) -> MetaResponse:
         Offer.active.is_(True),
         Offer.approved.is_(True),
         (Offer.hidden_reason.is_(None) | (func.trim(Offer.hidden_reason) == "")),
+        (Offer.price.is_(None) | (Offer.price > 0)),
         Shop.is_visible.is_(True),
         Product.is_visible.is_(True),
         Offer.observed_at >= datetime.now(timezone.utc) - timedelta(hours=settings.stale_offer_hours),

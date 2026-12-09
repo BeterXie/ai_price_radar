@@ -189,6 +189,18 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
 .brand-quotes-pricememo .quote-market-table tbody tr { height: 98px; }
 .brand-quotes-pricememo .quote-market-table td { border-top: 0; border-bottom: 1px solid var(--line); }
 .brand-quotes-pricememo .quote-identity h3 { color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.55; }
+.brand-quotes-pricememo .quote-title-trigger {
+  all: unset;
+  display: inline;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+.brand-quotes-pricememo .quote-title-trigger:hover { text-decoration: underline; text-underline-offset: 3px; }
+.brand-quotes-pricememo .quote-title-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.quote-label-short { display: none; }
+.brand-quotes-pricememo .quote-mobile-meta { display: none; }
 .brand-quotes-pricememo .quote-product-label { margin-bottom: 4px; }
 .brand-quotes-pricememo .quote-shop { font-size: 13px; }
 .brand-quotes-pricememo .quote-market-table .quote-price { font-size: 21px; color: var(--ink); font-weight: 650; }
@@ -244,6 +256,7 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
     white-space: nowrap;
   }
   .directory-mobile-submit[aria-current="page"] { border-color: var(--ink); background: var(--subtle); }
+  .directory-mobile-menu { display: none; }
   .directory-mobile-menu .directory-main-links { display: none; }
   .directory-mobile-menu .directory-alert-links { margin-top: 0; }
 }
@@ -276,66 +289,170 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
   .brand-quotes-pricememo .quote-market-table tbody tr {
     height: auto;
     min-height: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 8px;
-    padding: 8px 2px;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-rows: auto auto auto;
+    gap: 5px 6px;
+    padding: 10px 2px;
   }
   .brand-quotes-pricememo .quote-market-table td { border: 0; }
-  .brand-quotes-pricememo .quote-market-table td:first-child { grid-column: 1; grid-row: 1; min-width: 0; }
-  .brand-quotes-pricememo .quote-product-label {
-    flex-wrap: nowrap;
-    margin-bottom: 2px;
-    gap: 6px;
-    font-size: 10.5px;
-    line-height: 1.25;
-    white-space: nowrap;
+  .brand-quotes-pricememo .quote-market-table .quote-label-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
     overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
-  .brand-quotes-pricememo .quote-product-label > a { flex-shrink: 0; }
-  .brand-quotes-pricememo .quote-product-label > span { overflow: hidden; text-overflow: ellipsis; }
+  .brand-quotes-pricememo .quote-market-table .quote-label-short { display: inline; }
+  .brand-quotes-pricememo .quote-heat-label { display: none; }
+  .brand-quotes-pricememo .quote-period-unknown { display: none; }
+  .brand-quotes-pricememo .quote-stock-unknown { display: none; }
+  .brand-quotes-pricememo .quote-market-table td:first-child {
+    grid-column: 1 / 4;
+    grid-row: 1 / 3;
+    min-width: 0;
+  }
+  .brand-quotes-pricememo .quote-market-table td:first-child > .quote-updated { display: none; }
+  .brand-quotes-pricememo .quote-identity {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
   .brand-quotes-pricememo .quote-identity h3 {
-    font-size: 13px;
+    order: 1;
+    flex: 1 0 100%;
+    font-size: 14px;
+    font-weight: 620;
     line-height: 1.32;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .brand-quotes-pricememo .quote-caution { margin-top: 2px; font-size: 10px; line-height: 1.25; }
-  .brand-quotes-pricememo .quote-market-table .quote-updated { margin-top: 2px; font-size: 10px; line-height: 1.25; }
-  .brand-quotes-pricememo .quote-market-table td:nth-child(3) { grid-column: 2; grid-row: 1; align-self: start; text-align: right; }
-  .brand-quotes-pricememo .quote-market-table .quote-price { font-size: 17.5px; line-height: 1.2; }
+  .brand-quotes-pricememo .quote-product-label {
+    order: 2;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    margin-bottom: 0;
+    gap: 5px;
+    max-width: 100%;
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .brand-quotes-pricememo .quote-product-label > a {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--subtle);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .brand-quotes-pricememo .quote-product-label > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-quotes-pricememo .quote-caution {
+    order: 3;
+    display: inline-flex;
+    align-items: center;
+    margin-top: 0;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  .brand-quotes-pricememo .quote-match-snippet {
+    order: 4;
+    flex: 1 0 100%;
+  }
+  .brand-quotes-pricememo .quote-market-table td:nth-child(3) {
+    grid-column: 4;
+    grid-row: 1;
+    align-self: start;
+    text-align: right;
+  }
+  .brand-quotes-pricememo .quote-market-table .quote-price {
+    font-size: 18.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .brand-quotes-pricememo .quote-market-table td:nth-child(4) {
+    grid-column: 4;
+    grid-row: 2;
+    align-self: start;
+    text-align: right;
+  }
+  .brand-quotes-pricememo .quote-stock {
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .brand-quotes-pricememo .quote-stock-count { font-size: 11px; }
   .brand-quotes-pricememo .quote-market-table td:nth-child(2) {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
     display: flex;
-    align-items: baseline;
-    gap: 6px;
+    align-items: center;
+    gap: 4px;
     min-width: 0;
+    overflow: hidden;
+    font-size: 11px;
+    color: var(--muted);
   }
   .brand-quotes-pricememo .quote-shop {
     min-width: 0;
-    font-size: 12px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
     line-height: 1.3;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .brand-quotes-pricememo .quote-market-table td:nth-child(2) > small {
-    display: inline;
+  .brand-quotes-pricememo .quote-mobile-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     flex-shrink: 0;
-    margin-top: 0;
-    font-size: 10px;
-    line-height: 1.3;
+    font-size: 11px;
+    color: var(--muted);
     white-space: nowrap;
   }
-  .brand-quotes-pricememo .quote-market-table td:nth-child(4) { grid-column: 2; grid-row: 2; align-self: center; text-align: right; }
-  .brand-quotes-pricememo .quote-stock { font-size: 11px; line-height: 1.25; }
-  .brand-quotes-pricememo .quote-stock-count { font-size: 11.5px; }
-  .brand-quotes-pricememo .quote-market-table td:nth-child(5) { grid-column: 1; grid-row: 3; align-self: center; text-align: left; }
-  .brand-quotes-pricememo .quote-market-table .quote-heat[data-has-value="true"] b { margin-left: 3px; font-size: 11.5px; }
-  .brand-quotes-pricememo .quote-market-table td:last-child {
+  .brand-quotes-pricememo .quote-market-table td:nth-child(2) > small { display: none; }
+  .brand-quotes-pricememo .quote-market-table td:nth-child(5) {
     grid-column: 2;
+    grid-row: 3;
+    align-self: center;
+    text-align: left;
+  }
+  .brand-quotes-pricememo .quote-market-table .quote-heat {
+    gap: 2px;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .brand-quotes-pricememo .quote-market-table .quote-heat[data-has-value="true"] b {
+    margin-left: 1px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .brand-quotes-pricememo .quote-market-table .quote-heat[data-has-value="false"] {
+    display: none;
+  }
+  .brand-quotes-pricememo .quote-market-table td:last-child {
+    grid-column: 3 / 5;
     grid-row: 3;
     display: flex;
     flex-direction: row;
@@ -346,28 +463,39 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
     width: auto;
     max-width: none;
     flex-wrap: nowrap;
-    gap: 5px;
+    gap: 3px;
   }
   .brand-quotes-pricememo .quote-market-actions > .quote-visit,
   .brand-quotes-pricememo .quote-market-actions > .quote-no-link {
     flex-basis: auto;
     order: 3;
-    min-height: 28px;
-    padding: 0 9px;
+    min-height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
     font-size: 11.5px;
+    font-weight: 600;
+    gap: 2px;
   }
   .brand-quotes-pricememo .quote-market-actions .quote-compare {
     flex: none;
     order: 1;
-    min-height: 28px;
-    padding: 0 6px;
+    min-height: 26px;
+    padding: 0 5px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--subtle);
+    color: var(--muted);
     font-size: 11px;
   }
   .brand-quotes-pricememo .quote-market-actions .quote-details {
     flex: none;
     order: 2;
-    min-height: 28px;
+    min-height: 26px;
     padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
     font-size: 11px;
   }
   .brand-quotes-pricememo .quote-market-table tbody tr.quote-mobile-sponsor-row {

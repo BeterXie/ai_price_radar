@@ -1413,6 +1413,7 @@ table { font-variant-numeric: tabular-nums; }
   }
   .submit-label-full { display: none; }
   .submit-label-short { display: inline; }
+  html[data-brand="pricememo"] .header-mobile-menu { display: none; }
   .mobile-nav-tab-dup { display: none; }
   .mobile-nav-panel {
     max-height: calc(100dvh - 80px - var(--mobile-tabbar-h));
@@ -1437,7 +1438,9 @@ table { font-variant-numeric: tabular-nums; }
     align-items: center;
     justify-content: center;
     gap: 2px;
+    min-width: 0;
     min-height: 52px;
+    padding: 0 2px;
     border-radius: 10px;
     color: var(--muted);
     font-size: 11px;
