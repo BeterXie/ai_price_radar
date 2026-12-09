@@ -114,12 +114,17 @@ test("formatAccountMigrationNotice reports success, partial failure, full failur
 test("landscape short viewports keep navigation/account accessible and floating prompts clear BackToTop", () => {
   const globalsCss = readFileSync(path.join(WEB_ROOT, "app", "globals.css"), "utf8");
   const directoryCss = readFileSync(path.join(WEB_ROOT, "app", "directory.css"), "utf8");
+  const relayCatalogTsx = readFileSync(path.join(WEB_ROOT, "components", "relay-catalog-page.tsx"), "utf8");
   const communityPrompts = readFileSync(path.join(WEB_ROOT, "components", "community-prompts.tsx"), "utf8");
   const layoutTsx = readFileSync(path.join(WEB_ROOT, "app", "layout.tsx"), "utf8");
 
   // Both headers must scope tab-bar deduplication to the same (max-width: 960px) and (min-height: 461px) query.
   assert.match(globalsCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.mobile-nav-tab-dup\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.mobile-tab-bar\s*\{/);
   assert.match(directoryCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.directory-account\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.directory-mobile-menu \.directory-main-links\s*\{\s*display:\s*none;\s*\}/);
+
+  // Mobile relays page hides the multi-row product brand switcher (already reachable via bottom 报价 tab / drawer).
+  assert.match(relayCatalogTsx, /className="relay-brand-switcher /);
+  assert.match(directoryCss, /@media \(max-width: 960px\)[\s\S]*?\.relay-brand-switcher\s*\{\s*display:\s*none;\s*\}/);
 
   // CommunityPrompts must use the high floating offset so it does not cover BackToTop on mobile.
   assert.match(communityPrompts, /floating-above-tabbar-high/);
