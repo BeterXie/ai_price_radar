@@ -2,6 +2,16 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.130] - 2026-12-09
+
+- Add transparent, per-metric shop trust signals (`店铺信号`) with sample counts and zero black-box scoring or ranking impact: new `signals` payload on `/api/v1/shops/{token}` and `/api/v1/offers/{offer_id}`, dedicated breakdown on `/shops/[token]`, compact one-line summary on `/offers/[offerId]`, and full metric definitions on `/methodology#shop-signals`.
+- Tighten product/brand classification accuracy (`classifier.py` and `account_plans.py`) for obfuscated Grok/GPT listings, XAI, MUSE, dollar credit codes, plan-quota phrasing, and KYC verification, backed by a 267+ case production-sampled regression suite (`test_classification_regression.py`).
+- Add Subscription vs API monthly cost calculator (`/tools/cost-calculator`) comparing official subscriptions, 1-month trusted third-party account quotes, official pay-as-you-go API pricing, and live API relay group ratios & measured 24h cache rates with break-even volume calculation and shareable URL state.
+- Add auto-generated Beijing-time weekly market reports (`GET /api/v1/reports/weekly` and `GET /api/v1/reports/weekly/{week}`, `/reports`, `/reports/[week]`, sitemap/navigation links) and replace the empty `/articles` state with recent weekly market reports.
+- Enable one-click anonymous price alerts on product pages (`ProductWorkspace` + `WatchButton`) with inline target-price editing, unified cross-page cloud migration (`migrateAnonymousWatchlistToCloudDetailed`) serialized with Web Locks, and safe concurrent-tab edit reconciliation.
+- Add lazily loaded 30-day relay health history and outage/candy-degradation incident timelines (`GET /api/v1/relays/{station_id}/history` and `/api/v1/sites/{site}/relays/{station_id}/history`) inside expanded relay cards.
+- Fix mobile and desktop UX issues: move mobile sponsor slots below the first 3 offers on `/products*` and below shop quotes on `/offers/[offerId]`; add scroll-rail edge fade cues (`CatalogScrollNav`); fix blank `LLMPort` sponsor icon via eager-loaded `SponsorLogo` with fallback; add `/relays` Suspense loading skeleton, retry fallback, and 10s fetch timeout; remove duplicate `<main>` landmarks on `/alerts` and `/skills` loading states; prevent 390px header/notice/search truncation; eliminate desktop `/relays` `.filter-rail` scrollbar and offer-table stock column wrapping; and replace the header `"账户"` -> `"登录"` hydration flash with a neutral pending skeleton pill.
+
 ## [3.9.129] - 2026-12-08
 
 - Stop dead/unreachable relay icon retry storms from blocking API concurrency slots: raise `relay_icons` negative cache TTL from 30s to 15 minutes (`clear_relay_icon_cache` on admin/self-service relay updates), tighten per-icon fetch/queue timeouts (`6s` total / `3s` request / `2s` slot wait), and cap `RelayStationIcon` client retries to a single delayed attempt.
