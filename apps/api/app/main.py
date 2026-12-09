@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import weakref
 from contextlib import asynccontextmanager
 from contextlib import suppress
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -18,7 +20,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.125"
+VERSION = "3.9.130"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,11 @@ async def _privacy_cleanup_loop(session_factory) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Ensure AnyIO always has substantial spare worker threads above
+    # api_max_concurrent_requests so DB session teardown (db.close()) never
+    # stalls behind queued incoming requests.
+    limiter = anyio.to_thread.current_default_thread_limiter()
+    limiter.total_tokens = max(int(limiter.total_tokens), int(settings.api_worker_threads))
     validate_api_runtime_settings(settings)
     Base.metadata.create_all(bind=engine)
     from .services.db_migration import ensure_db_schema
@@ -113,14 +120,6 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/openapi.json" if settings.api_docs_enabled else None,
 )
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[settings.web_origin],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Total-Count"],
-)
 app.include_router(public.router)
 app.include_router(public_feed.router)
 app.include_router(auth.router)
@@ -133,7 +132,100 @@ app.include_router(collectors.router)
 app.include_router(internal.detector_router)
 app.include_router(discovery.router)
 app.include_router(discovery.runs_router)
+_UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/collectors/")
+
+
+class _LoopConcurrencyGate:
+    __slots__ = ("sem", "max_pending", "pending")
+
+    def __init__(self, limit: int) -> None:
+        self.sem = asyncio.Semaphore(limit)
+        # Allow up to `limit` active + `2 * limit` queued public requests before
+        # immediately shedding excess load, keeping uvicorn open for /health and
+        # internal/admin/collector control paths.
+        self.max_pending = limit * 3
+        self.pending = 0
+
+
+class _PublicConcurrencyGuardMiddleware:
+    """Cap concurrent and queued public requests asynchronously on the event loop.
+
+    Requests beyond the active budget wait as coroutines (0 OS threads, 0 DB
+    connections) up to a bounded queue cap and fail fast with HTTP 503 instead
+    of exhausting AnyIO worker threads and starving ``get_db()`` teardown into
+    an ``idle in transaction`` livelock.
+    """
+
+    def __init__(self, app):
+        self.app = app
+        self._gates: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _LoopConcurrencyGate] = (
+            weakref.WeakKeyDictionary()
+        )
+
+    def _gate(self) -> _LoopConcurrencyGate:
+        loop = asyncio.get_running_loop()
+        gate = self._gates.get(loop)
+        if gate is None:
+            limit = max(1, int(get_settings().api_max_concurrent_requests))
+            gate = _LoopConcurrencyGate(limit)
+            self._gates[loop] = gate
+        return gate
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        if path == "/health" or path.startswith(_UNGATED_PREFIXES):
+            await self.app(scope, receive, send)
+            return
+        gate = self._gate()
+        if gate.pending >= gate.max_pending:
+            response = JSONResponse(
+                status_code=503,
+                content={"detail": "Service temporarily busy, please retry shortly."},
+                headers={"Retry-After": "6"},
+            )
+            await response(scope, receive, send)
+            return
+        gate.pending += 1
+        acquired = False
+        wait_seconds = float(get_settings().api_concurrency_wait_seconds)
+        try:
+            try:
+                async with asyncio.timeout(wait_seconds):
+                    await gate.sem.acquire()
+                    acquired = True
+            except TimeoutError:
+                if acquired:
+                    gate.sem.release()
+                    acquired = False
+                response = JSONResponse(
+                    status_code=503,
+                    content={"detail": "Service temporarily busy, please retry shortly."},
+                    headers={"Retry-After": "6"},
+                )
+                await response(scope, receive, send)
+                return
+            await self.app(scope, receive, send)
+        finally:
+            if acquired:
+                gate.sem.release()
+            gate.pending -= 1
+
+
+# Starlette executes middleware added last as outermost; register CORS last so
+# 503 overload responses and preflight OPTIONS requests still receive CORS headers.
+app.add_middleware(_PublicConcurrencyGuardMiddleware)
 discovery.register_discovery_payload_guard(app)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.web_origin],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Total-Count"],
+)
 
 
 @app.exception_handler(RequestValidationError)
@@ -153,5 +245,5 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok", "version": VERSION}

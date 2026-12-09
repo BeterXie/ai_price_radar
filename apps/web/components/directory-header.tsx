@@ -11,6 +11,8 @@ import {
 import { alertView } from "@/lib/alert-report";
 import { BRAND } from "@/lib/brands";
 import { GITHUB_REPOSITORY_URL } from "@/lib/community";
+import { COST_CALCULATOR_PATH } from "@/lib/cost-calculator";
+import { REPORTS_PATH } from "@/lib/weekly-report";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type HeaderProps = {
@@ -56,6 +58,8 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
   const utilityLinks = [
     { href: "/tools/2fa", label: "2FA 验证器" },
     { href: "/compare", label: "模型对比" },
+    { href: COST_CALCULATOR_PATH, label: "订阅 vs API 计算器" },
+    { href: REPORTS_PATH, label: "价格周报" },
     { href: "/guides", label: "购买指南" },
     { href: "/methodology", label: "数据方法" },
     ...(advertiseEnabled ? [{ href: "/advertise", label: "商务合作" }] : []),

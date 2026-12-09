@@ -20,11 +20,11 @@ import {
 import type { CatalogResponse, ProductCard } from "@/lib/types";
 import { money, relativeTime } from "@/lib/format";
 import {
+  migrateAnonymousWatchlistToCloudDetailed,
   normalizeWatchThreshold,
   readAnonymousWatchlist,
   readUserWatchlist,
   WATCHLIST_EVENT,
-  watchItemsToMigrate,
   type WatchItem,
   writeAnonymousWatchlist,
   writeUserWatchlist,
@@ -34,7 +34,6 @@ import {
   deleteUserSubscription,
   fetchAuthMe,
   fetchUserSubscriptions,
-  saveUserSubscription,
   updateUserSubscription,
   type UserSubscriptionItem,
 } from "@/lib/auth-client";
@@ -86,49 +85,32 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
       const auth = await fetchAuthMe();
       if (generation !== loadGeneration.current) return;
       if (auth.authenticated && auth.user) {
-        let cloudData = await fetchUserSubscriptions();
+        const migration = await migrateAnonymousWatchlistToCloudDetailed();
         if (generation !== loadGeneration.current) return;
 
-        const local = readAnonymousWatchlist();
-        const toMigrate = watchItemsToMigrate(local, cloudData.items);
+        const cloudData = await fetchUserSubscriptions();
+        if (generation !== loadGeneration.current) return;
 
-        if (toMigrate.length > 0) {
-          const results: boolean[] = [];
-          for (const item of toMigrate) {
-            try {
-              await saveUserSubscription({
-                product_slug: item.slug,
-                target_price: item.threshold || null,
-                notify_email: true,
-                notify_bot: true,
-              });
-              results.push(true);
-            } catch {
-              results.push(false);
-            }
-          }
-          if (generation !== loadGeneration.current) return;
-          const succeeded = results.filter(Boolean).length;
-          writeAnonymousWatchlist(toMigrate.filter((_, index) => !results[index]));
-          cloudData = await fetchUserSubscriptions();
-          if (generation !== loadGeneration.current) return;
-          const failedCount = toMigrate.length - succeeded;
-          if (succeeded > 0) {
+        if (migration.error) {
+          setActionNotice({
+            type: "warning",
+            text: "本地暂存的关注商品暂时无法自动同步，仍保留在当前浏览器中，请稍后刷新重试。",
+          });
+        } else if (migration.attempted > 0) {
+          if (migration.succeeded > 0) {
             setActionNotice({
-              type: failedCount > 0 ? "warning" : "success",
+              type: migration.failed > 0 ? "warning" : "success",
               text:
-                failedCount > 0
-                  ? `已同步 ${succeeded} 个关注商品至云端，${failedCount} 个失败（已保留在本地，可稍后重试）。`
-                  : `已自动将您浏览器中暂存的 ${succeeded} 个关注商品同步至云端！`,
+                migration.failed > 0
+                  ? `已同步 ${migration.succeeded} 个关注商品至云端，${migration.failed} 个失败（已保留在本地，可稍后重试）。`
+                  : `已自动将您浏览器中暂存的 ${migration.succeeded} 个关注商品同步至云端！`,
             });
           } else {
             setActionNotice({
               type: "warning",
-              text: `同步失败，${failedCount} 个本地关注商品仍保留在浏览器中，请稍后重试。`,
+              text: `同步失败，${migration.failed} 个本地关注商品仍保留在浏览器中，请稍后重试。`,
             });
           }
-        } else if (local.length > 0) {
-          writeAnonymousWatchlist([]);
         }
 
         setAuthenticated(true);

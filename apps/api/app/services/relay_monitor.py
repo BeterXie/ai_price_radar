@@ -278,12 +278,16 @@ def _measure_completion(station: RelayStation | ProbeTarget, key: str, *, client
 
 def probe_relay(db: Session, station: RelayStation | ProbeTarget, *, client=None, usage_client=None) -> RelayProbeResult | None:
     """Score only the warmup, then measure an identical input's cache reads."""
-    if isinstance(station, ProbeTarget) and db.scalar(select(RelayStation.id).where(
-        RelayStation.id == station.id, RelayStation.monitor_revision == station.monitor_revision,
-        RelayStation.is_enabled.is_(True), RelayStation.review_status == "approved",
-        RelayStation.monitor_enabled.is_(True),
-    )) is None:
-        return None
+    if isinstance(station, ProbeTarget):
+        if db.scalar(select(RelayStation.id).where(
+            RelayStation.id == station.id, RelayStation.monitor_revision == station.monitor_revision,
+            RelayStation.is_enabled.is_(True), RelayStation.review_status == "approved",
+            RelayStation.monitor_enabled.is_(True),
+        )) is None:
+            db.rollback()
+            return None
+        # Release the DB transaction/connection before multi-second external HTTPS probes.
+        db.rollback()
     checked_at = datetime.now(timezone.utc)
     try:
         key = decrypt_secret(station.encrypted_api_key)

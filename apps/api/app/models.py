@@ -4,10 +4,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, false, true, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, event, false, inspect as sa_inspect, true, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
+from .services.offer_text import extract_raw_description
 
 
 def utcnow() -> datetime:
@@ -102,11 +103,25 @@ class RawProduct(Base):
     original_category: Mapped[str] = mapped_column(Text, default="")
     source_url: Mapped[str] = mapped_column(Text, default="")
     raw_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    description_text: Mapped[str] = mapped_column(Text, default="", server_default="")
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     shop: Mapped[Shop] = relationship(back_populates="raw_products")
     offer: Mapped[Offer | None] = relationship(back_populates="raw_product", uselist=False)
+
+
+@event.listens_for(RawProduct, "before_insert")
+def _sync_raw_product_description_on_insert(_mapper, _connection, target: RawProduct) -> None:
+    if not target.description_text and target.raw_json:
+        target.description_text = extract_raw_description(target.raw_json)
+
+
+@event.listens_for(RawProduct, "before_update")
+def _sync_raw_product_description_on_update(_mapper, _connection, target: RawProduct) -> None:
+    state = sa_inspect(target)
+    if state.attrs.raw_json.history.has_changes() and not state.attrs.description_text.history.has_changes():
+        target.description_text = extract_raw_description(target.raw_json)
 
 
 class Offer(Base):
@@ -152,6 +167,15 @@ class Offer(Base):
 
 class OfferHistory(Base):
     __tablename__ = "offer_history"
+    __table_args__ = (
+        Index(
+            "ix_offer_history_offer_currency_observed",
+            "offer_id",
+            "currency",
+            "observed_at",
+            postgresql_include=("price", "stock_status"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id", ondelete="CASCADE"), index=True)
@@ -622,6 +646,7 @@ class OfferClick(Base):
     __tablename__ = "offer_clicks"
     __table_args__ = (
         Index("ix_offer_clicks_shop_created", "shop_id", "created_at"),
+        Index("ix_offer_clicks_offer_created", "offer_id", "created_at"),
         Index("ix_offer_clicks_ip_dedup", "offer_id", "ip_hash", "created_at"),
     )
 

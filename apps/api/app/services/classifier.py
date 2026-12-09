@@ -189,8 +189,13 @@ COMPARABLE_DELIVERY_TYPES = {
 }
 
 
+# Merchants hide brand names with zero-width characters or full-width Latin.
+INVISIBLE_CHARS_RE = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
+FULLWIDTH_ALNUM = {code: code - 0xFEE0 for code in range(0xFF10, 0xFF5B) if chr(code).isalnum()}
+
+
 def normalize_title(value: str) -> str:
-    value = str(value or "").casefold()
+    value = INVISIBLE_CHARS_RE.sub("", str(value or "")).translate(FULLWIDTH_ALNUM).casefold()
     value = re.sub(r"[\s_\-—|/\\]+", " ", value)
     return re.sub(r"\s+", " ", value).strip()
 
@@ -232,8 +237,8 @@ def _classify_auxiliary_identity(
         return None
     if brand in {"chatgpt", "codex"} and "企业邮箱" not in title_text and re.search(r"(?<![a-z])(?:\d+\s*x\s*)?(?:team|business|plus|pro|go|k12)(?![a-z])", title_text):
         return None
-    title = re.split(r"附赠|附带|赠送|兼送|附(?=[a-z])|可用于|适用于|用于|支持|只保证|注册.{0,20}专用", title_text, maxsplit=1)[0]
-    primary_brand = _first_title_brand(title)
+    title = re.split(r"附赠|附带|赠送|兼送|附(?=[a-z])|可用于|适用于|用于|支持|只保证|[【\[(（][^】\])）]{0,20}注册.{0,20}专用|注册.{0,20}专用", title_text, maxsplit=1)[0]
+    primary_brand = _first_title_brand(_strip_exclusions(title))
     account = _contains(title, ["成品", "账密", "普号", "老号", "白号", "账号密码"]) or bool(re.search(r"成\s*品(?:账)?号", title))
     email_product = _contains(title, ["邮箱", "邮件", "email"])
     phone_service = _contains(title, ["实卡", "手机号", "手机验证", "短信", "换号"]) or bool(
@@ -346,7 +351,80 @@ def _classify_auxiliary_identity(
 
 
 def _strip_exclusions(text: str) -> str:
-    return re.sub(r"(?:除|不可|不支持|排除|不含|非|无)\s*(?:codex|plus|puls|plsu)", "", text, flags=re.IGNORECASE)
+    return re.sub(r"(?:除|不可|不支持|排除|不含|不是|非|无)\s*(?:codex|plus|puls|plsu)", "", text, flags=re.IGNORECASE)
+
+
+# Grok spelled with separators, digits or masks (Gr0k, G.rok, Gro k, Gro*,
+# Gork, GoK). Bare "Gro" / "Supergro" stays platform-specific unless the
+# category itself already establishes Grok.
+_GROK_SEPARATOR = r"[\s.·•*,，、。'’`()（）]{0,3}"
+_GROK_START = r"(?:(?<=super)|(?<![a-z0-9]))"
+GROK_ALIAS_RE = re.compile(
+    rf"{_GROK_START}g{_GROK_SEPARATOR}r{_GROK_SEPARATOR}[o0]{_GROK_SEPARATOR}k(?![a-z])"
+    rf"|{_GROK_START}(?:gork|g2ok|gok)(?![a-z])"
+    r"|(?<![a-z0-9])gro\*"
+    r"|格洛克"
+)
+BARE_GRO_ALIAS_RE = re.compile(
+    r"(?<=super)gro(?![a-z])"
+    r"|(?<![a-z0-9])gro(?=\s+(?:plus|premium|super|ultra|heavy)(?![a-z]))"
+)
+# Obfuscated GPT spellings (G!P!T, G.P.T, G*P*T, G匹替, G皮踢, GP踢).
+GPT_ALIAS_RE = re.compile(
+    r"(?<![a-z0-9])g[!！.·•*]+p[!！.·•*]+t(?![a-z])"
+    r"|(?<![a-z0-9])(?:g\s*匹\s*替|g\s*皮\s*踢|gp\s*踢)"
+)
+
+
+def _canonical_brand_aliases(text: str) -> str:
+    text = GROK_ALIAS_RE.sub("grok", text)
+    return GPT_ALIAS_RE.sub("gpt", text)
+
+
+# "1000美元+赠送100美元兑换码" sells a credit balance; the amount is never a plan price.
+DOLLAR_CREDIT_CODE_RE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)\s*(?:新用户)?\s*(?:体验)?\s*兑换码")
+DOLLAR_CREDIT_RE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)\s*(?:新用户)?\s*(?:体验)?\s*(?:兑换码|额度|余额)")
+DOLLAR_AMOUNT_RE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)")
+PLAN_WORD_RE = re.compile(
+    r"(?<![a-z])(?:plus|pro|max|ultra|premium|super|heavy|team|teams|business|enterprise|go|k12|edu)(?![a-z])"
+    r"|会员|订阅|席位|月卡|年卡|成品"
+)
+CREDIT_ACCOUNT_RE = re.compile(r"账号|帐号|账户|普号|(?<![a-z])free(?![a-z])")
+
+
+def _is_dollar_credit_code(title_text: str) -> bool:
+    return (
+        bool(DOLLAR_CREDIT_CODE_RE.search(title_text))
+        and not PLAN_WORD_RE.search(title_text)
+        and not CREDIT_ACCOUNT_RE.search(title_text)
+    )
+
+
+def _is_dollar_credit(title_text: str) -> bool:
+    # "Codex Free 账号｜10$ 额度" sells an account that carries credit.
+    return (
+        bool(DOLLAR_CREDIT_RE.search(title_text))
+        and not PLAN_WORD_RE.search(title_text)
+        and not CREDIT_ACCOUNT_RE.search(title_text)
+    )
+
+
+QUOTA_DOLLAR_RE = re.compile(
+    r"(?:额度|余额)\s*[|｜:：\-]?\s*\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)"
+    r"|(?<![\d.])\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)\s*(?:新用户)?\s*(?:体验)?\s*(?:兑换码|额度|余额)"
+)
+
+
+def _brand_api_identity(identity_text: str, title_text: str) -> bool:
+    # "Gro2API" names an account export format, not an API product.
+    if re.search(r"(?<!\d)api(?![a-z])|apikey|api key", identity_text) or _is_dollar_credit(title_text):
+        return True
+    if "额度" not in identity_text:
+        return False
+    # "额度是plus15倍" or "Claude Max 20x 月卡 200美元，20倍高额度" describes a plan's
+    # quota (with its list price); only a dollar balance tied directly to 额度/余额
+    # (e.g. "Max额度｜150美金" or "150美金额度") sells credit.
+    return not PLAN_WORD_RE.search(title_text) or bool(QUOTA_DOLLAR_RE.search(title_text))
 
 
 TUTORIAL_ATTACHMENT_RE = re.compile(
@@ -747,7 +825,7 @@ def _detect_brand(title_text: str, category_text: str, description_text: str = "
 
 def _pro_price_tier(text: str) -> str | None:
     """Resolve an explicitly stated Pro price, never a credit balance or quota."""
-    if _contains(text, ["额度", "余额", "点数", "积分", "api", "token", "中转", "号池"]):
+    if _contains(text, ["额度", "余额", "点数", "积分", "api", "token", "中转", "号池"]) or DOLLAR_CREDIT_RE.search(text):
         return None
     if re.search(r"(?<![a-z])(?:plus|go)(?![a-z])", text) and "pro" not in text:
         return None
@@ -884,6 +962,11 @@ def _classify_identity_raw(
     description_text: str = "",
     source_platform: str = "",
 ) -> tuple[str | None, bool]:
+    title_text = _canonical_brand_aliases(title_text)
+    category_text = _canonical_brand_aliases(category_text)
+    description_text = _canonical_brand_aliases(description_text)
+    if "grok" in category_text:
+        title_text = BARE_GRO_ALIAS_RE.sub("grok", title_text)
     identity_text = normalize_title(" ".join([title_text, category_text]))
     tier_text = normalize_title(" ".join([identity_text, description_text]))
 
@@ -943,19 +1026,19 @@ def _classify_identity_raw(
         return plan or f"{brand}-account", account_evidence or bool(plan)
 
     if brand == "claude":
-        if _contains(identity_text, ["api", "api key", "apikey", "额度"]):
+        if _brand_api_identity(identity_text, title_text):
             return "claude-api-access", True
         plan = account_plan(brand, title_text, category_text, description_text)
         return plan or "claude-account", bool(plan) and not plan.endswith(("-account", "-subscription"))
 
     if brand == "gemini":
-        if _contains(identity_text, ["api", "api key", "apikey", "额度"]):
+        if _brand_api_identity(identity_text, title_text):
             return "gemini-api-access", True
         plan = account_plan(brand, title_text, category_text, description_text)
         return plan or "gemini-account", bool(plan) and not plan.endswith(("-account", "-subscription"))
 
     if brand == "grok":
-        if _contains(identity_text, ["api", "api key", "apikey", "额度"]):
+        if _brand_api_identity(identity_text, title_text):
             return "grok-api-access", True
         if _contains(tier_text, ["中转站", "周限", "速刷"]):
             return None, False
@@ -993,6 +1076,11 @@ def _classify_identity_raw(
     ):
         return "chatgpt-business", True
 
+    if _is_dollar_credit_code(title_text):
+        # Relay credit codes list "支持模型 Codex Claude"; the first sold
+        # brand owns the credit, and dollar amounts are not Pro tiers.
+        return "openai-api-credit", True
+
     if (
         _contains(title_text, ["点数", "积分", "余额"])
         or re.search(r"\d\s*(?:刀|美元|美金)?\s*额度|额度\s*\d", title_text)
@@ -1018,12 +1106,15 @@ def _classify_identity_raw(
         _is_chatgpt_service(title_text)
         or _is_chatgpt_service(category_text)
         or _contains(title_text, ["提链", "提炼", "支付链接", "实卡号码", "无限接马", "卡头开通plus必备"])
-        or _contains(category_text, ["提链", "提炼", "接码", "接马"])
+        or _contains(category_text, ["提链", "提炼"])
     )
     if is_service and not _contains(title_text, ["成品号", "独享成品", "独享账号"]):
         return "chatgpt-access-service", True
 
-    if _contains(title_text, CHATGPT_GO_MARKERS):
+    if _contains(title_text, CHATGPT_GO_MARKERS) or re.search(
+        r"(?<![a-z])(?:g\s+)?go\s*(?:月卡|年卡|会员|订阅|8\s*(?:刀|美元|美金|\$)|埃及|埃区|印区)",
+        title_text,
+    ):
         return "chatgpt-go", True
 
     title_tier = _chatgpt_tier(title_text)

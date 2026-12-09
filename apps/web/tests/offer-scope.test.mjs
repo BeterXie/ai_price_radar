@@ -80,7 +80,7 @@ test("catalog and product search submission and clearing retain the current scop
 test("account and recharge switches retain scope and the detailed filter retains the account group", () => {
   for (const action of ["/products", "/brands/claude", "/products/claude-pro"]) {
     const values = filterValues({ delivery_type: "account", period: "one_month", in_stock: "true" });
-    const tree = OfferScopeControls({ action, values, hiddenFields: { q: "微风", source_platform: "16688" }, resetHref: action });
+    const tree = OfferScopeControls({ action, values, hiddenFields: { q: "微风", source_platform: "16688" }, resetHref: action, explicitComparable: true });
     const nodes = catalogDescendants(tree);
     const links = catalogDescendants(nodes.find((node) => node.props?.className === "offer-delivery-switch"))
       .filter((node) => typeof node.props?.href === "string");
@@ -286,4 +286,137 @@ test("canonical brand pages keep search, source and stock filters on the brand p
   assert.equal(cleared.searchParams.has("brand"), false);
   assert.equal(cleared.searchParams.has("q"), false);
   assert.equal(cleared.searchParams.get("in_stock"), "true");
+});
+
+test("quick filter pills, sort control, exclude field, and removable active filter chips work together", () => {
+  const values = filterValues({
+    in_stock: "true",
+    warranty: "covered",
+    period: "one_month",
+    min_price: "20",
+    max_price: "100",
+    exclude: "拼车",
+    sort: "price_desc",
+  });
+  const tree = OfferScopeControls({
+    action: "/products",
+    values,
+    hiddenFields: { q: "真机cdk" },
+    resetHref: "/products?q=%E7%9C%9F%E6%9C%BAcdk",
+  });
+  const nodes = catalogDescendants(tree);
+  const quickPills = nodes.filter((node) => node.props?.className === "offer-quick-pill");
+  assert.ok(quickPills.length >= 6);
+  const inStockPill = quickPills.find((pill) => [pill.props.children].flat(Infinity).includes("仅看有货"));
+  assert.equal(inStockPill?.props["data-active"], "true");
+
+  const activeChips = nodes.filter((node) => node.props?.className === "offer-active-chip");
+  assert.ok(activeChips.length >= 6, "all active filters should appear as removable chips");
+  const priceChip = activeChips.find((chip) => chip.props["aria-label"] === "移除筛选：¥20–100");
+  assert.ok(priceChip);
+  const withoutPrice = new URL(priceChip.props.href, "https://example.test");
+  assert.equal(withoutPrice.searchParams.has("min_price"), false);
+  assert.equal(withoutPrice.searchParams.has("max_price"), false);
+  assert.equal(withoutPrice.searchParams.get("q"), "真机cdk");
+  assert.equal(withoutPrice.searchParams.get("warranty"), "covered");
+
+  const sortControl = nodes.find((node) => node.type?.name === "OfferSortControl");
+  assert.equal(sortControl?.props.value, "price_desc");
+  assert.equal(sortControl?.props.hasSearch, true);
+
+  const form = nodes.find((node) => node.type?.name === "FilterForm");
+  const excludeInput = catalogDescendants(form.type(form.props)).find((node) => node.type === "input" && node.props.name === "exclude");
+  assert.equal(excludeInput?.props.defaultValue, "拼车");
+  assert.equal(offerQuery({ exclude: "拼车", sort: "heat" }).get("exclude"), "拼车");
+  assert.equal(offerQuery({ exclude: "拼车", sort: "heat" }).get("sort"), "heat");
+});
+
+test("catalog search automatically widens to related offers when comparable search returns zero groups", async (context) => {
+  const calls = [];
+  context.mock.method(globalThis, "fetch", async (url) => {
+    const str = String(url);
+    calls.push(str);
+    if (str.includes("/meta")) return Response.json(mockCatalogMetadata());
+    if (str.includes("/ads")) return Response.json({ enabled: false, items: [] });
+    if (str.includes("comparable=true")) {
+      return Response.json({ items: [], total: 0, offer_total: 0, in_stock_count: 0, comparable_offer_count: 0, trusted_offer_count: 0, last_updated_at: null, snapshot_id: 42, snapshot_at: null });
+    }
+    return Response.json({
+      items: [{
+        product_slug: "gemini-pro",
+        product_name: "Gemini Pro",
+        fingerprint: "fp-1",
+        offer_count: 1,
+        shop_count: 1,
+        in_stock_count: 1,
+        price_currency: "CNY",
+        lowest_price: "19.20",
+        highest_price: "19.20",
+        latest_observed_at: "2026-12-08T00:00:00Z",
+        representative: { id: 1, shop_token: "s1", shop_name: "Shop", source_platform: "ldxp", source_platform_label: "链动小铺", source_kind: "card", source_kind_label: "卡网", original_name: "Gemini Pro 体验版", original_category: "", original_description: "", description_available: true, match_snippet: "真机渠道兑换说明", match_terms: ["真机"], goods_type: "", price: "19.20", market_price: null, currency: "CNY", stock_count: 10, stock_status: "in_stock", auto_delivery: true, tags: [], risk_flags: [], delivery_type: "trial_account", is_comparable: false, service_period: "three_months", warranty: "none", use_scenarios: [], item_fingerprint: "fp-1", low_price_warning: null, is_trusted_price: false, source_health: { score: 80, label: "稳定", reasons: [] }, source_url: "https://example.com", first_seen_at: "2026-12-08T00:00:00Z", last_seen_at: "2026-12-08T00:00:00Z", observed_at: "2026-12-08T00:00:00Z" },
+      }],
+      total: 1,
+      offer_total: 1,
+      in_stock_count: 1,
+      comparable_offer_count: 0,
+      trusted_offer_count: 0,
+      last_updated_at: "2026-12-08T00:00:00Z",
+      snapshot_id: 42,
+      snapshot_at: "2026-12-08T00:00:00Z",
+    });
+  });
+
+  const nodes = catalogDescendants(await ProductCatalogPage({ rawParams: { q: "真机cdk" } }));
+  const groupCalls = calls.filter((url) => url.includes("/catalog/groups"));
+  assert.equal(groupCalls.length, 2, "must fall back once without comparable=true");
+  assert.ok(groupCalls[0].includes("comparable=true"));
+  assert.equal(groupCalls[1].includes("comparable="), false);
+  const table = nodes.find((node) => node.type?.name === "OfferGroupTable");
+  assert.equal(table?.props.totalCount, 1);
+  const statusBanner = nodes.find((node) => node.props?.role === "status" && [node.props.children].flat(Infinity).some((c) => typeof c === "string" && c.includes("已自动包含相关商品")));
+  assert.ok(statusBanner);
+
+  // Turning off "含相关商品" (via quick pill or active chip) after auto-widen
+  // must emit explicit comparable=true so the page does not immediately re-widen.
+  const relatedPill = nodes.find((node) => node.props?.className === "offer-quick-pill" && [node.props.children].flat(Infinity).includes("含相关商品"));
+  assert.ok(relatedPill);
+  assert.equal(relatedPill.props["aria-pressed"], undefined, "anchor links must not emit aria-pressed");
+  assert.equal(new URL(relatedPill.props.href, "https://example.test").searchParams.get("comparable"), "true");
+
+  const relatedChip = nodes.find((node) => node.props?.className === "offer-active-chip" && node.props["aria-label"] === "移除筛选：含相关商品");
+  assert.ok(relatedChip);
+  assert.equal(new URL(relatedChip.props.href, "https://example.test").searchParams.get("comparable"), "true");
+
+  // Once the user explicitly locks comparable=true, subsequent quick pills and
+  // sort controls must retain comparable=true rather than dropping back to auto-widen.
+  const lockedNodes = catalogDescendants(OfferScopeControls({
+    action: "/products",
+    values: filterValues({ comparable: "true" }),
+    hiddenFields: { q: "真机cdk" },
+    resetHref: "/products?q=%E7%9C%9F%E6%9C%BAcdk",
+    explicitComparable: true,
+  }));
+  const inStockLocked = lockedNodes.find((node) => node.props?.className === "offer-quick-pill" && [node.props.children].flat(Infinity).includes("仅看有货"));
+  assert.equal(new URL(inStockLocked.props.href, "https://example.test").searchParams.get("comparable"), "true");
+  const sortLocked = lockedNodes.find((node) => node.type?.name === "OfferSortControl");
+  assert.equal(sortLocked?.props.currentFilters.comparable, "true");
+  const searchLocked = lockedNodes.find((node) => node.type?.name === "SearchBox");
+  assert.equal(new URL(buildSearchHref(searchLocked.props.action, "反重力", searchLocked.props.filters), "https://example.test").searchParams.get("comparable"), "true");
+
+  // Conversely, submitting a search or clicking a delivery switch from the default
+  // page (implicit comparable, explicitComparable=false) must NOT inject comparable=true
+  // so zero-result search auto-widening remains active.
+  const defaultNodes = catalogDescendants(OfferScopeControls({
+    action: "/products",
+    values: filterValues({}),
+    hiddenFields: {},
+    resetHref: "/products",
+  }));
+  const defaultSearch = defaultNodes.find((node) => node.type?.name === "SearchBox");
+  const defaultSearchUrl = new URL(buildSearchHref(defaultSearch.props.action, "反重力", defaultSearch.props.filters), "https://example.test");
+  assert.equal(defaultSearchUrl.searchParams.has("comparable"), false);
+  assert.equal(defaultSearchUrl.searchParams.get("q"), "反重力");
+  const defaultDeliveryLinks = catalogDescendants(defaultNodes.find((node) => node.props?.className === "offer-delivery-switch"))
+    .filter((node) => typeof node.props?.href === "string");
+  assert.equal(new URL(defaultDeliveryLinks[1].props.href, "https://example.test").searchParams.has("comparable"), false);
 });

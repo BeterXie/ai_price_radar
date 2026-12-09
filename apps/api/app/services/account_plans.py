@@ -153,6 +153,13 @@ def _word(text: str, word: str) -> bool:
     return bool(re.search(rf"(?<![a-z0-9])(?:{word})(?![a-z0-9])", text, re.I))
 
 
+# "(原Heavy)" or "原30刀老Super" names the plan's former label, not the sold tier.
+FORMER_GROK_PLAN_RE = re.compile(
+    r"原\s*(?:\d+\s*(?:刀|美元|美金|\$)\s*)?(?:老\s*)?"
+    r"(?:super\s*grok|grok\s*(?:heavy|super|premium|plus|ultra)|heavy|super|premium|plus|ultra)"
+)
+
+
 def _tier(brand: str, text: str) -> str | None:
     if brand in ("claude", "cursor", "grok"):
         if _word(text, "enterprise") or "企业版" in text:
@@ -171,7 +178,7 @@ def _tier(brand: str, text: str) -> str | None:
     elif brand == "gemini":
         if _word(text, "advanced"):
             return "gemini-advanced"
-        official_plan = re.search(r"google\s*(?:one\s*)?ai\s*(?:plus|pro|ultra)(?![a-z])", text)
+        official_plan = re.search(r"google\s*(?:one\s*)?ai\s*(?:plus|pro|ultra)(?![a-z])|ultra\s*(?:5|20)\s*(?:x|倍)(?![a-z])", text)
         subscription = any(word in text for word in SUBSCRIPTION_MARKERS)
         # Gemini Pro / Ultra also name models. A model version or bare model
         # access does not establish a Google AI account subscription.
@@ -191,15 +198,27 @@ def _tier(brand: str, text: str) -> str | None:
         ):
             return "gemini-pro"
     elif brand == "grok":
-        if _word(text, "heavy"):
+        if re.search(r"(?:(?<=super)|(?<![a-z0-9]))heavy(?![a-z0-9])", text):
             return "grok-heavy"
-        if re.search(r"super\s*gro(?:k)?(?![a-z])", text):
+        if "旧版" in text and re.search(r"(?<![a-z0-9])super(?![a-z])", text):
+            # The retired $30 SuperGrok is sold as "旧版 Super".
             return "grok-super"
-        if re.search(r"grok\s*super(?![a-z])", text):
-            return "grok-plan-super"
-        for word, slug in (("ultra", "grok-ultra"), ("premium", "grok-premium"), ("plus", "grok-plus"), ("super", "grok-plan-super")):
-            if _word(text, word):
-                return slug
+        # The first tier named is the sold plan; "原 Gr0k Super" is a former
+        # name and "Super Grok Ultra" names the Ultra tier, not SuperGrok.
+        candidates = []
+        for index, (pattern, slug) in enumerate((
+            (r"super\s*gro(?:k)?(?![a-z])(?!\s*[【\[(（]?\s*(?:grok\s*)?(?:ultra|premium|plus)(?![a-z]))", "grok-super"),
+            (r"grok\s*super(?![a-z])", "grok-plan-super"),
+            (r"(?<![a-z0-9])ultra(?![a-z])", "grok-ultra"),
+            (r"(?<![a-z0-9])premium(?![a-z])", "grok-premium"),
+            (r"(?<![a-z0-9])plus(?![a-z])", "grok-plus"),
+            (r"(?<![a-z0-9])super(?!\s*gro)(?![a-z])", "grok-plan-super"),
+        )):
+            match = re.search(pattern, text)
+            if match:
+                candidates.append((match.start(), index, slug))
+        if candidates:
+            return min(candidates)[2]
     elif brand == "cursor":
         if _word(text, "ultra"):
             return "cursor-ultra"
@@ -216,8 +235,12 @@ def _tier(brand: str, text: str) -> str | None:
 def account_plan(brand: str, title: str, category: str, description: str = "") -> str | None:
     title = title.replace("×", "x").replace("✖", "x")
     category = category.replace("×", "x").replace("✖", "x")
+    if brand == "grok":
+        without_former = FORMER_GROK_PLAN_RE.sub(" ", title)
+        if _tier(brand, without_former):
+            title = without_former
     # Do not promote free / upgrade-ready accounts because the category says Pro.
-    if any(x in title for x in ("底号", "可升级", "不含会员", "未订阅", "免费账号", "免费账户", "普通账号", "普通帐号", "普号", "白号")) or _word(title, "free|hobby"):
+    if any(x in title for x in ("底号", "可升级", "不含会员", "未订阅", "不含订阅", "不带订阅", "免费账号", "免费账户", "普通账号", "普通帐号", "普号", "白号")) or re.search(r"(?<!到期)无订阅", title) or _word(title, "free|hobby"):
         return f"{brand}-account"
     explicit = _tier(brand, title)
     if brand == "gemini" and explicit is None and re.search(r"gemini\s*(?:\d|(?:pro|ultra|flash)(?![a-z]))", title):

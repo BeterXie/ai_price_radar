@@ -93,6 +93,8 @@ class OfferPublic(BaseModel):
     original_description: str = ""
     description_images: list[str] = Field(default_factory=list)
     description_available: bool = False
+    match_snippet: str = ""
+    match_terms: list[str] = Field(default_factory=list)
     goods_type: str
     price: Decimal | None
     market_price: Decimal | None
@@ -251,6 +253,70 @@ class ShopProduct(BaseModel):
     in_stock_count: int
 
 
+class ShopOfferLifetimeSignal(BaseModel):
+    window_days: int
+    median_days: float | None
+    sample_size: int
+
+
+class ShopChurnSignal(BaseModel):
+    window_days: int
+    new_count: int | None
+    gone_count: int | None
+    sample_size: int
+
+
+class ShopPriceChangeSignal(BaseModel):
+    window_days: int
+    change_count: int | None
+    per_offer: float | None
+    offer_sample_size: int
+
+
+class ShopLowPriceSignal(BaseModel):
+    flagged_count: int
+    share: float | None
+    sample_size: int
+
+
+class ShopWarrantyCount(BaseModel):
+    warranty: str
+    count: int
+
+
+class ShopAutoDeliverySignal(BaseModel):
+    auto_count: int
+    manual_count: int
+    unknown_count: int
+    share: float | None
+    sample_size: int
+
+
+class ShopCorrectionSignal(BaseModel):
+    total: int
+    resolved: int
+    merchant_responded: int
+
+
+class ShopTrustSignals(BaseModel):
+    """Observed shop facts, each with its own sample; never a composite score."""
+
+    computed_at: datetime
+    listed_days: int | None
+    offer_lifetime: ShopOfferLifetimeSignal
+    churn: ShopChurnSignal
+    price_changes: ShopPriceChangeSignal
+    low_price: ShopLowPriceSignal
+    warranty_mix: list[ShopWarrantyCount] = Field(default_factory=list)
+    warranty_sample_size: int = 0
+    auto_delivery: ShopAutoDeliverySignal
+    corrections: ShopCorrectionSignal
+
+
+class OfferDetailPublic(OfferPublic):
+    shop_signals: ShopTrustSignals | None = None
+
+
 class ShopDetail(BaseModel):
     token: str
     name: str
@@ -271,6 +337,7 @@ class ShopDetail(BaseModel):
     today_clicks: int = 0
     total_clicks: int = 0
     products: list[ShopProduct] = Field(default_factory=list)
+    trust_signals: ShopTrustSignals | None = None
     offers: list[OfferPublic]
 
 
@@ -705,6 +772,63 @@ class PublicCorrection(BaseModel):
 class PublicCorrectionPage(BaseModel):
     items: list[PublicCorrection]
     total: int
+
+
+class WeeklyReportSummary(BaseModel):
+    week: str
+    year: int
+    week_number: int
+    starts_at: datetime
+    ends_at: datetime
+    headline: str
+
+
+class WeeklyReportListOut(BaseModel):
+    items: list[WeeklyReportSummary]
+
+
+class WeeklyReportPriceChange(BaseModel):
+    slug: str
+    display_name: str
+    brand: str
+    price_currency: str
+    trusted_lowest_price: Decimal | None
+    previous_trusted_lowest_price: Decimal | None
+    change_percent: float | None
+    observation_count: int
+
+
+class WeeklyReportShop(BaseModel):
+    token: str
+    name: str
+
+
+class WeeklyReportShopBlock(BaseModel):
+    count: int
+    items: list[WeeklyReportShop]
+
+
+class WeeklyReportRelay(BaseModel):
+    id: int
+    name: str
+    sample_count: int
+    success_rate: float | None
+    candy_sample_count: int
+    candy_pass_rate: float | None
+
+
+class WeeklyReportOut(WeeklyReportSummary):
+    price_currency: str
+    products: list[WeeklyReportPriceChange]
+    drops: list[WeeklyReportPriceChange]
+    rises: list[WeeklyReportPriceChange]
+    new_shops: WeeklyReportShopBlock
+    stopped_shops: WeeklyReportShopBlock
+    relays: list[WeeklyReportRelay] | None
+    corrections_resolved: int
+    previous_week: str | None
+    next_week: str | None
+    generated_at: datetime
 
 
 
@@ -1832,6 +1956,42 @@ class RelayHealthOut(BaseModel):
     diagnostic_count_24h: int = 0
     p95_latency_ms: int | None = None
     recent_samples: list[RelayProbeSampleOut] = Field(default_factory=list)
+
+
+class RelayHistoryDayOut(BaseModel):
+    date: str = Field(description="Asia/Shanghai calendar day (YYYY-MM-DD).")
+    sample_count: int = Field(default=0, description="Probes of the current monitor revision, excluding configuration diagnostics.")
+    success_count: int = 0
+    diagnostic_count: int = 0
+    availability: float | None = None
+    candy_passed_count: int = 0
+    candy_failed_count: int = 0
+    candy_pass_rate: float | None = None
+    latency_p50_ms: int | None = None
+    first_token_p50_ms: int | None = None
+
+
+class RelayIncidentOut(BaseModel):
+    kind: Literal["outage", "candy_degradation"]
+    started_at: datetime
+    last_failed_at: datetime
+    ended_at: datetime | None = Field(default=None, description="First recovering probe; null while ongoing.")
+    ongoing: bool = False
+    probe_count: int
+    status: str | None = Field(default=None, description="Most common probe status during an outage.")
+    http_status_class: str | None = Field(default=None, description="Most common HTTP status class during an outage, e.g. 5xx.")
+
+
+class RelayHistoryOut(BaseModel):
+    station_id: int
+    probe_model: str = ""
+    probe_protocol: str = "openai"
+    timezone: str = "Asia/Shanghai"
+    days: int = 30
+    window_start: datetime
+    window_end: datetime
+    daily: list[RelayHistoryDayOut] = Field(default_factory=list)
+    incidents: list[RelayIncidentOut] = Field(default_factory=list)
 
 
 class RelaySubmissionCreate(RelayStationBase):

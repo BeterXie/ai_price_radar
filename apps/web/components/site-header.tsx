@@ -15,6 +15,9 @@ import { BRAND, IS_PRIMARY_SITE } from "@/lib/brands";
 import { BrandHeader } from "@/components/brand-header";
 import { DirectoryHeader } from "@/components/directory-header";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { COST_CALCULATOR_PATH } from "@/lib/cost-calculator";
+import { REPORTS_PATH } from "@/lib/weekly-report";
+import { migrateAnonymousWatchlistToCloud } from "@/components/watch-button";
 
 const brandLinks = ["OpenAI", "Claude", "Gemini", "Grok", "X"];
 
@@ -37,6 +40,8 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
   const helpLinks = [
     ...(IS_PRIMARY_SITE ? [{ href: "/tools/2fa", label: "2FA 验证器" }] : []),
     { href: "/compare", label: "模型对比" },
+    { href: COST_CALCULATOR_PATH, label: "订阅 vs API 计算器" },
+    { href: REPORTS_PATH, label: "价格周报" },
     ...(IS_PRIMARY_SITE ? [{ href: "/guides", label: "购买指南" }] : []),
     { href: "/methodology", label: "数据方法" },
   ];
@@ -106,15 +111,26 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
     if (menuRef.current) menuRef.current.open = false;
     if (helpRef.current) helpRef.current.open = false;
   };
+  const handleLoginSuccess = (nextSession: AuthSessionState) => {
+    setSession(nextSession);
+    if (nextSession.authenticated) {
+      migrateAnonymousWatchlistToCloud().catch(() => {});
+    }
+  };
   if (!IS_PRIMARY_SITE || pathname !== "/") {
     const Header = IS_PRIMARY_SITE ? DirectoryHeader : BrandHeader;
-    const account = session === null ? <span aria-label="正在读取账户状态">账户</span>
+    const account = session === null ? (
+        <span className="header-account-pending" aria-label="正在读取账户状态" aria-busy="true">
+          <User size={18} aria-hidden="true" />
+          <span className="header-account-skeleton" aria-hidden="true" />
+        </span>
+      )
       : session.authenticated && session.user
         ? <Link href="/account" aria-current={pathname === "/account" ? "page" : undefined}><User size={18} /><span data-clarity-mask="true">{session.user.nickname || "个人中心"}</span></Link>
         : <button type="button" onClick={() => setShowLoginModal(true)}><User size={18} />登录</button>;
     return (
       <Header relayHubEnabled={relayHubEnabled} advertiseEnabled={advertiseEnabled} account={account}>
-        <LoginModal isOpen={showLoginModal} onClose={() => setShowLoginModal(false)} onSuccess={setSession} />
+        <LoginModal isOpen={showLoginModal} onClose={() => setShowLoginModal(false)} onSuccess={handleLoginSuccess} />
       </Header>
     );
   }
@@ -159,8 +175,9 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
             <Storefront size={18} />申请收录
           </Link>
           {session === null ? (
-            <span className="header-action header-action-account opacity-60" aria-label="正在读取账户状态">
-              <User size={18} />账户
+            <span className="header-action header-action-account header-account-pending" aria-label="正在读取账户状态" aria-busy="true">
+              <User size={18} aria-hidden="true" />
+              <span className="header-account-skeleton" aria-hidden="true" />
             </span>
           ) : session.authenticated && session.user ? (
             <Link href="/account" aria-current={current(pathname, "/account") ? "page" : undefined} className="header-action header-action-account header-action-user">
@@ -231,9 +248,7 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
       <LoginModal
         isOpen={showLoginModal}
         onClose={() => setShowLoginModal(false)}
-        onSuccess={(s) => {
-          setSession(s);
-        }}
+        onSuccess={handleLoginSuccess}
       />
     </header>
   );

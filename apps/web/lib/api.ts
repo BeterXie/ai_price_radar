@@ -6,12 +6,15 @@ import type {
   CommunitySkillPage,
   Meta,
   Offer,
+  OfferDetail,
   ProductDetail,
   PublicCorrectionPage,
   RelayStationListOut,
   ShopCard,
   ShopDetail,
   ShopListResponse,
+  WeeklyReport,
+  WeeklyReportSummary,
 } from "@/lib/types";
 
 
@@ -22,6 +25,7 @@ import { getSiteSettings } from "@/lib/site-content";
 import { getSnapshotCatalog } from "@/lib/snapshot-catalog";
 import { normalizeProductIdentity } from "@/lib/product-identity";
 import { canonicalProductSlug } from "@/lib/catalog";
+import { parseReportWeek } from "@/lib/weekly-report";
 
 // Keep the final fallback identical to next.config.ts and snapshot-catalog.ts:
 // local development assumes the API runs on the host at 127.0.0.1:8000.
@@ -34,8 +38,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, retries = 1, init?: RequestInit): Promise<T> {
-  const deadline = AbortSignal.timeout(6000);
+export async function apiFetch<T>(path: string, retries = 1, init?: RequestInit, timeoutMs = 6000): Promise<T> {
+  const deadline = AbortSignal.timeout(timeoutMs);
   const budget = init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
   const options: RequestInit = {
     ...(init?.next ? {} : { cache: "no-store" }),
@@ -43,7 +47,7 @@ export async function apiFetch<T>(path: string, retries = 1, init?: RequestInit)
   };
   const safeToRetry = ["GET", "HEAD"].includes((options.method || "GET").toUpperCase());
   const maxRetries = safeToRetry ? Math.min(Math.max(retries, 0), 1) : 0;
-  const expiresAt = Date.now() + 6000;
+  const expiresAt = Date.now() + timeoutMs;
   for (let attempt = 0; ; attempt += 1) {
     budget.throwIfAborted();
     let delayMs = 100;
@@ -105,10 +109,10 @@ export const getProduct = cache(async function getProduct(slug: string, query = 
   }
 });
 
-export const getOffer = cache(async function getOffer(id: string): Promise<Offer | null> {
+export const getOffer = cache(async function getOffer(id: string): Promise<OfferDetail | null> {
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return null;
   try {
-    return await apiFetch<Offer>(`/api/v1/offers/${id}`, 1, { cache: "no-store" });
+    return await apiFetch<OfferDetail>(`/api/v1/offers/${id}`, 1, { cache: "no-store" });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
@@ -168,12 +172,29 @@ export async function getAdSlots(placement: string, limit = 3): Promise<AdSlotLi
 }
 
 export async function getRelayStations(): Promise<RelayStationListOut> {
-  return apiFetch<RelayStationListOut>(promoApiPath("/relays"), 1, { cache: "no-store" });
+  return apiFetch<RelayStationListOut>(promoApiPath("/relays"), 1, { cache: "no-store" }, 10000);
 }
 
 export async function getCorrections(query = ""): Promise<PublicCorrectionPage> {
   return apiFetch(`/api/v1/corrections${query ? `?${query}` : ""}`);
 }
+
+// Completed weeks are immutable on the API side; a short page cache still lets
+// a newly completed week appear within minutes.
+export const getWeeklyReports = cache(async function getWeeklyReports(): Promise<WeeklyReportSummary[]> {
+  const data = await apiFetch<{ items: WeeklyReportSummary[] }>("/api/v1/reports/weekly", 1, { next: { revalidate: 600 } });
+  return data.items;
+});
+
+export const getWeeklyReport = cache(async function getWeeklyReport(week: string): Promise<WeeklyReport | null> {
+  if (!parseReportWeek(week)) return null;
+  try {
+    return await apiFetch<WeeklyReport>(`/api/v1/reports/weekly/${week}`, 1, { next: { revalidate: 600 } });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+});
 
 export async function getSkills(query = ""): Promise<CommunitySkillPage | null> {
   try {

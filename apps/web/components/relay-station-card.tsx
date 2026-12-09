@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowSquareOut, CaretDown } from "@phosphor-icons/react/ssr";
 import { AdLink } from "@/components/ad-link";
 import { RelayHealthPanel, RelayHealthStatus, RelayProbeIdentity } from "@/components/relay-health";
+import { RelayHistoryPanel } from "@/components/relay-history";
 import { RelayStationIcon } from "@/components/relay-station-icon";
 import { RelayModelCatalog } from "@/components/relay-model-catalog";
 import { exactTime, relativeTime } from "@/lib/format";
@@ -36,7 +37,9 @@ export function RelayStationCard({ station, view = "card", initialNow }: { stati
     promo = url?.searchParams.get("promo") || "";
   } catch { /* The API omits unsafe public URLs. */ }
   const isLlmport = station.is_sponsored && (host === "llmp.org" || host === "www.llmp.org");
-  const hasDetails = Boolean(host || station.updated_at || station.description || station.tagline || station.supported_models.length || station.model_catalog?.checked_at || groups.length || station.tags.length || station.price_note || station.billing_note);
+  const [detailsOpened, setDetailsOpened] = useState(false);
+  const monitored = Boolean(station.health?.probe_model) && !["disabled", "not_checked"].includes(station.health?.status || "not_checked");
+  const hasDetails = Boolean(monitored || host || station.updated_at || station.description || station.tagline || station.supported_models.length || station.model_catalog?.checked_at || groups.length || station.tags.length || station.price_note || station.billing_note);
   const pricing = (
     <section className="relay-pricing" aria-label="站点报价">
       <h4 className="relay-section-heading">站点报价</h4>
@@ -83,9 +86,16 @@ export function RelayStationCard({ station, view = "card", initialNow }: { stati
       {!isList ? <div className="col-span-full mt-2 min-w-0">{groupPicker}</div> : null}
       <RelayHealthPanel health={station.health} now={now} />
       {hasDetails ? (
-        <details className="relay-description">
+        <details className="relay-description" onToggle={(event) => { if (event.currentTarget.open) setDetailsOpened(true); }}>
           <summary><span className="relay-details-label">{isList ? "报价与详情" : station.price_note || "报价与详情"}</span><CaretDown size={14} aria-hidden="true" /></summary>
           {pricing}
+          {monitored && detailsOpened ? (
+            <RelayHistoryPanel
+              stationId={station.id}
+              probeModel={station.health?.probe_model || ""}
+              refreshKey={station.health?.checked_at || ""}
+            />
+          ) : null}
           {host ? <p className="relay-card-host mono">{host}</p> : null}
           {!station.model_catalog?.synced_at && station.supported_models.length > 0 ? <div className="relay-chip-row mt-3" aria-label="站方填写的模型">{station.supported_models.map((model) => <span key={model} className="relay-chip mono">{model}</span>)}</div> : null}
           {group ? <div className="mt-2 text-xs text-[color:var(--muted)]">

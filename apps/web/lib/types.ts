@@ -62,6 +62,8 @@ export type Offer = {
   original_description: string;
   description_images?: string[];
   description_available: boolean;
+  match_snippet?: string;
+  match_terms?: string[];
   goods_type: string;
   price: string | null;
   market_price: string | null;
@@ -171,7 +173,25 @@ export type ShopDetail = {
   today_clicks?: number;
   total_clicks?: number;
   products: ShopProduct[];
+  trust_signals?: ShopTrustSignals | null;
   offers: Offer[];
+};
+
+export type ShopTrustSignals = {
+  computed_at: string;
+  listed_days: number | null;
+  offer_lifetime: { window_days: number; median_days: number | null; sample_size: number };
+  churn: { window_days: number; new_count: number | null; gone_count: number | null; sample_size: number };
+  price_changes: { window_days: number; change_count: number | null; per_offer: number | null; offer_sample_size: number };
+  low_price: { flagged_count: number; share: number | null; sample_size: number };
+  warranty_mix: { warranty: string; count: number }[];
+  warranty_sample_size: number;
+  auto_delivery: { auto_count: number; manual_count: number; unknown_count: number; share: number | null; sample_size: number };
+  corrections: { total: number; resolved: number; merchant_responded: number };
+};
+
+export type OfferDetail = Offer & {
+  shop_signals?: ShopTrustSignals | null;
 };
 
 export type ShopProduct = {
@@ -308,6 +328,42 @@ export type RelayHealth = {
   diagnostic_count_24h: number;
   p95_latency_ms: number | null;
   recent_samples?: { checked_at: string; status: string; latency_ms: number }[];
+};
+
+export type RelayHistoryDay = {
+  date: string;
+  sample_count: number;
+  success_count: number;
+  diagnostic_count: number;
+  availability: number | null;
+  candy_passed_count: number;
+  candy_failed_count: number;
+  candy_pass_rate: number | null;
+  latency_p50_ms: number | null;
+  first_token_p50_ms: number | null;
+};
+
+export type RelayIncident = {
+  kind: "outage" | "candy_degradation";
+  started_at: string;
+  last_failed_at: string;
+  ended_at: string | null;
+  ongoing: boolean;
+  probe_count: number;
+  status: string | null;
+  http_status_class: string | null;
+};
+
+export type RelayHistory = {
+  station_id: number;
+  probe_model: string;
+  probe_protocol: string;
+  timezone: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  daily: RelayHistoryDay[];
+  incidents: RelayIncident[];
 };
 
 export type RelayModelInfo = {
@@ -847,4 +903,52 @@ export type UserRelayUpdateInput = {
   api_key?: string;
   probe_protocol?: "openai" | "anthropic" | "gemini";
   probe_model?: string;
+};
+
+export type WeeklyReportSummary = {
+  week: string;
+  year: number;
+  week_number: number;
+  starts_at: string;
+  ends_at: string;
+  headline: string;
+};
+
+export type WeeklyReportListOut = { items: WeeklyReportSummary[] };
+
+export type WeeklyReportPriceChange = {
+  slug: string;
+  display_name: string;
+  brand: string;
+  price_currency: string;
+  trusted_lowest_price: string | null;
+  previous_trusted_lowest_price: string | null;
+  change_percent: number | null;
+  observation_count: number;
+};
+
+export type WeeklyReportShop = { token: string; name: string };
+export type WeeklyReportShopBlock = { count: number; items: WeeklyReportShop[] };
+
+export type WeeklyReportRelay = {
+  id: number;
+  name: string;
+  sample_count: number;
+  success_rate: number | null;
+  candy_sample_count: number;
+  candy_pass_rate: number | null;
+};
+
+export type WeeklyReport = WeeklyReportSummary & {
+  price_currency: string;
+  products: WeeklyReportPriceChange[];
+  drops: WeeklyReportPriceChange[];
+  rises: WeeklyReportPriceChange[];
+  new_shops: WeeklyReportShopBlock;
+  stopped_shops: WeeklyReportShopBlock;
+  relays: WeeklyReportRelay[] | null;
+  corrections_resolved: number;
+  previous_week: string | null;
+  next_week: string | null;
+  generated_at: string;
 };

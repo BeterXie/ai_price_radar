@@ -7,18 +7,30 @@ import { buildSearchHref, normalizeSearchQuery } from "@/lib/search";
 
 export function SearchBox({
   defaultValue = "", filters = {}, action = "/products", compact = false,
-  placeholder = "搜索商品、品牌或店铺",
+  placeholder = "搜索商品、店铺或详情关键词（如 真机cdk）",
+  mobilePlaceholder = "搜索商品、店铺或关键词",
 }: {
   defaultValue?: string;
   filters?: Record<string, string>;
   action?: string;
   compact?: boolean;
   placeholder?: string;
+  mobilePlaceholder?: string;
 }) {
   const [value, setValue] = useState(defaultValue);
+  const [isCompactViewport, setIsCompactViewport] = useState(false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   useEffect(() => setValue(defaultValue), [defaultValue]);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(max-width: 639px)");
+    const sync = () => setIsCompactViewport(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const activePlaceholder = isCompactViewport ? mobilePlaceholder : placeholder;
 
   function search(nextValue: string) {
     const query = normalizeSearchQuery(nextValue);
@@ -42,7 +54,7 @@ export function SearchBox({
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
         }}
-        placeholder={placeholder}
+        placeholder={activePlaceholder}
         aria-label={placeholder}
         autoComplete="off"
         enterKeyHint="search"

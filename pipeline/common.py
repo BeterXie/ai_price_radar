@@ -24,6 +24,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 from currencies import normalize_currency
 from app.services.account_plans import merge_legacy_plan_offers, product_definitions
 from app.services.classifier import classify_product
+from app.services.offer_text import extract_raw_description
 
 
 class Base(DeclarativeBase):
@@ -157,6 +158,7 @@ class RawProduct(Base):
     original_category: Mapped[str] = mapped_column(Text, default="")
     source_url: Mapped[str] = mapped_column(Text, default="")
     raw_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    description_text: Mapped[str] = mapped_column(Text, default="", server_default="")
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -895,6 +897,7 @@ def upsert_offer(
     raw.original_category = str(record.get("category_name") or "")
     raw.source_url = str(record.get("product_url") or "")
     raw.raw_json = raw_json
+    raw.description_text = extract_raw_description(raw_json)
     raw.last_seen_at = observed_at
 
     price = parse_decimal(record.get("listed_price") if record.get("listed_price") not in (None, "") else record.get("price"))
