@@ -56,6 +56,7 @@ function DirectoryHeaderContent({ account, relayHubEnabled, advertiseEnabled, ch
   const utilityLinks = [
     { href: "/tools/2fa", label: "2FA 验证器" },
     { href: "/compare", label: "模型对比" },
+    { href: "/tools/cost-calculator", label: "订阅 vs API 计算器" },
     { href: "/guides", label: "购买指南" },
     { href: "/methodology", label: "数据方法" },
     ...(advertiseEnabled ? [{ href: "/advertise", label: "商务合作" }] : []),
