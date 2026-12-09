@@ -709,6 +709,63 @@ class PublicCorrectionPage(BaseModel):
     total: int
 
 
+class WeeklyReportSummary(BaseModel):
+    week: str
+    year: int
+    week_number: int
+    starts_at: datetime
+    ends_at: datetime
+    headline: str
+
+
+class WeeklyReportListOut(BaseModel):
+    items: list[WeeklyReportSummary]
+
+
+class WeeklyReportPriceChange(BaseModel):
+    slug: str
+    display_name: str
+    brand: str
+    price_currency: str
+    trusted_lowest_price: Decimal | None
+    previous_trusted_lowest_price: Decimal | None
+    change_percent: float | None
+    observation_count: int
+
+
+class WeeklyReportShop(BaseModel):
+    token: str
+    name: str
+
+
+class WeeklyReportShopBlock(BaseModel):
+    count: int
+    items: list[WeeklyReportShop]
+
+
+class WeeklyReportRelay(BaseModel):
+    id: int
+    name: str
+    sample_count: int
+    success_rate: float | None
+    candy_sample_count: int
+    candy_pass_rate: float | None
+
+
+class WeeklyReportOut(WeeklyReportSummary):
+    price_currency: str
+    products: list[WeeklyReportPriceChange]
+    drops: list[WeeklyReportPriceChange]
+    rises: list[WeeklyReportPriceChange]
+    new_shops: WeeklyReportShopBlock
+    stopped_shops: WeeklyReportShopBlock
+    relays: list[WeeklyReportRelay] | None
+    corrections_resolved: int
+    previous_week: str | None
+    next_week: str | None
+    generated_at: datetime
+
+
 
 class AdminOfferUpdate(BaseModel):
     approved: bool | None = None

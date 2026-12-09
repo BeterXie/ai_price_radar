@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 from fastapi.routing import APIRoute
 from sqlalchemy import Text, and_, cast, false, func, literal, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session, contains_eager
@@ -68,6 +68,8 @@ from ..schemas import (
     ShopRequestOut,
     CommunitySkillDetailOut,
     CommunitySkillPageOut,
+    WeeklyReportListOut,
+    WeeklyReportOut,
 )
 from ..services.click_locks import click_locks
 from ..services.community_skills import (
@@ -87,6 +89,7 @@ from ..services.promo import (
 from ..services.account_plans import canonical_product_slug
 from ..services.source_intake import enqueue_submission_notifications
 from ..services.relay_icons import RelayIconBusy, get_relay_icon, make_icon_cache, read_icon_cache
+from ..services.weekly_reports import WEEK_PATTERN, get_weekly_report, list_weekly_reports, parse_week
 from ..services.auth import get_session_by_token, settle_session_activity
 from ..services.catalog import (
     OfferFilters,
@@ -966,6 +969,23 @@ def public_corrections(
         } for row in rows],
         total=total,
     )
+
+
+@router.get("/reports/weekly", response_model=WeeklyReportListOut)
+def weekly_reports(db: Session = Depends(get_db)) -> WeeklyReportListOut:
+    return list_weekly_reports(db)
+
+
+@router.get("/reports/weekly/{week}", response_model=WeeklyReportOut)
+def weekly_report(
+    week: str = Path(pattern=WEEK_PATTERN, max_length=8),
+    db: Session = Depends(get_db),
+) -> WeeklyReportOut:
+    parsed = parse_week(week)
+    report = get_weekly_report(db, parsed) if parsed is not None else None
+    if report is None:
+        raise HTTPException(status_code=404, detail="report not found")
+    return report
 
 
 def _watch_targets(value: str) -> list[tuple[str, Decimal | None]]:

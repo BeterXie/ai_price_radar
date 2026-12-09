@@ -228,6 +228,10 @@ _catalog_groups_cache = _BoundedTTLCache(maxsize=256)
 _product_detail_cache = _BoundedTTLCache(maxsize=256)
 _shop_detail_cache = _BoundedTTLCache(maxsize=256)
 _offer_activity_cache = _BoundedTTLCache(maxsize=512)
+# Completed-week reports and their week-end price windows are effectively
+# immutable, so they use a long TTL instead of the short public read TTL.
+_weekly_report_cache = _BoundedTTLCache(maxsize=128)
+WEEKLY_REPORT_CACHE_TTL_SECONDS = 3600.0
 
 
 def _engine_cache_key(db: Session) -> int:
@@ -246,6 +250,7 @@ def clear_public_read_caches() -> None:
     _meta_cache.clear()
     _catalog_groups_cache.clear()
     _product_detail_cache.clear()
+    _weekly_report_cache.clear()
     clear_click_read_caches()
 
 
@@ -257,6 +262,17 @@ def get_cached_meta(db: Session, key: tuple) -> tuple[Any | None, int]:
 def put_cached_meta(db: Session, key: tuple, value: Any, *, generation: int | None = None) -> bool:
     if get_settings().public_read_cache_ttl_seconds > 0:
         return _meta_cache.put((_engine_cache_key(db), *key), value, expected_generation=generation)
+    return False
+
+
+def get_cached_weekly_report(db: Session, key: tuple) -> tuple[Any | None, int]:
+    ttl = WEEKLY_REPORT_CACHE_TTL_SECONDS if get_settings().public_read_cache_ttl_seconds > 0 else 0
+    return _weekly_report_cache.get((_engine_cache_key(db), *key), ttl_seconds=ttl)
+
+
+def put_cached_weekly_report(db: Session, key: tuple, value: Any, *, generation: int | None = None) -> bool:
+    if get_settings().public_read_cache_ttl_seconds > 0:
+        return _weekly_report_cache.put((_engine_cache_key(db), *key), value, expected_generation=generation)
     return False
 
 
@@ -1129,6 +1145,79 @@ def _weighted_median(pairs: list[tuple[Decimal, int]]) -> Decimal | None:
     return (value_at(total // 2 - 1) + value_at(total // 2)) / Decimal(2)
 
 
+def _public_history_conditions(*, currency: str = PRICE_CURRENCY, source_platform: str = "") -> list[Any]:
+    """Public visibility rules for offer_history reads (requires Offer, Shop and CatalogSnapshot joins)."""
+    conditions: list[Any] = [
+        Offer.approved.is_(True),
+        or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
+        Shop.is_visible.is_(True),
+        CatalogSnapshot.published_at.is_not(None),
+        OfferHistory.currency == currency,
+    ]
+    if source_platform:
+        conditions.append(public_source_platform_column(Shop.platform, Shop.source_url).in_(source_platform_filter_values(source_platform)))
+    disabled_platforms = get_disabled_source_platforms()
+    if disabled_platforms:
+        conditions.append(Shop.platform.notin_(disabled_platforms))
+    return conditions
+
+
+def _comparable_price_histogram(
+    db: Session,
+    group_column: Any,
+    conditions: Sequence[Any],
+    *,
+    key=lambda value: value,
+    join_product: bool = False,
+) -> dict[Any, dict[str, list[tuple[Decimal, int]]]]:
+    """(group, delivery, price) -> count histogram of in-stock comparable history rows.
+
+    The database collapses offer_history to one row per distinct price, so the
+    Python side only sees a bounded histogram regardless of history volume.
+    """
+    delivery_column = func.coalesce(func.nullif(Offer.delivery_type, ""), "unknown")
+    stmt = (
+        select(
+            group_column.label("group_key"),
+            delivery_column.label("delivery_type"),
+            OfferHistory.price.label("price"),
+            func.count().label("price_count"),
+        )
+        .join(Offer, OfferHistory.offer_id == Offer.id)
+        .join(Shop, Offer.shop_id == Shop.id)
+        .join(CatalogSnapshot, Offer.snapshot_id == CatalogSnapshot.id)
+    )
+    if join_product:
+        stmt = stmt.join(Product, Offer.product_id == Product.id)
+    rows = db.execute(
+        stmt.where(
+            *conditions,
+            Offer.is_comparable.is_(True),
+            OfferHistory.stock_status == "in_stock",
+            OfferHistory.price.is_not(None),
+            OfferHistory.price > 0,
+        ).group_by(group_column, delivery_column, OfferHistory.price)
+    ).all()
+    histogram: dict[Any, dict[str, list[tuple[Decimal, int]]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        histogram[key(row.group_key)][row.delivery_type].append((row.price, int(row.price_count)))
+    return histogram
+
+
+def _trusted_lowest_and_median(
+    delivery_prices: dict[str, list[tuple[Decimal, int]]],
+) -> tuple[Decimal | None, Decimal | None]:
+    """Trusted lowest price (per-delivery median anomaly rule) and overall median of one bucket."""
+    trusted_lowest: Decimal | None = None
+    for pairs in delivery_prices.values():
+        delivery_median = _weighted_median(pairs)
+        for price, _count in pairs:
+            if is_trusted_price(price, delivery_median) and (trusted_lowest is None or price < trusted_lowest):
+                trusted_lowest = price
+    median_price = _weighted_median([pair for pairs in delivery_prices.values() for pair in pairs])
+    return trusted_lowest, median_price
+
+
 def _price_trend(
     db: Session,
     product_id: int,
@@ -1160,20 +1249,11 @@ def _price_trend(
         return cached
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=day_limit)
-    conditions: list[Any] = [
+    conditions = [
         Offer.product_id == product_id,
-        Offer.approved.is_(True),
-        or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
-        Shop.is_visible.is_(True),
-        CatalogSnapshot.published_at.is_not(None),
-        OfferHistory.currency == currency,
         OfferHistory.observed_at >= cutoff,
+        *_public_history_conditions(currency=currency, source_platform=source_platform),
     ]
-    if source_platform:
-        conditions.append(public_source_platform_column(Shop.platform, Shop.source_url).in_(source_platform_filter_values(source_platform)))
-    disabled_platforms = get_disabled_source_platforms()
-    if disabled_platforms:
-        conditions.append(Shop.platform.notin_(disabled_platforms))
 
     bucket = _day_bucket_column(db.get_bind().dialect.name)
 
@@ -1190,52 +1270,17 @@ def _price_trend(
         .group_by(bucket)
     ).all()
 
-    delivery_column = func.coalesce(func.nullif(Offer.delivery_type, ""), "unknown")
-    histogram_rows = db.execute(
-        select(
-            bucket.label("bucket"),
-            delivery_column.label("delivery_type"),
-            OfferHistory.price.label("price"),
-            func.count().label("price_count"),
-        )
-        .join(Offer, OfferHistory.offer_id == Offer.id)
-        .join(Shop, Offer.shop_id == Shop.id)
-        .join(CatalogSnapshot, Offer.snapshot_id == CatalogSnapshot.id)
-        .where(
-            *conditions,
-            Offer.is_comparable.is_(True),
-            OfferHistory.stock_status == "in_stock",
-            OfferHistory.price.is_not(None),
-            OfferHistory.price > 0,
-        )
-        .group_by(bucket, delivery_column, OfferHistory.price)
-    ).all()
+    histogram = _comparable_price_histogram(db, bucket, conditions, key=_bucket_datetime)
 
     counts = {
         _bucket_datetime(row.bucket): (int(row.observation_count), int(row.in_stock_count or 0))
         for row in count_rows
     }
-    histogram: dict[datetime, dict[str, list[tuple[Decimal, int]]]] = defaultdict(lambda: defaultdict(list))
-    for row in histogram_rows:
-        histogram[_bucket_datetime(row.bucket)][row.delivery_type].append((row.price, int(row.price_count)))
 
     result: list[PriceTrendPoint] = []
     for day in sorted(counts):
         observation_count, in_stock_count = counts[day]
-        delivery_prices = histogram.get(day, {})
-        delivery_medians = {
-            delivery: _weighted_median(pairs)
-            for delivery, pairs in delivery_prices.items()
-        }
-        trusted_lowest: Decimal | None = None
-        for delivery, pairs in delivery_prices.items():
-            delivery_median = delivery_medians[delivery]
-            for price, _count in pairs:
-                if is_trusted_price(price, delivery_median) and (trusted_lowest is None or price < trusted_lowest):
-                    trusted_lowest = price
-        median_price = _weighted_median(
-            [pair for pairs in delivery_prices.values() for pair in pairs]
-        )
+        trusted_lowest, median_price = _trusted_lowest_and_median(histogram.get(day, {}))
         result.append(PriceTrendPoint(
             bucket_at=day,
             price_currency=currency,
