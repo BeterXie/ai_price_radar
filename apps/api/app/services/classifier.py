@@ -409,15 +409,22 @@ def _is_dollar_credit(title_text: str) -> bool:
     )
 
 
+QUOTA_DOLLAR_RE = re.compile(
+    r"(?:额度|余额)\s*[|｜:：\-]?\s*\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)"
+    r"|(?<![\d.])\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)\s*(?:新用户)?\s*(?:体验)?\s*(?:兑换码|额度|余额)"
+)
+
+
 def _brand_api_identity(identity_text: str, title_text: str) -> bool:
     # "Gro2API" names an account export format, not an API product.
     if re.search(r"(?<!\d)api(?![a-z])|apikey|api key", identity_text) or _is_dollar_credit(title_text):
         return True
     if "额度" not in identity_text:
         return False
-    # "额度是plus15倍" or "20倍高额度" describes a plan's quota; "Max额度｜150美金"
-    # still sells a dollar balance.
-    return not PLAN_WORD_RE.search(title_text) or bool(DOLLAR_AMOUNT_RE.search(title_text))
+    # "额度是plus15倍" or "Claude Max 20x 月卡 200美元，20倍高额度" describes a plan's
+    # quota (with its list price); only a dollar balance tied directly to 额度/余额
+    # (e.g. "Max额度｜150美金" or "150美金额度") sells credit.
+    return not PLAN_WORD_RE.search(title_text) or bool(QUOTA_DOLLAR_RE.search(title_text))
 
 
 TUTORIAL_ATTACHMENT_RE = re.compile(

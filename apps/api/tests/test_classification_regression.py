@@ -67,3 +67,16 @@ def test_classification_regression_case(case: dict) -> None:
         f"[{case['group']}] title={case['title']!r} cat={case.get('category', '')!r} "
         f"src={case.get('source_platform', '')!r} -> got {result.slug!r}, expected {case['expected_slug']!r}"
     )
+
+
+@pytest.mark.parametrize(
+    ("title", "category", "expected"),
+    [
+        ("Claude Max 20x 月卡 200美元，20倍高额度", "Claude", "claude-pro-20x"),
+        ("Claude Max额度｜150美金", "Claude", "claude-api-access"),
+        ("Gemini Ultra 20x 250美元 官方订阅高额度", "Gemini", "gemini-ultra-20x"),
+        ("Gemini 100美元额度 兑换", "Gemini", "gemini-api-access"),
+    ],
+)
+def test_plan_list_price_with_quota_word_not_mistaken_for_api_credit(title: str, category: str, expected: str) -> None:
+    assert classify_product(title, category).slug == expected

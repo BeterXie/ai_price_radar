@@ -1631,6 +1631,8 @@ def public_relay_stations(db: Session = Depends(get_db)) -> RelayStationListOut:
 
 @router.get("/relays/{station_id}/history", response_model=RelayHistoryOut)
 def public_relay_history(station_id: int, db: Session = Depends(get_db)) -> RelayHistoryOut:
+    if not 0 < station_id <= 2**63 - 1:
+        raise HTTPException(status_code=404, detail="relay station not found")
     station = public_relay_station(db, station_id)
     if station is None or not setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True):
         raise HTTPException(status_code=404, detail="relay station not found")

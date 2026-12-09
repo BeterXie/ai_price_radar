@@ -263,7 +263,7 @@ def test_previous_week_without_week_end_data_has_no_comparison(db):
     assert report.products[0].change_percent is None
     assert report.drops == [] and report.rises == []
     assert report.previous_week is None
-    assert report.headline == "1 个标准产品最低价持平"
+    assert report.headline == "收录 1 个标准产品周度报价"
     assert get_weekly_report(db, PREVIOUS, now=NOW) is None
 
 
@@ -323,6 +323,8 @@ def test_weekly_report_api(client):
     assert http.get(f"/api/v1/reports/weekly/{current.id}").status_code == 404
     assert http.get(f"/api/v1/reports/weekly/{current.shift(2).id}").status_code == 404
     assert http.get("/api/v1/reports/weekly/2025-W53").status_code == 404
+    assert http.get("/api/v1/reports/weekly/0001-W01").status_code == 404
+    assert http.get("/api/v1/reports/weekly/9999-W52").status_code == 404
     assert http.get(f"/api/v1/reports/weekly/{report_week.shift(-8).id}").status_code == 404
     for malformed in ("2026-W5", "latest", "2026-W490"):
         assert http.get(f"/api/v1/reports/weekly/{malformed}").status_code == 422

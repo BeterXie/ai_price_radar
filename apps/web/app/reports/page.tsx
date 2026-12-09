@@ -5,7 +5,7 @@ import { InfoPage } from "@/components/page-shell";
 import { breadcrumbJsonLd, JsonLd } from "@/components/structured-data";
 import { getWeeklyReports } from "@/lib/api";
 import { SITE_URL } from "@/lib/site";
-import { REPORT_TITLE, reportDateRange, reportWeekLabel } from "@/lib/weekly-report";
+import { REPORT_TITLE, REPORTS_PATH, reportDateRange, reportPath, reportWeekLabel } from "@/lib/weekly-report";
 
 export const dynamic = "force-dynamic";
 
@@ -24,11 +24,15 @@ export const metadata: Metadata = {
 };
 
 export default async function ReportsIndexPage() {
-  const reports = await getWeeklyReports().catch(() => []);
+  let loadFailed = false;
+  const reports = await getWeeklyReports().catch(() => {
+    loadFailed = true;
+    return [];
+  });
   const structuredData = [
     breadcrumbJsonLd([
       { name: "首页", path: "/" },
-      { name: REPORT_TITLE, path: "/reports" },
+      { name: REPORT_TITLE, path: REPORTS_PATH },
     ]),
     ...(reports.length
       ? [
@@ -41,7 +45,7 @@ export default async function ReportsIndexPage() {
               "@type": "ListItem",
               position: index + 1,
               name: `${REPORT_TITLE} ${reportWeekLabel(item.year, item.week_number)}`,
-              url: `${SITE_URL}/reports/${encodeURIComponent(item.week)}`,
+              url: `${SITE_URL}${reportPath(item.week)}`,
             })),
           },
         ]
@@ -55,7 +59,20 @@ export default async function ReportsIndexPage() {
       description="按自然周（北京时间周一至周日）自动汇总主流 AI 订阅报价变动、店铺动态与中转站探活记录。"
     >
       <JsonLd data={structuredData} />
-      {reports.length ? (
+      {loadFailed ? (
+        <div className="surface-panel p-6 text-sm text-[color:var(--muted)]" role="alert">
+          <p className="font-medium text-[color:var(--ink)]">价格周报暂时无法加载。</p>
+          <p className="mt-2">请稍后刷新重试，或先查看当前报价目录。</p>
+          <div className="mt-4 flex flex-wrap gap-4">
+            <a href={REPORTS_PATH} className="font-medium text-[color:var(--ink)] underline underline-offset-4">
+              重新加载
+            </a>
+            <Link href="/products" className="font-medium text-[color:var(--ink)] underline underline-offset-4">
+              查看当前报价目录
+            </Link>
+          </div>
+        </div>
+      ) : reports.length ? (
         <ul className="grid gap-4 sm:grid-cols-2">
           {reports.map((report) => (
             <li key={report.week} className="surface-panel flex flex-col justify-between gap-4 p-5">
@@ -66,7 +83,7 @@ export default async function ReportsIndexPage() {
                   <span>{reportDateRange(report.starts_at, report.ends_at)}</span>
                 </p>
                 <h2 className="mt-2 text-lg font-semibold leading-snug tracking-[-.02em]">
-                  <Link href={`/reports/${encodeURIComponent(report.week)}`} className="hover:underline underline-offset-4">
+                  <Link href={reportPath(report.week)} className="hover:underline underline-offset-4">
                     {REPORT_TITLE} {reportWeekLabel(report.year, report.week_number)}
                   </Link>
                 </h2>
@@ -75,7 +92,7 @@ export default async function ReportsIndexPage() {
                 ) : null}
               </div>
               <Link
-                href={`/reports/${encodeURIComponent(report.week)}`}
+                href={reportPath(report.week)}
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-[color:var(--ink)] hover:underline underline-offset-4"
               >
                 阅读周报 <ArrowRight size={15} aria-hidden="true" />

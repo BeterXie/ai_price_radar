@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useMemo, useState } from "react";
 import { API_MODEL_PRICES, apiModelById, type ApiProvider } from "@/lib/api-model-prices";
 import {
-  QUOTE_PERIOD, USAGE_PRESETS, apiUsdCost, breakEven, cheapestRoute, computeRoutes, defaultGroup, defaultModelForPlan,
+  DEFAULT_GROUP_RATIO, QUOTE_PERIOD, USAGE_PRESETS, apiUsdCost, breakEven, cheapestRoute, computeRoutes, defaultGroup, defaultModelForPlan,
   effectiveRelayHitRate, formatCny, formatTokens, matchPreset, serializeState,
   type BreakEven, type CalculatorPlan, type CalculatorState, type RelayOption, type RouteId,
 } from "@/lib/cost-calculator";
@@ -31,6 +31,8 @@ function NumberField({ label, value, onChange, scale = 1, max, step = "any", suf
     if (parsed !== value) setText(shown);
     // Only resync when the value changes from outside this field.
   }, [value]);
+  const parsedDraft = text === "" ? null : Number(text);
+  const invalid = text === "" ? !nullable : (!Number.isFinite(parsedDraft) || (parsedDraft as number) < 0);
   return (
     <label htmlFor={id} className="grid gap-1.5 text-xs font-medium text-[color:var(--muted)]">
       {label}
@@ -44,15 +46,22 @@ function NumberField({ label, value, onChange, scale = 1, max, step = "any", suf
           step={step}
           value={text}
           placeholder={placeholder}
+          aria-invalid={invalid || undefined}
           onChange={(event) => {
             const raw = event.target.value;
             setText(raw);
-            if (raw === "") { if (nullable) onChange(null); return; }
+            if (raw === "") {
+              if (nullable) onChange(null);
+              return;
+            }
             const number = Number(raw);
             if (!Number.isFinite(number) || number < 0) return;
             onChange(Math.min(max ?? Infinity, number) / scale);
           }}
-          className={`field tabular-nums text-sm text-[color:var(--ink)] ${suffix ? "pr-12" : ""}`}
+          onBlur={() => {
+            if (invalid) setText(shown);
+          }}
+          className={`field tabular-nums text-sm text-[color:var(--ink)] ${suffix ? "pr-12" : ""} ${invalid ? "border-[color:var(--danger)]" : ""}`}
         />
         {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-xs text-[color:var(--muted)]">{suffix}</span> : null}
       </span>
@@ -95,8 +104,16 @@ export function CostCalculator({ plans, relays, initial }: { plans: CalculatorPl
   function selectModel(modelId: string) {
     const next = apiModelById(modelId);
     if (!next) return;
-    const group = relay ? defaultGroup(relay, next.provider) : null;
-    update({ model: next.id, ...(group ? { groupId: group.id, groupRatio: group.ratio } : {}) });
+    if (relay) {
+      const group = defaultGroup(relay, next);
+      update({
+        model: next.id,
+        groupId: group?.id ?? null,
+        groupRatio: group ? group.ratio : DEFAULT_GROUP_RATIO,
+      });
+    } else {
+      update({ model: next.id });
+    }
   }
 
   function selectPlan(slug: string) {
@@ -104,16 +121,33 @@ export function CostCalculator({ plans, relays, initial }: { plans: CalculatorPl
     if (!next) return;
     if (next.provider && next.provider !== model.provider) {
       const nextModel = defaultModelForPlan(next);
-      const group = relay ? defaultGroup(relay, nextModel.provider) : null;
-      update({ plan: slug, model: nextModel.id, ...(group ? { groupId: group.id, groupRatio: group.ratio } : {}) });
+      if (relay) {
+        const group = defaultGroup(relay, nextModel);
+        update({
+          plan: slug,
+          model: nextModel.id,
+          groupId: group?.id ?? null,
+          groupRatio: group ? group.ratio : DEFAULT_GROUP_RATIO,
+        });
+      } else {
+        update({ plan: slug, model: nextModel.id });
+      }
     } else update({ plan: slug });
   }
 
   function selectRelay(value: string) {
     const next = relays.find((item) => String(item.id) === value) || null;
-    if (!next) { update({ relayId: null, groupId: null, relayCacheRate: null }); return; }
-    const group = defaultGroup(next, model.provider);
-    update({ relayId: next.id, groupId: group?.id ?? null, ...(group ? { groupRatio: group.ratio } : {}), relayCacheRate: next.cacheRate });
+    if (!next) {
+      update({ relayId: null, groupId: null, groupRatio: DEFAULT_GROUP_RATIO, relayCacheRate: null });
+      return;
+    }
+    const group = defaultGroup(next, model);
+    update({
+      relayId: next.id,
+      groupId: group?.id ?? null,
+      groupRatio: group ? group.ratio : DEFAULT_GROUP_RATIO,
+      relayCacheRate: next.cacheRate,
+    });
   }
 
   function selectGroup(value: string) {

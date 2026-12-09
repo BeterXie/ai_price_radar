@@ -244,6 +244,8 @@ def site_relays(key: str = Depends(site_id), db: Session = Depends(get_db)) -> R
 
 @router.get("/relays/{station_id}/history", response_model=RelayHistoryOut)
 def site_relay_history(station_id: int, key: str = Depends(site_id), db: Session = Depends(get_db)) -> RelayHistoryOut:
+    if not 0 < station_id <= 2**63 - 1:
+        raise HTTPException(404, "Relay not found")
     if key == "pricememo":
         from .public import public_relay_history
         return public_relay_history(station_id, db)

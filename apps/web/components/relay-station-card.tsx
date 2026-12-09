@@ -89,7 +89,13 @@ export function RelayStationCard({ station, view = "card", initialNow }: { stati
         <details className="relay-description" onToggle={(event) => { if (event.currentTarget.open) setDetailsOpened(true); }}>
           <summary><span className="relay-details-label">{isList ? "报价与详情" : station.price_note || "报价与详情"}</span><CaretDown size={14} aria-hidden="true" /></summary>
           {pricing}
-          {monitored && detailsOpened ? <RelayHistoryPanel stationId={station.id} probeModel={station.health?.probe_model || ""} /> : null}
+          {monitored && detailsOpened ? (
+            <RelayHistoryPanel
+              stationId={station.id}
+              probeModel={station.health?.probe_model || ""}
+              refreshKey={station.health?.checked_at || ""}
+            />
+          ) : null}
           {host ? <p className="relay-card-host mono">{host}</p> : null}
           {!station.model_catalog?.synced_at && station.supported_models.length > 0 ? <div className="relay-chip-row mt-3" aria-label="站方填写的模型">{station.supported_models.map((model) => <span key={model} className="relay-chip mono">{model}</span>)}</div> : null}
           {group ? <div className="mt-2 text-xs text-[color:var(--muted)]">

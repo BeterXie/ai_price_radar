@@ -205,6 +205,9 @@ def test_non_public_or_unmonitored_station_history_is_404(history_api, values):
         station_id = station.id
     assert client.get(f"/api/v1/relays/{station_id}/history").status_code == 404
     assert client.get("/api/v1/relays/999999/history").status_code == 404
+    assert client.get("/api/v1/relays/0/history").status_code == 404
+    assert client.get("/api/v1/relays/9223372036854775808/history").status_code == 404
+    assert client.get("/api/v1/sites/aiprice/relays/9223372036854775808/history").status_code == 404
 
 
 def test_history_respects_hub_switch_even_when_cached(history_api):

@@ -12,7 +12,15 @@ const VISIBLE_INCIDENTS = 5;
 
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; history: RelayHistory | null };
 
-export function RelayHistoryPanel({ stationId, probeModel }: { stationId: number; probeModel: string }) {
+export function RelayHistoryPanel({
+  stationId,
+  probeModel,
+  refreshKey = "",
+}: {
+  stationId: number;
+  probeModel: string;
+  refreshKey?: string;
+}) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -20,12 +28,12 @@ export function RelayHistoryPanel({ stationId, probeModel }: { stationId: number
 
   useEffect(() => {
     const controller = new AbortController();
-    setState({ status: "loading" });
+    setState((current) => (current.status === "ready" ? current : { status: "loading" }));
     fetchRelayHistory(stationId, controller.signal)
       .then((history) => setState({ status: "ready", history }))
-      .catch(() => { if (!controller.signal.aborted) setState({ status: "error" }); });
+      .catch(() => { if (!controller.signal.aborted) setState((current) => (current.status === "ready" ? current : { status: "error" })); });
     return () => controller.abort();
-  }, [stationId, attempt]);
+  }, [stationId, attempt, refreshKey]);
 
   const history = state.status === "ready" ? state.history : null;
   const daily = history?.daily.slice(-DAYS) || [];

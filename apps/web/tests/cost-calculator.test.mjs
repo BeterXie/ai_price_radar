@@ -191,11 +191,20 @@ test("default relay group matches the model provider and never guesses among unr
     { id: "gpt-a", name: "GPT 稳定", ratio: 0.3, models: null },
     { id: "gpt-b", name: "Codex 特惠", ratio: 0.1, models: null },
     { id: "c", name: "Max 组", ratio: 1, models: ["claude-opus-5.5"] },
+    { id: "sonnet-only", name: "Sonnet 省钱", ratio: 0.4, models: ["claude-sonnet-5.5"] },
   ] };
+  const opus = apiModelById("claude-opus-5.5");
+  const sonnet = apiModelById("claude-sonnet-5.5");
+  const gemini = apiModelById("gemini-4-neon");
   assert.equal(defaultGroup(option, "OpenAI").id, "gpt-b");
-  assert.equal(defaultGroup(option, "Anthropic").id, "c");
+  assert.equal(defaultGroup(option, "Anthropic").id, "sonnet-only");
+  assert.equal(defaultGroup(option, opus).id, "c", "Opus should not select a Sonnet-only group");
+  assert.equal(defaultGroup(option, sonnet).id, "sonnet-only");
   assert.equal(defaultGroup(option, "Google"), null);
+  assert.equal(defaultGroup(option, gemini), null);
   assert.equal(defaultGroup({ ...option, groups: [option.groups[0]] }, "Google").id, "cn");
+  assert.equal(defaultGroup({ ...option, groups: [option.groups[3]] }, gemini), null, "single group disclosed for another model/provider must not auto-select");
+  assert.equal(defaultGroup({ ...option, groups: [{ id: "only-claude", name: "Claude 专属", ratio: 0.8, models: null }] }, gemini), null, "single group named for another provider must not auto-select");
   assert.equal(defaultGroup({ ...option, groups: [] }, "OpenAI"), null);
 });
 
@@ -220,6 +229,11 @@ test("URL state round-trips and rejects invalid values", () => {
 
   const custom = { ...withRelay, inputM: 123.4, outputM: 5, cacheHitRate: 0.75, usdCny: 7.1, groupRatio: 0.33, rechargeCny: 1.2, relayCacheRate: 0.6 };
   assert.deepEqual(initialState(new URLSearchParams(serializeState(custom)), plans, relays), custom);
+
+  const clearedCache = { ...withRelay, relayCacheRate: null };
+  const serializedCleared = serializeState(clearedCache);
+  assert.match(serializedCleared, /rcache=none/);
+  assert.equal(initialState(new URLSearchParams(serializedCleared), plans, relays).relayCacheRate, null, "explicit rcache=none overrides relay default measured cache rate");
 
   const bad = initialState({ plan: "nope", model: "nope", in: "-5", out: "x", hit: "250", fx: "-1", relay: "999", ratio: "-2", rc: "abc", rcache: "-10" }, plans, relays);
   assert.equal(bad.plan, "chatgpt-plus");

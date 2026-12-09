@@ -19,6 +19,7 @@ type Activity = { window_days: number; end_at: string; items: { offer_id: number
 type QuoteActivity = { count: number; endAt: string } | null;
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
 const isMarketTable = SITE_ID === "pricememo" || SITE_ID === "aiprice";
+const MOBILE_SPONSOR_AFTER_OFFERS = 3;
 
 function Visit({ offer }: { offer: Offer }) {
   if (!offer.source_url) return <span className="quote-no-link">暂无原站链接</span>;
@@ -194,7 +195,7 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
   let body: ReactNode;
   if (isMarketTable) {
     const mobileToolbarSponsor = contextAds?.toolbar;
-    const sponsorInsertAfter = Math.min(3, quotes.length) - 1;
+    const sponsorInsertAfter = Math.min(MOBILE_SPONSOR_AFTER_OFFERS, quotes.length) - 1;
     body = <div className="quote-market-table"><table>
       <caption className="sr-only">商品、展示店铺价格、库存和近期热度</caption>
       <thead><tr>

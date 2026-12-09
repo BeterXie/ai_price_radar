@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell, BellRinging, Check } from "@phosphor-icons/react";
 import { canonicalProductSlug } from "@/lib/catalog";
 import {
@@ -109,11 +109,21 @@ function persistWatchlist(key: string, items: WatchItem[], cap: number | null): 
 /** Anonymous (pre-login) list. Used as the one-time migration source. */
 export function readAnonymousWatchlist(): WatchItem[] {
   if (typeof window === "undefined") return [];
-  let items = parseWatchlist(window.localStorage.getItem(ANONYMOUS_WATCHLIST_KEY));
+  let items: WatchItem[];
+  try {
+    items = parseWatchlist(window.localStorage.getItem(ANONYMOUS_WATCHLIST_KEY));
+  } catch {
+    return [];
+  }
   if (items.length === 0) {
     // One-time absorb of the legacy shared key, then drop it so it can never
     // leak across accounts (it used to hold another user's cloud cache).
-    const legacy = parseWatchlist(window.localStorage.getItem(WATCHLIST_KEY));
+    let legacy: WatchItem[] = [];
+    try {
+      legacy = parseWatchlist(window.localStorage.getItem(WATCHLIST_KEY));
+    } catch {
+      return [];
+    }
     if (legacy.length > 0) {
       items = legacy;
       try {
@@ -137,7 +147,11 @@ export function writeAnonymousWatchlist(items: WatchItem[]): boolean {
 /** Per-account cloud cache, keyed by user id so accounts cannot leak into each other. */
 export function readUserWatchlist(userId: number | string): WatchItem[] {
   if (typeof window === "undefined") return [];
-  return parseWatchlist(window.localStorage.getItem(userWatchlistKey(userId)));
+  try {
+    return parseWatchlist(window.localStorage.getItem(userWatchlistKey(userId)));
+  } catch {
+    return [];
+  }
 }
 
 export function writeUserWatchlist(userId: number | string, items: WatchItem[]): boolean {
@@ -179,22 +193,33 @@ let pendingMigration: Promise<number> | null = null;
 /**
  * Migrate any locally saved anonymous watchlist items to the authenticated
  * account. Safe to call from any page after login; concurrent callers share
- * one flight and failed items stay in localStorage for later retry.
+ * one flight, storage errors are absorbed safely, and concurrent tab edits to
+ * anonymous localStorage are preserved when committing.
  */
 export function migrateAnonymousWatchlistToCloud(): Promise<number> {
   if (typeof window === "undefined") return Promise.resolve(0);
   if (pendingMigration) return pendingMigration;
-  pendingMigration = (async () => {
-    const local = readAnonymousWatchlist();
-    if (!local.length) return 0;
+  let local: WatchItem[];
+  try {
+    local = readAnonymousWatchlist();
+  } catch {
+    return Promise.resolve(0);
+  }
+  if (!local.length) return Promise.resolve(0);
+
+  let flight: Promise<number> | null = null;
+  flight = (async () => {
     try {
       const cloud = await fetchUserSubscriptions();
+      const cloudSlugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
       const toMigrate = watchItemsToMigrate(local, cloud.items);
-      if (!toMigrate.length) {
-        writeAnonymousWatchlist([]);
-        return 0;
+      const migratedThresholdBySlug = new Map<string, string>();
+      for (const item of local) {
+        if (cloudSlugs.has(item.slug)) {
+          migratedThresholdBySlug.set(item.slug, item.threshold);
+        }
       }
-      const results: boolean[] = [];
+      let succeeded = 0;
       for (const item of toMigrate) {
         try {
           await saveUserSubscription({
@@ -203,21 +228,32 @@ export function migrateAnonymousWatchlistToCloud(): Promise<number> {
             notify_email: true,
             notify_bot: true,
           });
-          results.push(true);
+          migratedThresholdBySlug.set(item.slug, item.threshold);
+          succeeded += 1;
         } catch {
-          results.push(false);
+          // Leave failed entries in localStorage for later retry.
         }
       }
-      const remaining = toMigrate.filter((_, index) => !results[index]);
-      writeAnonymousWatchlist(remaining);
-      return results.filter(Boolean).length;
+      if (migratedThresholdBySlug.size > 0) {
+        const latestLocal = readAnonymousWatchlist();
+        const remaining = latestLocal.filter((item) => {
+          if (!migratedThresholdBySlug.has(item.slug)) return true;
+          // Preserve if user edited the threshold in another tab while migrating.
+          return migratedThresholdBySlug.get(item.slug) !== item.threshold;
+        });
+        writeAnonymousWatchlist(remaining);
+      }
+      return succeeded;
     } catch {
       return 0;
     } finally {
-      pendingMigration = null;
+      if (pendingMigration === flight) {
+        pendingMigration = null;
+      }
     }
   })();
-  return pendingMigration;
+  pendingMigration = flight;
+  return flight;
 }
 
 export function WatchButton({
@@ -234,6 +270,7 @@ export function WatchButton({
   compact?: boolean;
 }) {
   const slug = canonicalProductSlug(inputSlug);
+  const currencySymbol = currency === "USD" ? "$" : "¥";
   const [watched, setWatched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
@@ -245,25 +282,27 @@ export function WatchButton({
   const [error, setError] = useState<string | null>(null);
   const [userId, setUserId] = useState<number | null>(null);
   const [cloudSlugs, setCloudSlugs] = useState<Set<string> | null>(null);
-  const [authStatus, setAuthStatus] = useState<"loading" | "authenticated" | "anonymous">("loading");
+  const [authStatus, setAuthStatus] = useState<"loading" | "authenticated" | "anonymous" | "error">("loading");
+  const versionRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
     const loadState = async () => {
+      const version = ++versionRef.current;
       setAuthStatus("loading");
       try {
         const auth = await fetchAuthMe();
-        if (cancelled) return;
+        if (cancelled || version !== versionRef.current) return;
         if (auth.authenticated && auth.user) {
           await migrateAnonymousWatchlistToCloud();
           const cloud = await fetchUserSubscriptions();
-          if (cancelled) return;
+          if (cancelled || version !== versionRef.current) return;
           const slugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
           const match = cloud.items.find((item) => canonicalProductSlug(item.product_slug) === slug);
           setUserId(auth.user.id);
           setCloudSlugs(slugs);
           setWatched(slugs.has(slug));
-          if (match?.target_price) setTargetDraft(match.target_price);
+          if (match) setTargetDraft(match.target_price ?? "");
           setAuthStatus("authenticated");
           writeUserWatchlist(auth.user.id, cloud.items.map(subscriptionToWatchItem));
         } else {
@@ -272,18 +311,13 @@ export function WatchButton({
           const anon = readAnonymousWatchlist();
           const match = anon.find((item) => item.slug === slug);
           setWatched(Boolean(match));
-          if (match?.threshold) setTargetDraft(match.threshold);
+          if (match) setTargetDraft(match.threshold);
           setAuthStatus("anonymous");
         }
       } catch {
-        if (!cancelled) {
-          const anon = readAnonymousWatchlist();
-          const match = anon.find((item) => item.slug === slug);
-          setUserId(null);
-          setCloudSlugs(null);
-          setWatched(Boolean(match));
-          if (match?.threshold) setTargetDraft(match.threshold);
-          setAuthStatus("anonymous");
+        if (!cancelled && version === versionRef.current) {
+          setAuthStatus("error");
+          setError("暂时无法读取登录与关注状态，请稍后重试");
         }
       }
     };
@@ -295,7 +329,7 @@ export function WatchButton({
       cancelled = true;
       window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
     };
-  }, [slug]);
+  }, [slug, versionRef]);
 
   useEffect(() => {
     const syncAnonymousState = () => {
@@ -351,17 +385,13 @@ export function WatchButton({
 
   async function toggle() {
     if (loading) return;
+    versionRef.current += 1;
     setLoading(true);
     setError(null);
     setTargetSaved(false);
 
     try {
-      let auth: { authenticated: boolean; user?: { id: number } | null } = { authenticated: false, user: null };
-      try {
-        auth = await fetchAuthMe();
-      } catch {
-        auth = { authenticated: false, user: null };
-      }
+      const auth = await fetchAuthMe();
       if (!auth.authenticated || !auth.user) {
         setUserId(null);
         setCloudSlugs(null);
@@ -433,11 +463,16 @@ export function WatchButton({
   }
 
   async function saveTargetPrice() {
+    if (authStatus !== "authenticated" && authStatus !== "anonymous") {
+      setError("正在确认登录状态，请稍后再保存");
+      return;
+    }
     const normalized = normalizeWatchThreshold(targetDraft);
     if (normalized === null) {
       setError("目标价请填写大于 0 的数字（最多两位小数），或留空");
       return;
     }
+    versionRef.current += 1;
     setSavingTarget(true);
     setError(null);
     setTargetSaved(false);
@@ -494,7 +529,7 @@ export function WatchButton({
             onClick={() => setShowTargetBar(true)}
             className="text-xs text-[color:var(--muted)] underline underline-offset-4 hover:text-[color:var(--ink)]"
           >
-            {targetDraft ? `目标价 ≤ ¥${targetDraft}` : "设置目标价"}
+            {targetDraft ? `目标价 ≤ ${currencySymbol}${targetDraft}` : "设置目标价"}
           </button>
         ) : null}
       </div>
@@ -503,7 +538,7 @@ export function WatchButton({
           <label className="inline-flex items-center gap-1.5 text-[color:var(--muted)]">
             <span>低于</span>
             <span className="inline-flex items-center rounded border border-[color:var(--line-strong)] bg-[color:var(--paper)] px-1.5 py-0.5 text-[color:var(--ink)]">
-              <span className="text-[color:var(--muted)]">{currency === "USD" ? "$" : "¥"}</span>
+              <span className="text-[color:var(--muted)]">{currencySymbol}</span>
               <input
                 type="number"
                 min="0.01"
@@ -524,8 +559,8 @@ export function WatchButton({
           <button
             type="button"
             onClick={() => void saveTargetPrice()}
-            disabled={savingTarget}
-            className="rounded border border-[color:var(--line-strong)] px-2 py-0.5 font-medium text-[color:var(--ink)] hover:border-[color:var(--ink)]"
+            disabled={savingTarget || authStatus === "loading" || authStatus === "error"}
+            className="rounded border border-[color:var(--line-strong)] px-2 py-0.5 font-medium text-[color:var(--ink)] hover:border-[color:var(--ink)] disabled:opacity-50"
           >
             {targetSaved ? <span className="inline-flex items-center gap-1"><Check size={11} weight="bold" aria-hidden="true" />已保存</span> : savingTarget ? "保存中…" : "保存"}
           </button>

@@ -16,11 +16,19 @@ test("isoWeeksInYear distinguishes 52-week and 53-week ISO years", () => {
   assert.equal(isoWeeksInYear(2025), 52);
   assert.equal(isoWeeksInYear(2020), 53);
   assert.equal(isoWeeksInYear(2024), 52);
+  assert.equal(isoWeeksInYear(4), 53);
 });
 
 test("parseReportWeek accepts valid ISO weeks and rejects malformed or out-of-range weeks", () => {
   assert.deepEqual(parseReportWeek("2026-W49"), { year: 2026, week: 49 });
   assert.deepEqual(parseReportWeek("2026-W53"), { year: 2026, week: 53 });
+  assert.deepEqual(parseReportWeek("2000-W01"), { year: 2000, week: 1 });
+  assert.deepEqual(parseReportWeek("2100-W52"), { year: 2100, week: 52 });
+  assert.equal(parseReportWeek("1999-W52"), null);
+  assert.equal(parseReportWeek("2101-W01"), null);
+  assert.equal(parseReportWeek("0001-W01"), null);
+  assert.equal(parseReportWeek("0004-W53"), null);
+  assert.equal(parseReportWeek("9999-W52"), null);
   assert.equal(parseReportWeek("2025-W53"), null);
   assert.equal(parseReportWeek("2026-W00"), null);
   assert.equal(parseReportWeek("2026-W54"), null);

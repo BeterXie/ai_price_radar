@@ -309,7 +309,7 @@ export function OfferScopeControls({
         </div>
       ) : null}
       <div className="offer-quick-bar">
-        <CatalogScrollNav as="div" role="group" label="快捷筛选" className="offer-quick-pills" activeKey={quickPills.filter((p) => p.active).map((p) => p.key).join(",") || "none"}>
+        <CatalogScrollNav as="div" role="group" label="快捷筛选" className="offer-quick-pills" activeKey={quickPills.filter((p) => p.active).map((p) => p.key).join(",") || "none"} autoScrollActive={false}>
           {quickPills.map((pill) => (
             <Link
               key={pill.key}

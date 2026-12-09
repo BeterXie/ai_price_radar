@@ -75,16 +75,28 @@ class ReportWeek:
         return week_containing(self.starts_at + timedelta(weeks=weeks))
 
 
+MIN_REPORT_YEAR = 2000
+MAX_REPORT_YEAR = 2100
+
+
 def parse_week(value: str) -> ReportWeek | None:
     match = _WEEK_RE.fullmatch(value or "")
     if match is None:
         return None
     year, number = int(match[1]), int(match[2])
+    if not (MIN_REPORT_YEAR <= year <= MAX_REPORT_YEAR):
+        return None
     try:
         date.fromisocalendar(year, number, 1)
     except ValueError:
         return None
-    return ReportWeek(year, number)
+    week = ReportWeek(year, number)
+    try:
+        _ = week.starts_at
+        _ = week.ends_at
+    except OverflowError:
+        return None
+    return week
 
 
 def week_containing(moment: datetime) -> ReportWeek:
@@ -239,13 +251,21 @@ def _relay_block(db: Session, week: ReportWeek, now: datetime) -> list[WeeklyRep
     return relays[:RELAY_LIMIT]
 
 
-def _headline(drops: list[WeeklyReportPriceChange], rises: list[WeeklyReportPriceChange], product_count: int, new_shops: int) -> str:
+def _headline(
+    drops: list[WeeklyReportPriceChange],
+    rises: list[WeeklyReportPriceChange],
+    product_count: int,
+    comparable_count: int,
+    new_shops: int,
+) -> str:
     if drops:
         text = f"{drops[0].display_name} 最低价下降 {abs(drops[0].change_percent or 0):g}%"
     elif rises:
         text = f"{rises[0].display_name} 最低价上涨 {rises[0].change_percent or 0:g}%"
+    elif comparable_count > 0:
+        text = f"{comparable_count} 个标准产品最低价持平"
     else:
-        text = f"{product_count} 个标准产品最低价持平"
+        text = f"收录 {product_count} 个标准产品周度报价"
     return f"{text}，新增 {new_shops} 家店铺" if new_shops else text
 
 
@@ -306,6 +326,7 @@ def _build_report(db: Session, week: ReportWeek, now: datetime, disabled: frozen
             Report.resolved_at < week.ends_at,
         )
     ) or 0)
+    comparable_count = sum(1 for row in rows if row.change_percent is not None)
     next_week = week.shift(1)
     return WeeklyReportOut(
         week=week.id,
@@ -313,7 +334,7 @@ def _build_report(db: Session, week: ReportWeek, now: datetime, disabled: frozen
         week_number=week.number,
         starts_at=week.starts_at,
         ends_at=week.ends_at,
-        headline=_headline(drops, rises, len(rows), new_shops.count),
+        headline=_headline(drops, rises, len(rows), comparable_count, new_shops.count),
         price_currency=PRICE_CURRENCY,
         products=rows,
         drops=drops,

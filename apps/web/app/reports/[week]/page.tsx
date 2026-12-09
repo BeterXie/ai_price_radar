@@ -52,15 +52,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+const TONE_BADGE_CLASSES: Record<ReturnType<typeof changeTone>, string> = {
+  down: "status-pill status-success",
+  up: "status-pill status-danger",
+  flat: "status-pill",
+  none: "status-pill",
+};
+
 function ChangeBadge({ value }: { value: number | null }) {
   const tone = changeTone(value);
-  const cls =
-    tone === "down"
-      ? "status-pill status-success"
-      : tone === "up"
-        ? "status-pill status-danger"
-        : "status-pill";
-  return <span className={`${cls} tabular-nums`}>{formatChangePercent(value)}</span>;
+  return <span className={`${TONE_BADGE_CLASSES[tone]} tabular-nums`}>{formatChangePercent(value)}</span>;
 }
 
 function MoverCard({ title, items }: { title: string; items: WeeklyReportPriceChange[] }) {

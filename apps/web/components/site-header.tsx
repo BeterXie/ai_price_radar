@@ -15,6 +15,8 @@ import { BRAND, IS_PRIMARY_SITE } from "@/lib/brands";
 import { BrandHeader } from "@/components/brand-header";
 import { DirectoryHeader } from "@/components/directory-header";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { COST_CALCULATOR_PATH } from "@/lib/cost-calculator";
+import { REPORTS_PATH } from "@/lib/weekly-report";
 import { migrateAnonymousWatchlistToCloud } from "@/components/watch-button";
 
 const brandLinks = ["OpenAI", "Claude", "Gemini", "Grok", "X"];
@@ -38,8 +40,8 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
   const helpLinks = [
     ...(IS_PRIMARY_SITE ? [{ href: "/tools/2fa", label: "2FA 验证器" }] : []),
     { href: "/compare", label: "模型对比" },
-    { href: "/tools/cost-calculator", label: "订阅 vs API 计算器" },
-    { href: "/reports", label: "价格周报" },
+    { href: COST_CALCULATOR_PATH, label: "订阅 vs API 计算器" },
+    { href: REPORTS_PATH, label: "价格周报" },
     ...(IS_PRIMARY_SITE ? [{ href: "/guides", label: "购买指南" }] : []),
     { href: "/methodology", label: "数据方法" },
   ];
@@ -112,7 +114,7 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
   const handleLoginSuccess = (nextSession: AuthSessionState) => {
     setSession(nextSession);
     if (nextSession.authenticated) {
-      void migrateAnonymousWatchlistToCloud();
+      migrateAnonymousWatchlistToCloud().catch(() => {});
     }
   };
   if (!IS_PRIMARY_SITE || pathname !== "/") {

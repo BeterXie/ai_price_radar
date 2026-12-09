@@ -12,6 +12,7 @@ export function CatalogScrollNav({
   activeKey,
   as = "nav",
   role,
+  autoScrollActive = true,
 }: {
   children: ReactNode;
   className: string;
@@ -19,6 +20,7 @@ export function CatalogScrollNav({
   activeKey: string;
   as?: "nav" | "div";
   role?: string;
+  autoScrollActive?: boolean;
 }) {
   const ref = useRef<HTMLDivElement & HTMLElement>(null);
   const [edges, setEdges] = useState<ScrollEdgeState>({ fadeLeft: false, fadeRight: false });
@@ -33,7 +35,7 @@ export function CatalogScrollNav({
       );
     };
     const revealSelection = () => {
-      if (row.clientWidth && row.scrollWidth > row.clientWidth) {
+      if (autoScrollActive && row.clientWidth && row.scrollWidth > row.clientWidth) {
         const active = row.querySelector<HTMLElement>('[aria-current="page"], [data-active="true"]');
         if (active) {
           const bounds = row.getBoundingClientRect();
@@ -56,7 +58,7 @@ export function CatalogScrollNav({
       row.removeEventListener("scroll", syncEdges);
       observer?.disconnect();
     };
-  }, [activeKey]);
+  }, [activeKey, autoScrollActive]);
 
   const combinedClass = `scroll-rail ${className}`.trim();
   const dataAttrs = {

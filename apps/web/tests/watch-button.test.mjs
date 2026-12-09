@@ -3,10 +3,53 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  ANONYMOUS_WATCHLIST_KEY,
+  migrateAnonymousWatchlistToCloud,
   normalizeWatchThreshold,
+  readAnonymousWatchlist,
   WatchButton,
   watchItemsToMigrate,
 } from "../components/watch-button.tsx";
+
+function installMockBrowser(initialStore = {}, { throwOnGet = false } = {}) {
+  const store = new Map(Object.entries(initialStore));
+  const listeners = new Map();
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = {
+    localStorage: {
+      getItem(key) {
+        if (throwOnGet) throw new DOMException("Storage blocked", "SecurityError");
+        return store.has(key) ? store.get(key) : null;
+      },
+      setItem(key, value) {
+        store.set(key, String(value));
+      },
+      removeItem(key) {
+        store.delete(key);
+      },
+    },
+    dispatchEvent(event) {
+      for (const fn of listeners.get(event.type) || []) fn(event);
+      return true;
+    },
+    addEventListener(type, fn) {
+      const list = listeners.get(type) || [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    removeEventListener(type, fn) {
+      listeners.set(type, (listeners.get(type) || []).filter((item) => item !== fn));
+    },
+  };
+  return {
+    store,
+    restore() {
+      globalThis.window = prevWindow;
+      globalThis.fetch = prevFetch;
+    },
+  };
+}
 
 test("normalizeWatchThreshold validates positive prices and allows empty threshold", () => {
   assert.equal(normalizeWatchThreshold(""), "");
@@ -40,4 +83,71 @@ test("WatchButton renders enabled one-click price alert button on SSR", () => {
   );
   assert.match(html, /降价提醒/);
   assert.doesNotMatch(html, /disabled/);
+});
+
+test("migrateAnonymousWatchlistToCloud preserves concurrent tab additions and threshold edits", async () => {
+  const initialItems = [
+    { slug: "chatgpt-plus", name: "ChatGPT Plus", threshold: "99", added_at: "2026-12-09T00:00:00Z" },
+    { slug: "claude-pro", name: "Claude Pro", threshold: "120", added_at: "2026-12-09T00:00:00Z" },
+  ];
+  const env = installMockBrowser({
+    [ANONYMOUS_WATCHLIST_KEY]: JSON.stringify(initialItems),
+  });
+  try {
+    // First call with empty storage shouldn't wedge pendingMigration.
+    env.store.delete(ANONYMOUS_WATCHLIST_KEY);
+    assert.equal(await migrateAnonymousWatchlistToCloud(), 0);
+    env.store.set(ANONYMOUS_WATCHLIST_KEY, JSON.stringify(initialItems));
+
+    const savedPayloads = [];
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).includes("/api/v1/user/subscriptions") && (!init.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ items: [], count: 0, email_bound: false, bot_bound: false }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (String(url).includes("/api/v1/user/subscriptions") && init.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        savedPayloads.push(body);
+        if (body.product_slug === "chatgpt-plus") {
+          // Simulate another tab adding a new product and editing claude-pro's threshold mid-flight.
+          env.store.set(
+            ANONYMOUS_WATCHLIST_KEY,
+            JSON.stringify([
+              initialItems[0],
+              { ...initialItems[1], threshold: "95" },
+              { slug: "gemini-pro", name: "Gemini Pro", threshold: "80", added_at: "2026-12-09T00:05:00Z" },
+            ])
+          );
+        }
+        return new Response(JSON.stringify({ id: 1, product_slug: body.product_slug, product_name: body.product_slug, target_price: body.target_price, created_at: "2026-12-09T00:00:00Z" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const migrated = await migrateAnonymousWatchlistToCloud();
+    assert.equal(migrated, 2);
+    assert.equal(savedPayloads.length, 2);
+    const remaining = readAnonymousWatchlist();
+    assert.deepEqual(
+      remaining.map((item) => [item.slug, item.threshold]),
+      [
+        ["claude-pro", "95"],
+        ["gemini-pro", "80"],
+      ]
+    );
+  } finally {
+    env.restore();
+  }
+});
+
+test("readAnonymousWatchlist and migration absorb localStorage SecurityError gracefully", async () => {
+  const env = installMockBrowser({}, { throwOnGet: true });
+  try {
+    assert.deepEqual(readAnonymousWatchlist(), []);
+    assert.equal(await migrateAnonymousWatchlistToCloud(), 0);
+  } finally {
+    env.restore();
+  }
 });

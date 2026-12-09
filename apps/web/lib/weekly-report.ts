@@ -1,4 +1,12 @@
 export const REPORT_TITLE = "AI 订阅价格周报";
+export const REPORTS_PATH = "/reports";
+export const ARTICLES_REPORT_PREVIEW_LIMIT = 3;
+export const MIN_REPORT_YEAR = 2000;
+export const MAX_REPORT_YEAR = 2100;
+
+export function reportPath(week: string): string {
+  return `${REPORTS_PATH}/${encodeURIComponent(week)}`;
+}
 
 const WEEK_RE = /^(\d{4})-W(\d{2})$/;
 const DAY_MS = 86_400_000;
@@ -6,20 +14,22 @@ const DAY_MS = 86_400_000;
 /** ISO 8601 week count (52 or 53) of an ISO week-numbering year. */
 export function isoWeeksInYear(year: number): number {
   // December 28 always falls in the last ISO week of its year.
-  const date = new Date(Date.UTC(year, 11, 28));
+  const date = new Date(0);
+  date.setUTCFullYear(year, 11, 28);
   const weekday = date.getUTCDay() || 7;
   date.setUTCDate(date.getUTCDate() + 4 - weekday);
-  const yearStart = Date.UTC(date.getUTCFullYear(), 0, 1);
-  return Math.ceil(((date.getTime() - yearStart) / DAY_MS + 1) / 7);
+  const yearStart = new Date(0);
+  yearStart.setUTCFullYear(date.getUTCFullYear(), 0, 1);
+  return Math.ceil(((date.getTime() - yearStart.getTime()) / DAY_MS + 1) / 7);
 }
 
-/** Parse a `YYYY-Www` report id; returns null for malformed or nonexistent ISO weeks. */
+/** Parse a `YYYY-Www` report id; returns null for malformed or out-of-range ISO weeks. */
 export function parseReportWeek(value: string | null | undefined): { year: number; week: number } | null {
   const match = WEEK_RE.exec(value || "");
   if (!match) return null;
   const year = Number(match[1]);
   const week = Number(match[2]);
-  if (year < 1 || week < 1 || week > isoWeeksInYear(year)) return null;
+  if (year < MIN_REPORT_YEAR || year > MAX_REPORT_YEAR || week < 1 || week > isoWeeksInYear(year)) return null;
   return { year, week };
 }
 
@@ -70,7 +80,9 @@ export function formatChangePercent(value: number | null | undefined): string {
 
 export function changeTone(value: number | null | undefined): "down" | "up" | "flat" | "none" {
   if (value === null || value === undefined || !Number.isFinite(value)) return "none";
-  return value < 0 ? "down" : value > 0 ? "up" : "flat";
+  if (value < 0) return "down";
+  if (value > 0) return "up";
+  return "flat";
 }
 
 export function formatRate(value: number | null | undefined): string {

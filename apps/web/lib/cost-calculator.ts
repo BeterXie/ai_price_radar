@@ -12,6 +12,7 @@ export const PLAN_SLUGS = [
 /** Account quotes are monthly costs only when the offer period is one month. */
 export const QUOTE_PERIOD = "one_month";
 
+export const COST_CALCULATOR_PATH = "/tools/cost-calculator";
 export const DEFAULT_USD_CNY = 6.7;
 export const DEFAULT_RECHARGE_CNY = 1;
 export const DEFAULT_GROUP_RATIO = 1;
@@ -127,12 +128,45 @@ export function relayOptions(stations: readonly RelayStationPublic[]): RelayOpti
   });
 }
 
-/** Lowest-ratio group that visibly serves the provider; a lone group is used as-is; otherwise no guess. */
-export function defaultGroup(option: RelayOption, provider: ApiProvider) {
-  const pattern = PROVIDER_KEYWORDS[provider];
-  const matching = option.groups.filter((group) => pattern.test(group.name) || (group.models || []).some((id) => pattern.test(id)));
+function groupSupportsModel(group: RelayOption["groups"][number], model: ApiModelPrice): boolean {
+  const providerPattern = PROVIDER_KEYWORDS[model.provider];
+  if (group.models !== null) {
+    if (!group.models.length) return false;
+    const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const targetNorm = norm(model.id);
+    const familyTokens = model.id.toLowerCase().split(/[-_.]+/).filter((token) => token.length >= 3 && !/^\d+$/.test(token));
+    const distinctToken = familyTokens.find((token) => !["gpt", "claude", "gemini"].includes(token));
+    return group.models.some((id) => {
+      const candidate = id.toLowerCase();
+      if (norm(candidate) === targetNorm || candidate.includes(model.id.toLowerCase())) return true;
+      if (distinctToken) return providerPattern.test(candidate) && candidate.includes(distinctToken);
+      return providerPattern.test(candidate);
+    });
+  }
+  return providerPattern.test(group.name);
+}
+
+/** Lowest-ratio group matching the model (or provider); never auto-selects a group disclosed to exclude that model. */
+export function defaultGroup(option: RelayOption, target: ApiModelPrice | ApiProvider) {
+  const model = typeof target === "string" ? null : target;
+  const provider = typeof target === "string" ? target : target.provider;
+  const providerPattern = PROVIDER_KEYWORDS[provider];
+  const matching = option.groups.filter((group) =>
+    model
+      ? groupSupportsModel(group, model)
+      : group.models !== null
+        ? group.models.some((id) => providerPattern.test(id))
+        : providerPattern.test(group.name)
+  );
   if (matching.length) return matching.reduce((best, group) => (group.ratio < best.ratio ? group : best));
-  return option.groups.length === 1 ? option.groups[0] : null;
+  if (option.groups.length === 1 && option.groups[0].models === null) {
+    const onlyGroup = option.groups[0];
+    const mentionsOtherProvider = (Object.entries(PROVIDER_KEYWORDS) as [ApiProvider, RegExp][]).some(
+      ([otherProvider, pattern]) => otherProvider !== provider && pattern.test(onlyGroup.name)
+    );
+    if (!mentionsOtherProvider) return onlyGroup;
+  }
+  return null;
 }
 
 export function matchPreset(state: Pick<CalculatorState, "inputM" | "outputM" | "cacheHitRate">): UsagePreset | undefined {
@@ -199,8 +233,15 @@ export function initialState(params: ParamSource, plans: readonly CalculatorPlan
   const preset = USAGE_PRESETS.find((item) => item.id === read(params, "preset")) || USAGE_PRESETS[0];
   const relay = relays.find((item) => String(item.id) === read(params, "relay")) || null;
   const requestedGroup = relay?.groups.find((group) => group.id === read(params, "group"));
-  const group = relay ? requestedGroup || (read(params, "ratio") === undefined ? defaultGroup(relay, model.provider) : null) : null;
-  const relayCache = toNonNegative(read(params, "rcache"), Number.NaN);
+  const group = relay ? requestedGroup || (read(params, "ratio") === undefined ? defaultGroup(relay, model) : null) : null;
+  const rawRelayCache = read(params, "rcache");
+  let relayCacheRate: number | null;
+  if (rawRelayCache === "none") {
+    relayCacheRate = null;
+  } else {
+    const parsedRelayCache = toNonNegative(rawRelayCache, Number.NaN);
+    relayCacheRate = Number.isFinite(parsedRelayCache) ? clampRate(parsedRelayCache / 100) : relay?.cacheRate ?? null;
+  }
   return {
     plan: plan?.slug || "",
     model: model.id,
@@ -212,7 +253,7 @@ export function initialState(params: ParamSource, plans: readonly CalculatorPlan
     groupId: group?.id ?? null,
     groupRatio: toNonNegative(read(params, "ratio"), group?.ratio ?? DEFAULT_GROUP_RATIO),
     rechargeCny: toNonNegative(read(params, "rc"), DEFAULT_RECHARGE_CNY),
-    relayCacheRate: Number.isFinite(relayCache) ? clampRate(relayCache / 100) : relay?.cacheRate ?? null,
+    relayCacheRate,
   };
 }
 
@@ -231,7 +272,11 @@ export function serializeState(state: CalculatorState): string {
   if (state.groupId) params.set("group", state.groupId);
   params.set("ratio", round(state.groupRatio, 6));
   params.set("rc", round(state.rechargeCny));
-  if (state.relayCacheRate !== null) params.set("rcache", round(state.relayCacheRate * 100, 2));
+  if (state.relayCacheRate !== null) {
+    params.set("rcache", round(state.relayCacheRate * 100, 2));
+  } else if (state.relayId !== null) {
+    params.set("rcache", "none");
+  }
   return params.toString();
 }
 
