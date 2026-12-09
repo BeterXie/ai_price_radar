@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   ANONYMOUS_WATCHLIST_KEY,
   migrateAnonymousWatchlistToCloud,
+  migrateAnonymousWatchlistToCloudDetailed,
   normalizeWatchThreshold,
   readAnonymousWatchlist,
   WatchButton,
@@ -200,16 +201,83 @@ test("failed mid-flight PATCH retains pendingThresholdSync and reconciles on nex
     };
 
     assert.equal(await migrateAnonymousWatchlistToCloud(), 1);
+    assert.equal(patchAttempts, 1, "first flight attempts PATCH once and retains pendingThresholdSync on failure");
     const afterFirst = readAnonymousWatchlist();
     assert.equal(afterFirst.length, 1);
     assert.equal(afterFirst[0].threshold, "95");
     assert.equal(afterFirst[0].pendingThresholdSync, true);
 
-    // Second pass sees claude-pro already in cloud, but retries PATCH because pendingThresholdSync is set.
-    await migrateAnonymousWatchlistToCloud();
+    // Second pass (e.g. from /watchlist via detailed helper) sees claude-pro already in cloud,
+    // retries PATCH once because pendingThresholdSync is set, and clears local storage on success.
+    const second = await migrateAnonymousWatchlistToCloudDetailed();
+    assert.deepEqual(second, { attempted: 1, succeeded: 1, failed: 0 });
+    assert.equal(patchAttempts, 2);
     assert.deepEqual(syncedTargets, ["95"]);
     assert.deepEqual(readAnonymousWatchlist(), []);
   } finally {
+    env.restore();
+  }
+});
+
+test("migration uses navigator.locks to serialize cross-tab reads and PATCH writes", async () => {
+  const env = installMockBrowser({
+    [ANONYMOUS_WATCHLIST_KEY]: JSON.stringify([
+      { slug: "claude-pro", name: "Claude Pro", threshold: "95", added_at: "2026-12-09T00:00:00Z", pendingThresholdSync: true },
+    ]),
+  });
+  const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const lockEvents = [];
+  let tail = Promise.resolve();
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      locks: {
+        request(name, callback) {
+          lockEvents.push(`request:${name}`);
+          const run = tail.then(async () => {
+            lockEvents.push("enter");
+            try {
+              return await callback();
+            } finally {
+              lockEvents.push("exit");
+            }
+          });
+          tail = run.catch(() => {});
+          return run;
+        },
+      },
+    },
+  });
+  try {
+    const writes = [];
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).includes("/api/v1/user/subscriptions") && (!init.method || init.method === "GET")) {
+        return new Response(JSON.stringify({
+          items: [{ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: "120", created_at: "2026-12-09T00:00:00Z" }],
+          count: 1,
+          email_bound: false,
+          bot_bound: false,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (String(url).includes("/api/v1/user/subscriptions/claude-pro") && init.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        writes.push(body.target_price);
+        return new Response(JSON.stringify({ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: body.target_price, created_at: "2026-12-09T00:00:00Z" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const result = await migrateAnonymousWatchlistToCloudDetailed();
+    assert.deepEqual(result, { attempted: 1, succeeded: 1, failed: 0 });
+    assert.deepEqual(writes, ["95"]);
+    assert.deepEqual(lockEvents, ["request:ai-price-radar:watchlist-migration:v1", "enter", "exit"]);
+    assert.deepEqual(readAnonymousWatchlist(), []);
+  } finally {
+    if (prevNavigatorDesc) Object.defineProperty(globalThis, "navigator", prevNavigatorDesc);
+    else delete globalThis.navigator;
     env.restore();
   }
 });

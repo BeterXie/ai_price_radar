@@ -190,103 +190,140 @@ function subscriptionToWatchItem(sub: UserSubscriptionItem): WatchItem {
   };
 }
 
-let pendingMigration: Promise<number> | null = null;
+export type WatchlistMigrationResult = {
+  attempted: number;
+  succeeded: number;
+  failed: number;
+};
 
-/**
- * Migrate any locally saved anonymous watchlist items to the authenticated
- * account. Safe to call from any page after login; concurrent callers share
- * one flight, storage errors are absorbed safely, and concurrent tab edits to
- * anonymous localStorage are preserved when committing.
- */
-export function migrateAnonymousWatchlistToCloud(): Promise<number> {
-  if (typeof window === "undefined") return Promise.resolve(0);
-  if (pendingMigration) return pendingMigration;
+const MIGRATION_LOCK_NAME = "ai-price-radar:watchlist-migration:v1";
+
+let pendingMigration: Promise<WatchlistMigrationResult> | null = null;
+
+async function withMigrationLock<T>(work: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (locks && typeof locks.request === "function") {
+    let entered = false;
+    try {
+      return await locks.request(MIGRATION_LOCK_NAME, () => {
+        entered = true;
+        return work();
+      });
+    } catch (err) {
+      if (entered) throw err;
+      // Fallback only when Web Locks itself cannot be acquired (e.g. restricted contexts).
+    }
+  }
+  return work();
+}
+
+async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> {
   let local: WatchItem[];
   try {
     local = readAnonymousWatchlist();
   } catch {
-    return Promise.resolve(0);
+    return { attempted: 0, succeeded: 0, failed: 0 };
   }
-  if (!local.length) return Promise.resolve(0);
+  if (!local.length) return { attempted: 0, succeeded: 0, failed: 0 };
 
-  let flight: Promise<number> | null = null;
+  const cloud = await fetchUserSubscriptions();
+  const cloudSlugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
+  const toMigrate = watchItemsToMigrate(local, cloud.items);
+  const syncedThresholdBySlug = new Map<string, string>();
+  const needsPatchTracking = new Set<string>();
+  let attempted = 0;
+  let succeeded = 0;
+  let failed = 0;
+
+  for (const item of local) {
+    if (!cloudSlugs.has(item.slug)) continue;
+    if (item.pendingThresholdSync) {
+      attempted += 1;
+      needsPatchTracking.add(item.slug);
+      try {
+        await updateUserSubscription(item.slug, { target_price: item.threshold || null });
+        syncedThresholdBySlug.set(item.slug, item.threshold);
+        succeeded += 1;
+      } catch {
+        failed += 1;
+        // Retain pendingThresholdSync so a later retry reconciles this edit.
+      }
+    } else {
+      // Pre-existing cloud subscription wins over an untouched anonymous duplicate.
+      syncedThresholdBySlug.set(item.slug, item.threshold);
+    }
+  }
+
+  for (const item of toMigrate) {
+    attempted += 1;
+    try {
+      await saveUserSubscription({
+        product_slug: item.slug,
+        target_price: item.threshold || null,
+        notify_email: true,
+        notify_bot: true,
+      });
+      needsPatchTracking.add(item.slug);
+      syncedThresholdBySlug.set(item.slug, item.threshold);
+      succeeded += 1;
+    } catch {
+      failed += 1;
+      // Leave failed entries in localStorage for later retry.
+    }
+  }
+
+  if (needsPatchTracking.size > 0) {
+    // Only reconcile subscriptions whose initial POST/PATCH succeeded in this flight
+    // and whose local threshold changed while that request was in flight.
+    const latestBeforeSync = readAnonymousWatchlist();
+    for (const item of latestBeforeSync) {
+      if (!needsPatchTracking.has(item.slug)) continue;
+      const synced = syncedThresholdBySlug.get(item.slug);
+      if (synced !== undefined && item.threshold !== synced) {
+        try {
+          await updateUserSubscription(item.slug, { target_price: item.threshold || null });
+          syncedThresholdBySlug.set(item.slug, item.threshold);
+        } catch {
+          // Mark pendingThresholdSync below so a future retry applies this threshold.
+        }
+      }
+    }
+  }
+
+  if (syncedThresholdBySlug.size > 0 || needsPatchTracking.size > 0) {
+    const latestLocal = readAnonymousWatchlist();
+    const remaining: WatchItem[] = [];
+    for (const item of latestLocal) {
+      const synced = syncedThresholdBySlug.get(item.slug);
+      if (synced !== undefined && synced === item.threshold) {
+        continue;
+      }
+      if (needsPatchTracking.has(item.slug)) {
+        remaining.push({ ...item, pendingThresholdSync: true });
+      } else {
+        remaining.push(item);
+      }
+    }
+    writeAnonymousWatchlist(remaining);
+  }
+  return { attempted, succeeded, failed };
+}
+
+/**
+ * Migrate any locally saved anonymous watchlist items to the authenticated
+ * account and return detailed counts. Serialized within a tab via
+ * `pendingMigration` and across tabs via Web Locks when available.
+ */
+export function migrateAnonymousWatchlistToCloudDetailed(): Promise<WatchlistMigrationResult> {
+  if (typeof window === "undefined") return Promise.resolve({ attempted: 0, succeeded: 0, failed: 0 });
+  if (pendingMigration) return pendingMigration;
+
+  let flight: Promise<WatchlistMigrationResult> | null = null;
   flight = (async () => {
     try {
-      const cloud = await fetchUserSubscriptions();
-      const cloudSlugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
-      const toMigrate = watchItemsToMigrate(local, cloud.items);
-      const syncedThresholdBySlug = new Map<string, string>();
-      const needsPatchTracking = new Set<string>();
-
-      for (const item of local) {
-        if (!cloudSlugs.has(item.slug)) continue;
-        if (item.pendingThresholdSync) {
-          needsPatchTracking.add(item.slug);
-          try {
-            await updateUserSubscription(item.slug, { target_price: item.threshold || null });
-            syncedThresholdBySlug.set(item.slug, item.threshold);
-          } catch {
-            // Retain pendingThresholdSync so a later retry still reconciles this edit.
-          }
-        } else {
-          // Pre-existing cloud subscription wins over an untouched anonymous duplicate.
-          syncedThresholdBySlug.set(item.slug, item.threshold);
-        }
-      }
-
-      let succeeded = 0;
-      for (const item of toMigrate) {
-        try {
-          await saveUserSubscription({
-            product_slug: item.slug,
-            target_price: item.threshold || null,
-            notify_email: true,
-            notify_bot: true,
-          });
-          needsPatchTracking.add(item.slug);
-          syncedThresholdBySlug.set(item.slug, item.threshold);
-          succeeded += 1;
-        } catch {
-          // Leave failed entries in localStorage for later retry.
-        }
-      }
-
-      if (needsPatchTracking.size > 0) {
-        // Reconcile any mid-flight edits to subscriptions created or retried in this flight.
-        const latestBeforeSync = readAnonymousWatchlist();
-        for (const item of latestBeforeSync) {
-          if (!needsPatchTracking.has(item.slug)) continue;
-          const synced = syncedThresholdBySlug.get(item.slug);
-          if (synced === undefined || item.threshold !== synced) {
-            try {
-              await updateUserSubscription(item.slug, { target_price: item.threshold || null });
-              syncedThresholdBySlug.set(item.slug, item.threshold);
-            } catch {
-              // Mark pendingThresholdSync below so a future retry applies this threshold.
-            }
-          }
-        }
-      }
-
-      if (syncedThresholdBySlug.size > 0 || needsPatchTracking.size > 0) {
-        const latestLocal = readAnonymousWatchlist();
-        const remaining: WatchItem[] = [];
-        for (const item of latestLocal) {
-          const synced = syncedThresholdBySlug.get(item.slug);
-          if (synced !== undefined && synced === item.threshold) {
-            continue;
-          }
-          if (needsPatchTracking.has(item.slug)) {
-            remaining.push({ ...item, pendingThresholdSync: true });
-          } else {
-            remaining.push(item);
-          }
-        }
-        writeAnonymousWatchlist(remaining);
-      }
-      return succeeded;
+      return await withMigrationLock(runWatchlistMigrationLocked);
     } catch {
-      return 0;
+      return { attempted: 0, succeeded: 0, failed: 0 };
     } finally {
       if (pendingMigration === flight) {
         pendingMigration = null;
@@ -295,6 +332,15 @@ export function migrateAnonymousWatchlistToCloud(): Promise<number> {
   })();
   pendingMigration = flight;
   return flight;
+}
+
+/**
+ * Migrate any locally saved anonymous watchlist items to the authenticated
+ * account. Safe to call from any page after login.
+ */
+export async function migrateAnonymousWatchlistToCloud(): Promise<number> {
+  const result = await migrateAnonymousWatchlistToCloudDetailed();
+  return result.succeeded;
 }
 
 export function WatchButton({
