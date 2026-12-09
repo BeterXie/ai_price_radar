@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import {
+  ArrowRight,
   ArrowSquareOut,
   Bell,
   Check,
@@ -52,11 +53,80 @@ import { LoginModal } from "@/components/login-modal";
 import { TotpVault } from "@/components/totp-vault";
 import { AccountSelfServiceSections } from "@/components/account-selfservice-sections";
 import { handleShopOutboundAuxClick, handleShopOutboundClick } from "@/components/shop-risk-modal";
+import {
+  migrateAnonymousWatchlistToCloudDetailed,
+  readAnonymousWatchlist,
+  WATCHLIST_EVENT,
+  type WatchlistMigrationResult,
+} from "@/components/watch-button";
+import { TOTP_TOOL_PATH, WATCHLIST_PATH } from "@/lib/mobile-tabbar";
+
+export function formatAccountMigrationNotice(
+  result: WatchlistMigrationResult
+): { type: "success" | "warning"; text: string } | null {
+  if (result.error) {
+    return {
+      type: "warning",
+      text: "本地暂存的关注商品暂时无法自动同步，仍保留在当前浏览器中，请前往关注清单查看或稍后刷新重试。",
+    };
+  }
+  if (result.attempted <= 0) return null;
+  if (result.failed > 0 && result.succeeded > 0) {
+    return {
+      type: "warning",
+      text: `已同步 ${result.succeeded} 项本地关注至云端，另有 ${result.failed} 项未同步（已保留在当前浏览器中）。`,
+    };
+  }
+  if (result.failed > 0) {
+    return {
+      type: "warning",
+      text: `本机 ${result.failed} 项关注同步失败（已保留在当前浏览器中），请前往关注清单重试。`,
+    };
+  }
+  return {
+    type: "success",
+    text: `已将本机暂存的 ${result.succeeded} 项关注同步至云端。`,
+  };
+}
+
+export type AccountMigrationNotice = { type: "success" | "warning"; text: string };
+
+/**
+ * Advance migration notice state: new notices replace previous ones; a clean
+ * zero-pending check clears stale warning notices while keeping a prior
+ * success banner intact across ordinary profile refreshes.
+ */
+export function nextAccountMigrationNotice(
+  prev: AccountMigrationNotice | null,
+  result: WatchlistMigrationResult
+): AccountMigrationNotice | null {
+  const next = formatAccountMigrationNotice(result);
+  if (next) return next;
+  return prev?.type === "warning" ? null : prev;
+}
 
 export function AccountClient() {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfileResponse | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [localWatchCount, setLocalWatchCount] = useState(0);
+
+  useEffect(() => {
+    const syncLocalWatchCount = () => {
+      const count = readAnonymousWatchlist().length;
+      setLocalWatchCount(count);
+      if (count === 0) {
+        setMigrationNotice((prev) => (prev?.type === "warning" ? null : prev));
+      }
+    };
+    syncLocalWatchCount();
+    window.addEventListener(WATCHLIST_EVENT, syncLocalWatchCount);
+    window.addEventListener("storage", syncLocalWatchCount);
+    return () => {
+      window.removeEventListener(WATCHLIST_EVENT, syncLocalWatchCount);
+      window.removeEventListener("storage", syncLocalWatchCount);
+    };
+  }, []);
 
   // Coupon wallet states
   const [coupons, setCoupons] = useState<ShopCoupon[]>([]);
@@ -79,6 +149,7 @@ export function AccountClient() {
   const [bindStarting, setBindStarting] = useState(false);
   const [bindError, setBindError] = useState<string | null>(null);
   const [bindSuccess, setBindSuccess] = useState<string | null>(null);
+  const [migrationNotice, setMigrationNotice] = useState<AccountMigrationNotice | null>(null);
   const [prefSaving, setPrefSaving] = useState(false);
 
   // Login password (account security) states
@@ -168,6 +239,11 @@ export function AccountClient() {
       if (authEpochRef.current !== epoch || profileReqGenRef.current !== reqGen) return;
       setProfile(data);
       if (data?.user) {
+        void migrateAnonymousWatchlistToCloudDetailed().then((res) => {
+          if (authEpochRef.current === epoch) {
+            setMigrationNotice((prev) => nextAccountMigrationNotice(prev, res));
+          }
+        });
         fetchUserCoupons()
           .then((res) => {
             if (authEpochRef.current === epoch && profileReqGenRef.current === reqGen) {
@@ -219,6 +295,7 @@ export function AccountClient() {
       setBindStarting(false);
       setBindError(null);
       setBindSuccess(null);
+      setMigrationNotice(null);
       setPrefSaving(false);
       setShowPasswordForm(false);
       setPwCurrent("");
@@ -514,22 +591,62 @@ export function AccountClient() {
 
   if (!profile) {
     return (
-      <div className="empty-state max-w-xl mx-auto py-12 px-6 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-[color:var(--subtle)] border border-[color:var(--line)] flex items-center justify-center mx-auto mb-5 text-[color:var(--ink)]">
-          <User size={30} />
-        </div>
-        <h2 className="text-2xl font-bold text-[color:var(--ink)] mb-2">您尚未登录</h2>
-        <p className="text-[color:var(--muted)] text-sm mb-7 leading-relaxed max-w-md mx-auto">
-          登录后可管理账号信息、开启商品降价提醒，并绑定 QQ 机器人享受私聊自动推送。
-        </p>
-        <button
-          type="button"
-          onClick={() => setShowLoginModal(true)}
-          className="button-primary tactile px-6 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2"
-        >
-          <User size={18} />
-          <span>立即登录 / 注册</span>
-        </button>
+      <div className="max-w-xl mx-auto space-y-4 py-4">
+        <section className="surface-panel p-6 sm:p-8 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-[color:var(--subtle)] border border-[color:var(--line)] flex items-center justify-center mx-auto mb-4 text-[color:var(--ink)]">
+            <User size={28} aria-hidden="true" />
+          </div>
+          <h2 className="text-xl sm:text-2xl font-bold text-[color:var(--ink)] mb-2">登录账号</h2>
+          <p className="text-[color:var(--muted)] text-sm mb-6 leading-relaxed max-w-md mx-auto">
+            登录后同步关注清单与 2FA 验证码，并开启 QQ 机器人降价推送。
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowLoginModal(true)}
+            className="button-primary tactile px-6 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2"
+          >
+            <User size={18} aria-hidden="true" />
+            <span>立即登录 / 注册</span>
+          </button>
+        </section>
+
+        <section aria-label="免登录本地工具" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Link
+            href={WATCHLIST_PATH}
+            prefetch={false}
+            className="surface-panel tactile flex items-center justify-between gap-3 p-4 hover:border-[color:var(--ink)] transition"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[color:var(--subtle)] text-[color:var(--ink)]">
+                <Bell size={20} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[color:var(--ink)]">本机关注清单</span>
+                <span className="block text-xs text-[color:var(--muted)] mt-0.5">
+                  {localWatchCount > 0 ? `已暂存 ${localWatchCount} 项降价提醒` : "查看已关注的商品"}
+                </span>
+              </span>
+            </span>
+            <ArrowRight size={16} className="shrink-0 text-[color:var(--muted)]" aria-hidden="true" />
+          </Link>
+
+          <Link
+            href={TOTP_TOOL_PATH}
+            prefetch={false}
+            className="surface-panel tactile flex items-center justify-between gap-3 p-4 hover:border-[color:var(--ink)] transition"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[color:var(--subtle)] text-[color:var(--ink)]">
+                <Key size={20} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[color:var(--ink)]">2FA 验证器</span>
+                <span className="block text-xs text-[color:var(--muted)] mt-0.5">本地管理动态验证码</span>
+              </span>
+            </span>
+            <ArrowRight size={16} className="shrink-0 text-[color:var(--muted)]" aria-hidden="true" />
+          </Link>
+        </section>
 
         <LoginModal
           isOpen={showLoginModal}
@@ -548,6 +665,33 @@ export function AccountClient() {
         <div className="p-4 rounded-xl border border-[color:var(--success)]/30 bg-[color:var(--success-soft)] text-[color:var(--success)] text-sm flex items-center gap-3">
           <CheckCircle size={20} className="shrink-0" weight="fill" />
           <span>{bindSuccess}</span>
+        </div>
+      )}
+
+      {migrationNotice && (
+        <div
+          role={migrationNotice.type === "warning" ? "alert" : "status"}
+          className={`p-4 rounded-xl border text-sm flex flex-wrap items-center justify-between gap-3 ${
+            migrationNotice.type === "warning"
+              ? "border-[color:var(--warning)]/35 bg-[color:var(--warning-soft)] text-[color:var(--warning)]"
+              : "border-[color:var(--success)]/30 bg-[color:var(--success-soft)] text-[color:var(--success)]"
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            {migrationNotice.type === "warning" ? (
+              <WarningCircle size={20} className="shrink-0" weight="fill" />
+            ) : (
+              <CheckCircle size={20} className="shrink-0" weight="fill" />
+            )}
+            <span>{migrationNotice.text}</span>
+          </span>
+          <Link
+            href={WATCHLIST_PATH}
+            prefetch={false}
+            className="font-semibold underline underline-offset-4 shrink-0"
+          >
+            查看关注清单
+          </Link>
         </div>
       )}
 

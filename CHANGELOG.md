@@ -2,6 +2,13 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.131] - 2026-12-10
+
+- Redesign mobile navigation (`<= 960px`, portrait/tall viewports) with an App-style fixed bottom 4-tab bar (`报价` / `中转站` / `实验室` / `我的`, gracefully degrading to 3 tabs when relay hub is disabled) and synchronized safe-area clearance across `BackToTop`, `CommunityPrompts`, `LuckyCouponDrop`, and analytics consent banners.
+- Replace the mobile top-bar login button with a compact `收录` link (`aria-label="申请收录"`) across both home and directory headers (untruncated down to `360px`), hide duplicated primary navigation entries inside the mobile drawer, and preserve full drawer/account fallback on short landscape viewports (`max-height: 460px`).
+- Upgrade the unauthenticated `/account` page into a clean guest hub pairing the top login card with direct local tool shortcuts (`本机关注清单` with live saved-item count and `2FA 验证器`), plus explicit post-login watchlist migration status feedback (`migrateAnonymousWatchlistToCloudDetailed`).
+- Compress mobile offer cards (`<= 700px`) from ~280px down to ~140px (3 compact rows: title + price, inline shop/platform + stock, heat + single-row actions) so multiple offers fit cleanly on one screen without removing price, stock, or seller facts.
+
 ## [3.9.130] - 2026-12-09
 
 - Add transparent, per-metric shop trust signals (`店铺信号`) with sample counts and zero black-box scoring or ranking impact: new `signals` payload on `/api/v1/shops/{token}` and `/api/v1/offers/{offer_id}`, dedicated breakdown on `/shops/[token]`, compact one-line summary on `/offers/[offerId]`, and full metric definitions on `/methodology#shop-signals`.

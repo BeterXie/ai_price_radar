@@ -260,7 +260,7 @@ function SiteAnalyticsInner({ measurementId: MEASUREMENT_ID, baiduId }: Analytic
   if (consent === "denied") return null;
   if (consent === "unknown") {
     return (
-      <aside className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-4 shadow-[0_18px_55px_rgba(18,19,15,.2)]" aria-label="分析服务选择">
+      <aside className="floating-above-tabbar fixed inset-x-4 bottom-4 z-50 mx-auto max-w-xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-4 shadow-[0_18px_55px_rgba(18,19,15,.2)]" aria-label="分析服务选择">
         <p className="text-sm leading-6 text-[color:var(--ink)]">
           是否允许加载 Google Analytics，用于统计页面访问和 AI 引荐来源？拒绝不影响任何功能。详见
           <Link href="/privacy" className="ml-1 underline">隐私政策</Link>。

@@ -16,7 +16,10 @@ import { BrandHeader } from "@/components/brand-header";
 import { DirectoryHeader } from "@/components/directory-header";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { COST_CALCULATOR_PATH } from "@/lib/cost-calculator";
+import { ACCOUNT_PATH, RELAYS_PATH, SHOP_SUBMIT_PATH, SKILLS_PATH, TOTP_TOOL_PATH } from "@/lib/mobile-tabbar";
+import { PRODUCTS_PATH } from "@/lib/catalog";
 import { REPORTS_PATH } from "@/lib/weekly-report";
+import { MobileTabBar } from "@/components/mobile-tab-bar";
 import { migrateAnonymousWatchlistToCloud } from "@/components/watch-button";
 
 const brandLinks = ["OpenAI", "Claude", "Gemini", "Grok", "X"];
@@ -33,12 +36,12 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
   const [showLoginModal, setShowLoginModal] = useState(false);
 
   const navLinks = [
-    { href: "/products", label: "AI账号报价" },
-    ...(relayHubEnabled ? [{ href: "/relays", label: "API中转站" }] : []),
-    ...(IS_PRIMARY_SITE ? [{ href: "/skills", label: "技能与实验室" }] : [{ href: "/articles", label: "文章" }]),
+    { href: PRODUCTS_PATH, label: "AI账号报价" },
+    ...(relayHubEnabled ? [{ href: RELAYS_PATH, label: "API中转站" }] : []),
+    ...(IS_PRIMARY_SITE ? [{ href: SKILLS_PATH, label: "技能与实验室" }] : [{ href: "/articles", label: "文章" }]),
   ];
   const helpLinks = [
-    ...(IS_PRIMARY_SITE ? [{ href: "/tools/2fa", label: "2FA 验证器" }] : []),
+    ...(IS_PRIMARY_SITE ? [{ href: TOTP_TOOL_PATH, label: "2FA 验证器" }] : []),
     { href: "/compare", label: "模型对比" },
     { href: COST_CALCULATOR_PATH, label: "订阅 vs API 计算器" },
     { href: REPORTS_PATH, label: "价格周报" },
@@ -129,12 +132,16 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
         ? <Link href="/account" aria-current={pathname === "/account" ? "page" : undefined}><User size={18} /><span data-clarity-mask="true">{session.user.nickname || "个人中心"}</span></Link>
         : <button type="button" onClick={() => setShowLoginModal(true)}><User size={18} />登录</button>;
     return (
-      <Header relayHubEnabled={relayHubEnabled} advertiseEnabled={advertiseEnabled} account={account}>
-        <LoginModal isOpen={showLoginModal} onClose={() => setShowLoginModal(false)} onSuccess={handleLoginSuccess} />
-      </Header>
+      <>
+        <Header relayHubEnabled={relayHubEnabled} advertiseEnabled={advertiseEnabled} account={account}>
+          <LoginModal isOpen={showLoginModal} onClose={() => setShowLoginModal(false)} onSuccess={handleLoginSuccess} />
+        </Header>
+        {IS_PRIMARY_SITE ? <MobileTabBar relayHubEnabled={relayHubEnabled} authenticated={isAuthenticated} /> : null}
+      </>
     );
   }
   return (
+    <>
     <header className="app-header sticky top-0 z-50">
       <div className="shell header-layout">
         <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className="group flex min-w-0 items-center gap-2.5">
@@ -171,8 +178,10 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
               </div>
             </details>
           </nav>
-          <Link href="/shops/submit" aria-current={current(pathname, "/shops/submit") ? "page" : undefined} className="header-action header-action-submit">
-            <Storefront size={18} />申请收录
+          <Link href={SHOP_SUBMIT_PATH} aria-label="申请收录" aria-current={current(pathname, SHOP_SUBMIT_PATH) ? "page" : undefined} className="header-action header-action-submit">
+            <Storefront size={18} aria-hidden="true" />
+            <span className="submit-label-full">申请收录</span>
+            <span className="submit-label-short">收录</span>
           </Link>
           {session === null ? (
             <span className="header-action header-action-account header-account-pending" aria-label="正在读取账户状态" aria-busy="true">
@@ -200,32 +209,34 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
             </summary>
             <div className="mobile-nav-panel">
               <nav aria-label="移动端导航" className="grid p-2">
-                {session === null ? (
-                  <span className="nav-link flex min-h-11 items-center gap-1.5 text-[color:var(--muted)]" aria-live="polite">
-                    <User size={17} />账户状态加载中
-                  </span>
-                ) : session.authenticated && session.user ? (
-                  <Link href="/account" onClick={closeMenu} aria-current={current(pathname, "/account") ? "page" : undefined} className="nav-link flex min-h-11">
-                    <User size={17} />个人中心 · <span data-clarity-mask="true">{session.user.nickname || "我的账号"}</span>
-                  </Link>
-                ) : (
-                  <button type="button" onClick={() => { closeMenu(); setShowLoginModal(true); }} className="nav-link flex min-h-11 w-full text-left items-center gap-1.5">
-                    <User size={17} />登录 / 注册
-                  </button>
-                )}
-                <span className="mx-2 my-1 h-px bg-[color:var(--line)]" aria-hidden="true" />
-                {navLinks.map((item) => (
-                  <Link key={item.href} href={item.href} onClick={closeMenu} aria-current={current(pathname, item.href) ? "page" : undefined} className="nav-link flex min-h-11">
-                    {item.label}
-                  </Link>
-                ))}
-                <span className="mx-2 my-1 h-px bg-[color:var(--line)]" aria-hidden="true" />
+                <div className="mobile-nav-tab-dup grid">
+                  {session === null ? (
+                    <span className="nav-link flex min-h-11 items-center gap-1.5 text-[color:var(--muted)]" aria-live="polite">
+                      <User size={17} />账户状态加载中
+                    </span>
+                  ) : session.authenticated && session.user ? (
+                    <Link href={ACCOUNT_PATH} onClick={closeMenu} aria-current={current(pathname, ACCOUNT_PATH) ? "page" : undefined} className="nav-link flex min-h-11">
+                      <User size={17} />个人中心 · <span data-clarity-mask="true">{session.user.nickname || "我的账号"}</span>
+                    </Link>
+                  ) : (
+                    <button type="button" onClick={() => { closeMenu(); setShowLoginModal(true); }} className="nav-link flex min-h-11 w-full text-left items-center gap-1.5">
+                      <User size={17} />登录 / 注册
+                    </button>
+                  )}
+                  <span className="mx-2 my-1 h-px bg-[color:var(--line)]" aria-hidden="true" />
+                  {navLinks.map((item) => (
+                    <Link key={item.href} href={item.href} onClick={closeMenu} aria-current={current(pathname, item.href) ? "page" : undefined} className="nav-link flex min-h-11">
+                      {item.label}
+                    </Link>
+                  ))}
+                  <span className="mx-2 my-1 h-px bg-[color:var(--line)]" aria-hidden="true" />
+                </div>
                 {alertLinks.map((item) => <Link key={item.href} href={item.href} onClick={closeMenu} className="nav-link flex min-h-11">{item.label}</Link>)}
                 <details className="mobile-guide-menu">
                   <summary className="nav-link flex min-h-11">指南与工具 <CaretDown size={14} aria-hidden="true" /></summary>
                   <div>{helpLinks.map((item) => <Link key={item.href} href={item.href} onClick={closeMenu} aria-current={current(pathname, item.href) ? "page" : undefined} className="nav-link flex min-h-11">{item.label}</Link>)}</div>
                 </details>
-                <Link href="/shops/submit" onClick={closeMenu} aria-current={current(pathname, "/shops/submit") ? "page" : undefined} className="nav-link flex min-h-11"><Storefront size={17} />申请收录</Link>
+                <Link href={SHOP_SUBMIT_PATH} onClick={closeMenu} aria-current={current(pathname, SHOP_SUBMIT_PATH) ? "page" : undefined} className="nav-link flex min-h-11"><Storefront size={17} />申请收录</Link>
                 {advertiseEnabled ? (
                   <Link href="/advertise" onClick={closeMenu} aria-current={current(pathname, "/advertise") ? "page" : undefined} className="nav-link flex min-h-11"><Tag size={17} />商务合作</Link>
                 ) : null}
@@ -251,5 +262,7 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
         onSuccess={handleLoginSuccess}
       />
     </header>
+    {IS_PRIMARY_SITE ? <MobileTabBar relayHubEnabled={relayHubEnabled} authenticated={isAuthenticated} /> : null}
+    </>
   );
 }
