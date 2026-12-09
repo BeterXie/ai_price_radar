@@ -140,9 +140,19 @@ function groupSupportsModel(group: RelayOption["groups"][number], model: ApiMode
       const candidate = id.toLowerCase();
       if (norm(candidate) === targetNorm || candidate.includes(model.id.toLowerCase())) return true;
       if (distinctToken) return providerPattern.test(candidate) && candidate.includes(distinctToken);
-      return providerPattern.test(candidate);
+      return false;
     });
   }
+  return providerPattern.test(group.name);
+}
+
+function groupMatchesTarget(
+  group: RelayOption["groups"][number],
+  model: ApiModelPrice | null,
+  providerPattern: RegExp
+): boolean {
+  if (model) return groupSupportsModel(group, model);
+  if (group.models !== null) return group.models.some((id) => providerPattern.test(id));
   return providerPattern.test(group.name);
 }
 
@@ -151,13 +161,7 @@ export function defaultGroup(option: RelayOption, target: ApiModelPrice | ApiPro
   const model = typeof target === "string" ? null : target;
   const provider = typeof target === "string" ? target : target.provider;
   const providerPattern = PROVIDER_KEYWORDS[provider];
-  const matching = option.groups.filter((group) =>
-    model
-      ? groupSupportsModel(group, model)
-      : group.models !== null
-        ? group.models.some((id) => providerPattern.test(id))
-        : providerPattern.test(group.name)
-  );
+  const matching = option.groups.filter((group) => groupMatchesTarget(group, model, providerPattern));
   if (matching.length) return matching.reduce((best, group) => (group.ratio < best.ratio ? group : best));
   if (option.groups.length === 1 && option.groups[0].models === null) {
     const onlyGroup = option.groups[0];

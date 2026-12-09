@@ -55,12 +55,12 @@ export const SCENARIO_LABELS: Record<string, string> = {
   relay: "中转 / 反代",
 };
 
+export const PRODUCTS_PATH = "/products";
 export const BRAND_TABS = ["OpenAI", "Claude", "Gemini", "Grok", "X", "Cursor", "MUSE", "JEV"] as const;
 export type BrandName = (typeof BRAND_TABS)[number];
 export function brandCatalogPath(brand: string): string {
-  return BRAND_TABS.includes(brand as BrandName)
-    ? `/brands/${brand.toLowerCase()}`
-    : brand ? `/products?brand=${encodeURIComponent(brand)}` : "/products";
+  if (BRAND_TABS.includes(brand as BrandName)) return `/brands/${brand.toLowerCase()}`;
+  return brand ? `${PRODUCTS_PATH}?brand=${encodeURIComponent(brand)}` : PRODUCTS_PATH;
 }
 
 export function brandFromSlug(slug: string): BrandName | undefined {

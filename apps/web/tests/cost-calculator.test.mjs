@@ -205,6 +205,7 @@ test("default relay group matches the model provider and never guesses among unr
   assert.equal(defaultGroup({ ...option, groups: [option.groups[0]] }, "Google").id, "cn");
   assert.equal(defaultGroup({ ...option, groups: [option.groups[3]] }, gemini), null, "single group disclosed for another model/provider must not auto-select");
   assert.equal(defaultGroup({ ...option, groups: [{ id: "only-claude", name: "Claude 专属", ratio: 0.8, models: null }] }, gemini), null, "single group named for another provider must not auto-select");
+  assert.equal(defaultGroup({ ...option, groups: [option.groups[4]] }, { ...opus, id: "claude-5" }), null, "model without distinct token must not match an unrelated model in the same provider");
   assert.equal(defaultGroup({ ...option, groups: [] }, "OpenAI"), null);
 });
 

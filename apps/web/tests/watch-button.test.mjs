@@ -100,6 +100,7 @@ test("migrateAnonymousWatchlistToCloud preserves concurrent tab additions and th
     env.store.set(ANONYMOUS_WATCHLIST_KEY, JSON.stringify(initialItems));
 
     const savedPayloads = [];
+    const patchedPayloads = [];
     globalThis.fetch = async (url, init = {}) => {
       if (String(url).includes("/api/v1/user/subscriptions") && (!init.method || init.method === "GET")) {
         return new Response(JSON.stringify({ items: [], count: 0, email_bound: false, bot_bound: false }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -123,19 +124,27 @@ test("migrateAnonymousWatchlistToCloud preserves concurrent tab additions and th
           headers: { "Content-Type": "application/json" },
         });
       }
+      if (String(url).includes("/api/v1/user/subscriptions/") && init.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        patchedPayloads.push({ url: String(url), body });
+        return new Response(JSON.stringify({ id: 2, product_slug: "claude-pro", product_name: "Claude Pro", target_price: body.target_price, created_at: "2026-12-09T00:00:00Z" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       throw new Error(`Unexpected fetch ${url}`);
     };
 
     const migrated = await migrateAnonymousWatchlistToCloud();
     assert.equal(migrated, 2);
     assert.equal(savedPayloads.length, 2);
+    assert.deepEqual(patchedPayloads, [
+      { url: "/api/v1/user/subscriptions/claude-pro", body: { target_price: "95" } },
+    ]);
     const remaining = readAnonymousWatchlist();
     assert.deepEqual(
       remaining.map((item) => [item.slug, item.threshold]),
-      [
-        ["claude-pro", "95"],
-        ["gemini-pro", "80"],
-      ]
+      [["gemini-pro", "80"]]
     );
   } finally {
     env.restore();

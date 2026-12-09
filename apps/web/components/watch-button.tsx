@@ -213,10 +213,11 @@ export function migrateAnonymousWatchlistToCloud(): Promise<number> {
       const cloud = await fetchUserSubscriptions();
       const cloudSlugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
       const toMigrate = watchItemsToMigrate(local, cloud.items);
-      const migratedThresholdBySlug = new Map<string, string>();
+      const handledThresholdBySlug = new Map<string, string>();
+      const migratedByUs = new Map<string, string>();
       for (const item of local) {
         if (cloudSlugs.has(item.slug)) {
-          migratedThresholdBySlug.set(item.slug, item.threshold);
+          handledThresholdBySlug.set(item.slug, item.threshold);
         }
       }
       let succeeded = 0;
@@ -228,18 +229,34 @@ export function migrateAnonymousWatchlistToCloud(): Promise<number> {
             notify_email: true,
             notify_bot: true,
           });
-          migratedThresholdBySlug.set(item.slug, item.threshold);
+          migratedByUs.set(item.slug, item.threshold);
+          handledThresholdBySlug.set(item.slug, item.threshold);
           succeeded += 1;
         } catch {
           // Leave failed entries in localStorage for later retry.
         }
       }
-      if (migratedThresholdBySlug.size > 0) {
+      if (migratedByUs.size > 0) {
+        // If another tab edited an item we just created mid-flight, sync the new threshold
+        // immediately so the edit isn't dropped on a future migration pass.
+        const latestBeforeSync = readAnonymousWatchlist();
+        for (const item of latestBeforeSync) {
+          const sent = migratedByUs.get(item.slug);
+          if (sent !== undefined && item.threshold !== sent) {
+            try {
+              await updateUserSubscription(item.slug, { target_price: item.threshold || null });
+              handledThresholdBySlug.set(item.slug, item.threshold);
+            } catch {
+              // Keep the edited entry locally for later reconciliation if PATCH fails.
+            }
+          }
+        }
+      }
+      if (handledThresholdBySlug.size > 0) {
         const latestLocal = readAnonymousWatchlist();
         const remaining = latestLocal.filter((item) => {
-          if (!migratedThresholdBySlug.has(item.slug)) return true;
-          // Preserve if user edited the threshold in another tab while migrating.
-          return migratedThresholdBySlug.get(item.slug) !== item.threshold;
+          if (!handledThresholdBySlug.has(item.slug)) return true;
+          return handledThresholdBySlug.get(item.slug) !== item.threshold;
         });
         writeAnonymousWatchlist(remaining);
       }
@@ -456,6 +473,7 @@ export function WatchButton({
         await performAddSubscription(accountId);
       }
     } catch (err: any) {
+      setAuthStatus((prev) => (prev === "loading" ? "error" : prev));
       setError(err?.message || "关注状态暂时无法更新，请稍后重试");
     } finally {
       setLoading(false);

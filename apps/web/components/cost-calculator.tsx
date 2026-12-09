@@ -32,7 +32,10 @@ function NumberField({ label, value, onChange, scale = 1, max, step = "any", suf
     // Only resync when the value changes from outside this field.
   }, [value]);
   const parsedDraft = text === "" ? null : Number(text);
-  const invalid = text === "" ? !nullable : (!Number.isFinite(parsedDraft) || (parsedDraft as number) < 0);
+  const invalid =
+    text === ""
+      ? !nullable
+      : !Number.isFinite(parsedDraft) || (parsedDraft as number) < 0 || (max !== undefined && (parsedDraft as number) > max);
   return (
     <label htmlFor={id} className="grid gap-1.5 text-xs font-medium text-[color:var(--muted)]">
       {label}
