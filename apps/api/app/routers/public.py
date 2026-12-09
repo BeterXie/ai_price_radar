@@ -45,6 +45,7 @@ from ..schemas import (
     QuoteActivityPublic,
     QuoteActivityResponse,
     PromoClickResponse,
+    RelayHistoryOut,
     RelayStationListOut,
     CatalogResponse,
     CatalogSnapshotPublic,
@@ -86,6 +87,7 @@ from ..services.promo import (
 )
 from ..services.account_plans import canonical_product_slug
 from ..services.source_intake import enqueue_submission_notifications
+from ..services.relay_history import cached_relay_history, public_relay_station
 from ..services.relay_icons import RelayIconBusy, get_relay_icon, make_icon_cache, read_icon_cache
 from ..services.auth import get_session_by_token, settle_session_activity
 from ..services.catalog import (
@@ -1600,6 +1602,14 @@ def public_relay_stations(db: Session = Depends(get_db)) -> RelayStationListOut:
         return RelayStationListOut(items=[], total=0, enabled=False)
     items = list_enabled_relay_stations(db)
     return RelayStationListOut(items=items, total=len(items), enabled=True)
+
+
+@router.get("/relays/{station_id}/history", response_model=RelayHistoryOut)
+def public_relay_history(station_id: int, db: Session = Depends(get_db)) -> RelayHistoryOut:
+    station = public_relay_station(db, station_id)
+    if station is None or not setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True):
+        raise HTTPException(status_code=404, detail="relay station not found")
+    return cached_relay_history(db, station)
 
 
 @router.get("/relays/{station_id}/icon", response_class=Response)

@@ -1,13 +1,7 @@
 import type { RelayHealth as Health } from "@/lib/types";
 import { exactTime, relativeTime } from "@/lib/format";
+import { RELAY_STATUS_LABELS as labels } from "@/lib/relay-history";
 import { Globe, Lightning } from "@phosphor-icons/react/ssr";
-
-const labels: Record<string, string> = {
-  healthy: "请求正常", unhealthy: "接口异常", timeout: "请求超时",
-  connection_error: "连接失败", credential_error: "密钥或权限异常",
-  config_error: "检测配置异常", rate_limited: "接口限流", invalid_response: "返回内容无效",
-  stale: "检测数据已过期", not_checked: "尚未检测", disabled: "未开启监测",
-};
 
 export function RelayHealth({ health }: { health?: Health }) {
   return <div className="mt-3 grid gap-1 text-xs leading-6" aria-label="接口检测结果">
