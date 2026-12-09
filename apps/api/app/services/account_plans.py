@@ -167,9 +167,16 @@ def _tier(brand: str, text: str) -> str | None:
         if _word(text, "team(?:s)?|business") or any(x in text for x in ("团队版", "团队套餐", "团队会员")):
             return {"claude": "claude-team", "cursor": "cursor-business", "grok": "grok-team"}[brand]
     if brand == "claude":
-        if re.search(r"(?<!\d)(?:20\s*(?:x|倍)|x\s*20)(?!\d)", text):
+        is_credit = any(w in text for w in ("额度", "余额", "api", "token", "key"))
+        if re.search(r"(?<!\d)(?:20\s*(?:x|倍)|x\s*20)(?!\d)", text) or (
+            not is_credit
+            and re.search(r"(?<!\d)200\s*(?:刀|美元|美金|usd|\$)(?!\d)|(?:\$|usd\s*)200(?!\d)", text, re.I)
+        ):
             return "claude-pro-20x"
-        if re.search(r"(?<!\d)(?:5\s*(?:x|倍)|x\s*5)(?!\d)", text):
+        if re.search(r"(?<!\d)(?:5\s*(?:x|倍)|x\s*5)(?!\d)", text) or (
+            not is_credit
+            and re.search(r"(?<!\d)100\s*(?:刀|美元|美金|usd|\$)(?!\d)|(?:\$|usd\s*)100(?!\d)", text, re.I)
+        ):
             return "claude-max-5x"
         if _word(text, "max"):
             return "claude-max"

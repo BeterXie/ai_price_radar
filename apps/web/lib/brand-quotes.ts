@@ -5,9 +5,20 @@ export function quoteBrand(slug: string): string {
   return ALL_PRODUCTS.find((product) => product.slug === slug)?.brand || "其他商品";
 }
 
+export function quoteDelivery(offer: Offer): string {
+  return offer.delivery_type === "session_token" ? "账号凭据" : DELIVERY_TYPE_LABELS[offer.delivery_type] || "其他商品";
+}
+
+export function quotePeriod(offer: Offer): { label: string; known: boolean } {
+  const known = Boolean(offer.service_period && offer.service_period !== "unknown" && PERIOD_LABELS[offer.service_period]);
+  return {
+    label: known ? PERIOD_LABELS[offer.service_period] : "期限未注明",
+    known,
+  };
+}
+
 export function quoteCategory(offer: Offer): string {
-  const delivery = offer.delivery_type === "session_token" ? "账号凭据" : DELIVERY_TYPE_LABELS[offer.delivery_type] || "其他商品";
-  return `${delivery} · ${PERIOD_LABELS[offer.service_period] || "期限未注明"}`;
+  return `${quoteDelivery(offer)} · ${quotePeriod(offer).label}`;
 }
 
 /** Keep zero stock distinct from missing inventory and never use a group's stock as a seller's. */

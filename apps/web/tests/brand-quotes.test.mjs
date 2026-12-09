@@ -37,11 +37,18 @@ for (const site of ["pricememo", "aiprice", "aisi", "pricein", "openprice"]) {
     assert.match(result.stdout,/aria-haspopup="dialog"/);
     assert.doesNotMatch(result.stdout,/href="https:\/\/example.com\/item-5"/);
     assert.match(result.stdout,/Visible merchant/);
-    assert.match(result.stdout,/>去原站下单<svg/);
-    if (site === "pricememo" || site === "aiprice") {
+    if (site === "pricememo") {
+      assert.match(result.stdout,/<span class="quote-label-full">去原站下单<\/span><span class="quote-label-short" aria-hidden="true">下单<\/span><svg/);
       assert.match(result.stdout,/quote-market-table/);
       assert.match(result.stdout,/同款 <b\b[^>]*>2<\/b> 家/);
-      assert.match(result.stdout,/>商品详情<\/button>/);
+      assert.match(result.stdout,/<span class="quote-label-full">商品详情<\/span><span class="quote-label-short" aria-hidden="true">详情<\/span><\/button>/);
+    } else {
+      assert.match(result.stdout,/>去原站下单<svg/);
+      if (site === "aiprice") {
+        assert.match(result.stdout,/quote-market-table/);
+        assert.match(result.stdout,/同款 <b\b[^>]*>2<\/b> 家/);
+        assert.match(result.stdout,/>商品详情<\/button>/);
+      }
     }
     assert.match(result.stdout,/官方直充 \/ 代充/);
     assert.doesNotMatch(result.stdout,/66\.00|有货 · 999|<details/);

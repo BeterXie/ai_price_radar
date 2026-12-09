@@ -22,7 +22,7 @@ from app.models import Offer, Product
 from app.services.offer_classification import classify_offer
 
 
-def preview(db, *, published_only: bool = False) -> dict:
+def preview(db, *, published_only: bool = False, include_manual: bool = False) -> dict:
     products = dict(db.execute(select(Product.id, Product.slug)).all())
     transitions: Counter = Counter()
     delivery_transitions: Counter = Counter()
@@ -39,7 +39,7 @@ def preview(db, *, published_only: bool = False) -> dict:
     )
     for offer in offers:
         scanned += 1
-        if "manual_override" in (offer.tags or []) or (offer.classification_confidence or 0) >= 100:
+        if not include_manual and ("manual_override" in (offer.tags or []) or (offer.classification_confidence or 0) >= 100):
             skipped += 1
             continue
         result = classify_offer(offer)
@@ -71,13 +71,14 @@ def main() -> None:
     mode.add_argument("--apply", action="store_true", help="Apply the shared admin reclassification")
     mode.add_argument("--dry-run", action="store_true", help="Read-only preview (default)")
     parser.add_argument("--published-only", action="store_true", help="Limit repair to the current public catalog; preserve hidden and historical offers")
+    parser.add_argument("--include-manual", action="store_true", help="Also reclassify offers previously locked with manual_override / confidence 100")
     args = parser.parse_args()
     with SessionLocal() as db:
-        print(json.dumps({"dry_run": not args.apply, **preview(db, published_only=args.published_only)}, ensure_ascii=False, indent=2))
+        print(json.dumps({"dry_run": not args.apply, **preview(db, published_only=args.published_only, include_manual=args.include_manual)}, ensure_ascii=False, indent=2))
         if args.apply:
             from app.routers.admin import reclassify
 
-            print(json.dumps(reclassify(db, published_only=args.published_only), ensure_ascii=False))
+            print(json.dumps(reclassify(db, published_only=args.published_only, include_manual=args.include_manual), ensure_ascii=False))
 
 
 if __name__ == "__main__":

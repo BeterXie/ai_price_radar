@@ -112,6 +112,7 @@ def _eligible_offer_conditions(shop_id: int) -> list:
         Offer.approved.is_(True),
         or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
         Offer.product_id.is_not(None),
+        or_(Offer.price.is_(None), Offer.price > 0),
         Product.is_visible.is_(True),
     ]
 

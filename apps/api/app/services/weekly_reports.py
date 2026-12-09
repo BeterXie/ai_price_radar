@@ -172,6 +172,7 @@ def _published_offer_exists():
         Offer.shop_id == Shop.id,
         Offer.approved.is_(True),
         or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
+        or_(Offer.price.is_(None), Offer.price > 0),
         CatalogSnapshot.published_at.is_not(None),
         Product.is_visible.is_(True),
     ]

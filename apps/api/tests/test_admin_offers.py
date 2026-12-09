@@ -173,3 +173,54 @@ def test_admin_offers_scope_and_id_search():
         res_digit_search = query_offers(db, q=str(offer2.id))
         assert len(res_digit_search) == 1
         assert res_digit_search[0]["id"] == offer2.id
+
+
+def test_reclassify_preserves_manual_override_by_default_and_updates_when_requested():
+    from datetime import datetime, timezone
+    from app.routers.admin import reclassify
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        wrong_product = Product(slug="chatgpt-pro-100", platform="OpenAI", display_name="ChatGPT Pro 100")
+        right_product = Product(slug="chatgpt-pro-200", platform="OpenAI", display_name="ChatGPT Pro 200")
+        shop = Shop(token="reclassify-shop", name="Reclassify Shop", source_url="https://example.com", platform="ldxp")
+        db.add_all([wrong_product, right_product, shop])
+        db.flush()
+        raw = RawProduct(
+            shop_id=shop.id,
+            source_product_key="pro-200",
+            original_name="GPT Pro 200刀自助卡密20x（质保订阅）",
+            original_category="ChatGPT业务",
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        db.add(raw)
+        db.flush()
+        offer = Offer(
+            raw_product_id=raw.id,
+            product_id=wrong_product.id,
+            shop_id=shop.id,
+            price=Decimal("1300.00"),
+            currency="CNY",
+            stock_status="in_stock",
+            tags=["manual_override"],
+            classification_confidence=100,
+            observed_at=now,
+        )
+        db.add(offer)
+        db.commit()
+
+        skipped = reclassify(db, published_only=False, include_manual=False)
+        assert skipped["manual_skipped"] == 1
+        assert skipped["changed"] == 0
+        db.refresh(offer)
+        assert offer.product_id == wrong_product.id
+
+        applied = reclassify(db, published_only=False, include_manual=True)
+        assert applied["manual_skipped"] == 0
+        assert applied["changed"] == 1
+        db.refresh(offer)
+        assert offer.product_id == right_product.id
+        assert "manual_override" not in (offer.tags or [])

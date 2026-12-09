@@ -26,7 +26,7 @@ test("catalog and standalone offers expose purchasing directly in the market tab
     const purchase = html.indexOf('href="https://shop.example/products/42"');
     assert.match(html, /quote-market-table/);
     assert.match(html, /<th scope="col">店铺<\/th><th scope="col">报价<\/th><th scope="col">库存<\/th>/);
-    assert.ok(purchase > 0 && purchase < html.indexOf("商品详情</button>"));
+    assert.ok(purchase > 0 && purchase < html.indexOf("商品详情"));
     assert.match(html.slice(purchase, purchase + 500), /target="_blank".*去原站下单/s);
     assert.match(html, /去原站下单：示例店铺 · Gemini Plus 6 个月激活链接（新窗口打开）/);
     assert.doesNotMatch(html, /<details|查看店铺报价/);
@@ -53,7 +53,7 @@ test("same-product ordering asks the user to choose a shop and keeps a separate 
   assert.match(html, /<button[^>]+class="quote-visit"[^>]+aria-haspopup="dialog"/);
   assert.match(html, /去原站下单：选择 Gemini Plus 6 个月激活链接 的店铺/);
   assert.match(html, /同款 <b\b[^>]*>2<\/b> 家/);
-  assert.match(html, />商品详情<\/button>/);
+  assert.match(html, /class="quote-more quote-details"[^>]*>.*商品详情.*<\/button>/);
   assert.doesNotMatch(html, /href="https:\/\/shop.example\/products\/42"/);
 });
 

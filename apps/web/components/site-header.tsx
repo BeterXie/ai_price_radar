@@ -202,7 +202,7 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
             <GithubLogo size={20} weight="fill" />
           </a>
 
-          <details ref={menuRef} className="group relative xl:hidden">
+          <details ref={menuRef} className="header-mobile-menu group relative xl:hidden">
             <summary className="grid h-10 w-10 cursor-pointer list-none place-items-center rounded-[11px] border border-[color:var(--line-strong)] bg-[color:var(--panel)]/86 [&::-webkit-details-marker]:hidden" aria-label="打开站点导航">
               <List className="group-open:hidden" size={21} />
               <X className="hidden group-open:block" size={21} />

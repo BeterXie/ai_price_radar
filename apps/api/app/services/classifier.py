@@ -31,7 +31,7 @@ BRAND_MARKERS = {
         "g free", "g-free", "gfree", "g*p free",
         "g-p-t", "g-pt", "gp t", "g-p·t", "g·p·t", "chat g", "chatg"
     ],
-    "claude": ["claude"],
+    "claude": ["claude", "克劳德"],
     "gemini": ["gemini", "google one ai", "google ai", "谷歌ai", "谷歌 ai"],
     "grok": ["supergrok", "super grok", "grok", "x.ai", "x ai", "xai", "super gro"],
     "x": ["x premium", "xpremium", "twitter", "推特", "x账号", "x 账号", "x帐号", "x 帐号", "x account", "x subscription", "x 统一订阅", "x统一订阅", "x plus", "x super", "x ultra", "x teams", "x enterprise"],
@@ -71,7 +71,7 @@ CHATGPT_PLUS_MARKERS = [
     "chatgpt plus", "gpt plus", "chat plus", "plus", "puls", "plsu",
     "codex plus", "codexplus", "codex plus账号", "codexplus账号", "codex独享", "codex 独享"
 ]
-CHATGPT_GO_MARKERS = ["chatgpt go", "gpt go", "go会员", "go订阅", "codex go", "go菲区", "go cdk"]
+CHATGPT_GO_MARKERS = ["chatgpt go", "gpt go", "openai go", "go会员", "go订阅", "codex go", "go菲区", "go cdk"]
 CHATGPT_FREE_MARKERS = [
     "chatgpt free", "gpt free", "g free", "g-free", "gfree",
     "codex free", "codex-free", "codexfree", "codex【free", "codex 【free",
@@ -116,29 +116,37 @@ CHATGPT_EXPLICIT_PRODUCT_MARKERS = [
 ]
 
 
+SMS_STATUS_RE = re.compile(
+    r"已接(?:长效|短效|实体|国外|美国)?[码马🐎]"
+    r"|未接[码马🐎吗]"
+    r"|免接[码马🐎]"
+    r"|不接[码马🐎]"
+    r"|双[\s\-]?接[\s\-]?[码马🐎]"
+    r"|需(?:要)?(?:自行)?接[码马🐎](?:申诉)?"
+    r"|自行接[码马🐎]"
+    r"|邮箱(?:可)?接[码马🐎]"
+    r"|可接[码马🐎]"
+    r"|对接[码马🐎]"
+    r"|接[码马🐎]\s*free"
+)
+SMS_ACTION_RE = re.compile(
+    r"(?<![直对已未免不双可])接(?:(?:美国|英国|国外|海外|全球|国内|香港|台湾|日本|韩国|印尼|印度|越南|菲律宾|欧洲|实体|实卡|单次|一次|一次性|长效|短效|手机|短信|验证|辅助){0,2})[码马🐎]"
+)
+ATTACHED_ELIGIBILITY_RE = re.compile(
+    r"(?:赠|赠送|附赠|送|附带|请?自带|自备|需自带|需要自带)[^，,。；;|｜\s]{0,6}资格号"
+)
+UPGRADE_CREDIT_RE = re.compile(r"可?升级抵扣")
+
+
+def _strip_attached_eligibility(text: str) -> str:
+    return ATTACHED_ELIGIBILITY_RE.sub(" ", text)
+
+
 def _is_chatgpt_service(text: str) -> bool:
     if _contains(text, CHATGPT_SERVICE_MARKERS):
         return True
-    if "接码" in text or "接马" in text or "接🐎" in text:
-        without_status = (
-            text.replace("已接码", "")
-            .replace("已接马", "")
-            .replace("已接🐎", "")
-            .replace("未接码", "")
-            .replace("未接马", "")
-            .replace("未接🐎", "")
-            .replace("免接码", "")
-            .replace("免接马", "")
-            .replace("需自行接码", "")
-            .replace("需自行接马", "")
-            .replace("自行接码", "")
-            .replace("自行接马", "")
-            .replace("不接码", "")
-            .replace("不接马", "")
-        )
-        if "接码" in without_status or "接马" in without_status or "接🐎" in without_status:
-            return True
-    return False
+    without_status = SMS_STATUS_RE.sub(" ", normalize_title(text))
+    return bool(SMS_ACTION_RE.search(without_status))
 
 
 TAG_RULES = {
@@ -216,12 +224,23 @@ def _contains(text: str, needles: list[str]) -> bool:
 def _active_verification_text(text: str) -> str:
     value = normalize_title(text)
     value = re.sub(r"(?:已|免|无需|不需|无需再)(?:完成|通过|过)?\s*(?:kyc|真人验证|实名验证)", "", value)
-    for marker in (
-        "已接码", "已接马", "已接🐎", "未接码", "未接马", "未接🐎", "免接码", "免接马",
-        "不接码", "不接马", "需自行接码", "需自行接马", "自行接码", "自行接马",
-    ):
-        value = value.replace(normalize_title(marker), "")
+    value = SMS_STATUS_RE.sub(" ", value)
     return value
+
+
+def _verification_category_targets(category_text: str) -> set[str]:
+    targets: set[str] = set()
+    if _contains(category_text, ["cursor"]):
+        targets.add("cursor")
+    if _contains(category_text, ["claude", "anthropic", "克劳德"]):
+        targets.add("claude")
+    if _contains(category_text, ["google", "gmail", "谷歌", "gemini"]):
+        targets.add("google")
+    if _contains(category_text, ["paypal"]):
+        targets.add("paypal")
+    if _contains(category_text, AUXILIARY_SOCIAL_MARKERS + ["meta", "tg"]):
+        targets.add("social")
+    return targets
 
 
 def _classify_auxiliary_identity(
@@ -254,10 +273,15 @@ def _classify_auxiliary_identity(
         # A prerequisite or included check does not turn a subscription into a
         # separately sold verification service.
         return None
-    if not account and (not email_product or phone_service) and not _contains(title, CHATGPT_NON_PRODUCT_MARKERS) and _contains(verification, AUXILIARY_VERIFICATION_MARKERS):
+    if not account and (not email_product or phone_service) and not _contains(title, CHATGPT_NON_PRODUCT_MARKERS) and (
+        _contains(verification, AUXILIARY_VERIFICATION_MARKERS) or bool(SMS_ACTION_RE.search(verification))
+    ):
         if re.search(r"(?<![a-z])kyc(?![a-z])|真人验证|实名验证", verification):
             return "verification-kyc", True
         title_target = "gemini" if re.search(r"google|gmail|谷歌", title) else None
+        if primary_brand is None and title_target is None:
+            if _contains(title, ["所有app", "全平台", "通用", "任意", "各平台", "多平台", "全业务", "全项目"]) or len(_verification_category_targets(category_text)) >= 2:
+                return "verification-general", True
         target = primary_brand or title_target or brand
         services = {
             "claude": "verification-claude", "cursor": "verification-cursor",
@@ -465,8 +489,12 @@ def _is_non_product(title_text: str, category_text: str = "", description_text: 
         "邀请返利", "推广返利", "邀请推广", "邀请额度", "额度增加", "邀请资格",
         "优惠链接", "提取链接",
         "【非卡】", "[非卡]", "卡台渠道推荐",
+        "注册机", "自动注册", "授权神器", "自动化授权", "协议控制台",
+        "没办法登陆", "没办法登录", "无法直接登陆", "无法直接登录", "是封号的", "已封号",
     ]
     if any(m in t_l for m in direct_title_rejects):
+        return True
+    if re.search(r"(?<![无不非免没未])死号", t_l):
         return True
     return False
 
@@ -568,7 +596,7 @@ def _delivery_type(text: str, *, description: bool = False) -> str:
         return "trial_account"
     if re.search(r"免费(?:版)?账号\s*[+＋]\s*充值卡密", text):
         return "semi_finished_account"
-    if _contains(text, ["半成品", "首登号", "资格号", "未接码", "未接马", "未接🐎", "需自行接马", "需自行接码", "需自行接🐎"]):
+    if _contains(_strip_attached_eligibility(text), ["半成品", "首登号", "资格号", "未接码", "未接马", "未接🐎", "需自行接马", "需自行接码", "需自行接🐎"]):
         return "semi_finished_account"
     if _contains(text, ["成品", "重置号", "邮箱直登", "订阅号"]):
         return "finished_account"
@@ -578,7 +606,7 @@ def _delivery_type(text: str, *, description: bool = False) -> str:
         return "card_code"
     if re.search(r"(?:自有|自己(?:的)?|您(?:的)?|你(?:的)?|本人(?:的)?|自备|已有)\s*(?:[a-z]+\s*)?账号", text):
         return "unknown"
-    if _contains(text, ["账密", "账号密码", "邮箱密码", "已接码", "已接马", "已接🐎", "普号", "白号", "独享账号", "账号", "原生支付", "独享", "自用", "gmail", "outlook", "icloud", "保首登", "质保首登"]) or ("邮箱" in text and "密码" in text):
+    if _contains(text, ["账密", "账号密码", "邮箱密码", "已接码", "已接马", "已接🐎", "已绑手机", "已绑定手机", "free号", "普号", "白号", "独享账号", "账号", "原生支付", "独享", "自用", "gmail", "outlook", "icloud", "保首登", "质保首登"]) or ("邮箱" in text and "密码" in text):
         return "finished_account"
     if _contains(text, relay_markers):
         return "relay_api"
@@ -663,7 +691,8 @@ def _chatgpt_tier(text: str) -> str | None:
         return None
 
     # Free accounts or upgrade helper底号 or link tools must not be classified into Plus/Pro
-    if _contains(text, CHATGPT_FREE_MARKERS) or _contains(text, [
+    free_check_text = UPGRADE_CREDIT_RE.sub(" ", _strip_attached_eligibility(text))
+    if _contains(free_check_text, CHATGPT_FREE_MARKERS) or _contains(free_check_text, [
         "可升级", "开plus专用", "开通plus专用", "开通plus必备", "提链", "提炼", "支付链接", "直卡支付链接",
         "自行开通plus", "开通plus"
     ]):
@@ -785,10 +814,10 @@ def _detect_brand(title_text: str, category_text: str, description_text: str = "
 
     if _contains(clean_title, ["plus", "puls", "plsu", "team", "k12"]) and _contains(clean_title, [
         "成品", "半成品", "账号", "已接码", "已接马", "已接🐎", "未接码", "未接马", "会员", "直充", "代充",
-        "月卡", "反代", "json", "rt", "首登", "周限额", "团队邀请",
+        "月卡", "卡密", "官方实付", "资格号", "反代", "json", "rt", "首登", "周限额", "团队邀请",
         "提链", "提炼", "支付链接", "开通plus", "底号", "可升级"
     ]):
-        if not any(other in clean_title for other in ["google", "gemini", "claude", "twitter", "baidu", "百度", "microsoft"]):
+        if not any(other in clean_title for other in ["google", "gemini", "claude", "grok", "cursor", "twitter", "baidu", "百度", "microsoft", "apple"]):
             return "chatgpt"
 
     category_brands = _explicit_brands(clean_category)
@@ -832,12 +861,13 @@ def _pro_price_tier(text: str) -> str | None:
     matches = list(re.finditer(
         r"(?<!\d)(100|200|500)\s*(?:刀|美元|美金|usd|\$)(?!\d)"
         r"|(?:\$|usd\s*)(100|200|500)(?!\d)"
-        r"|(?<![a-z])pro\s*(100|200|500)(?![\d.x倍])", text, re.I,
+        r"|(?<![a-z])pro\s*(100|200|500)(?![\d.x倍])"
+        r"|(?<!\d)(100|200|500)\s*pro(?![a-z])", text, re.I,
     ))
-    if not matches:
-        return None
-    amount = next(value for value in matches[-1].groups() if value)
-    return f"chatgpt-pro-{amount}"
+    if matches:
+        amount = next(value for value in matches[-1].groups() if value)
+        return f"chatgpt-pro-{amount}"
+    return None
 
 
 def _compact_latin(value: str) -> str:
@@ -1102,18 +1132,44 @@ def _classify_identity_raw(
     ):
         return None, False
 
-    is_service = (
+    title_is_service = (
         _is_chatgpt_service(title_text)
-        or _is_chatgpt_service(category_text)
         or _contains(title_text, ["提链", "提炼", "支付链接", "实卡号码", "无限接马", "卡头开通plus必备"])
+    )
+    title_is_explicit_account = _contains(title_text, [
+        "成品号", "独享成品", "独享账号", "独享号", "成品plus", "plus成品",
+        "free号", "free账号", "free成品", "普号", "白号", "资格号", "带rt",
+    ])
+    title_free_text = _strip_attached_eligibility(title_text)
+    title_is_account_or_plan = (
+        title_is_explicit_account
+        or _chatgpt_tier(title_text) is not None
+        or _contains(title_free_text, CHATGPT_FREE_MARKERS)
+        or _contains(title_text, [
+            "成品", "独享", "账号", "帐号", "底号", "代充", "直充", "直冲", "充值",
+            "官充", "卡充", "车位", "席位", "反代", "cpa", "sub2", "账密", "2fa",
+            "月卡", "年卡", "周限", "日抛", "会员", "订阅", "未接马", "未接码", "未接吗",
+            "已接马", "已接码", "已接🐎",
+        ])
+    )
+    category_is_service = (
+        _is_chatgpt_service(category_text)
         or _contains(category_text, ["提链", "提炼"])
     )
-    if is_service and not _contains(title_text, ["成品号", "独享成品", "独享账号"]):
+    if (title_is_service and not title_is_explicit_account) or (category_is_service and not title_is_account_or_plan):
         return "chatgpt-access-service", True
 
-    if _contains(title_text, CHATGPT_GO_MARKERS) or re.search(
-        r"(?<![a-z])(?:g\s+)?go\s*(?:月卡|年卡|会员|订阅|8\s*(?:刀|美元|美金|\$)|埃及|埃区|印区)",
-        title_text,
+    if (
+        _contains(title_text, CHATGPT_GO_MARKERS)
+        or re.search(
+            r"(?<![a-z])(?:g\s+)?go\s*(?:月卡|年卡|会员|订阅|8\s*(?:刀|美元|美金|\$)|埃及|埃区|印区)",
+            title_text,
+        )
+        or (
+            re.search(r"(?<![a-z])go(?![a-z])", title_text)
+            and _contains(title_text, ["直充", "直冲", "代充", "充值", "订阅", "会员", "成品", "月卡", "年卡", "卡密"])
+            and not _contains(title_text, ["plus", "pro", "team", "business", "enterprise", "free"])
+        )
     ):
         return "chatgpt-go", True
 
@@ -1122,7 +1178,7 @@ def _classify_identity_raw(
         return title_tier, True
 
     is_free = (
-        _contains(title_text, CHATGPT_FREE_MARKERS)
+        _contains(title_free_text, CHATGPT_FREE_MARKERS)
         or _contains(category_text, ["g free", "codex free", "free", "普号", "白号", "福利号"])
         or _contains(clean_title, ["可升级plus", "开plus专用", "好底号", "未绑卡"])
     )
@@ -1179,7 +1235,10 @@ def classify_product(
                     or _contains(detail_text, ["底号", "好底号", "未绑卡", "升级", "开plus", "开通plus", "邮箱"])
                 ):
                     slug = "chatgpt-account"
-                elif _is_chatgpt_service(detail_text) or _contains(detail_text, ["接码", "接马", "提链", "支付链接"]):
+                elif _is_chatgpt_service(normalize_title(title)) or (
+                    not _contains(normalize_title(title), ["成品", "账号", "独享", "反代", "带rt", "cpa", "日抛", "已接马", "已接码", "已接🐎", "未接马", "未接码"])
+                    and _is_chatgpt_service(detail_text)
+                ):
                     slug = "chatgpt-access-service"
                 else:
                     risks.append("abnormal_low_price")

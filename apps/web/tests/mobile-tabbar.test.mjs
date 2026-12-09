@@ -10,7 +10,7 @@ import { formatAccountMigrationNotice, nextAccountMigrationNotice } from "../com
 
 const WEB_ROOT = path.resolve(import.meta.dirname, "..");
 
-test("getMobileTabs exposes 4 App tabs when relay hub is enabled and degrades cleanly to 3", () => {
+test("getMobileTabs exposes 5 App tabs when relay hub is enabled and degrades cleanly to 4", () => {
   const full = getMobileTabs(true);
   assert.deepEqual(
     full.map((tab) => [tab.id, tab.label, tab.href]),
@@ -18,6 +18,7 @@ test("getMobileTabs exposes 4 App tabs when relay hub is enabled and degrades cl
       ["quotes", "报价", "/products"],
       ["relays", "中转站", "/relays"],
       ["lab", "实验室", "/skills"],
+      ["tools", "工具", "/tools"],
       ["account", "我的", "/account"],
     ]
   );
@@ -25,11 +26,11 @@ test("getMobileTabs exposes 4 App tabs when relay hub is enabled and degrades cl
   const withoutRelay = getMobileTabs(false);
   assert.deepEqual(
     withoutRelay.map((tab) => tab.id),
-    ["quotes", "lab", "account"]
+    ["quotes", "lab", "tools", "account"]
   );
 });
 
-test("activeMobileTab maps routes accurately and leaves standalone utility pages unselected", () => {
+test("activeMobileTab maps routes accurately including tools hub and standalone routes", () => {
   assert.equal(activeMobileTab("/products"), "quotes");
   assert.equal(activeMobileTab("/products/chatgpt-pro-100"), "quotes");
   assert.equal(activeMobileTab("/brands/openai"), "quotes");
@@ -47,16 +48,25 @@ test("activeMobileTab maps routes accurately and leaves standalone utility pages
   assert.equal(activeMobileTab("/skills"), "lab");
   assert.equal(activeMobileTab("/skills/agent-browser"), "lab");
 
+  assert.equal(activeMobileTab("/tools"), "tools");
+  assert.equal(activeMobileTab("/tools/2fa"), "tools");
+  assert.equal(activeMobileTab("/tools/cost-calculator"), "tools");
+  assert.equal(activeMobileTab("/compare"), "tools");
+  assert.equal(activeMobileTab("/alerts"), "tools");
+  assert.equal(activeMobileTab("/reports"), "tools");
+  assert.equal(activeMobileTab("/reports/2026-W10"), "tools");
+  assert.equal(activeMobileTab("/guides"), "tools");
+  assert.equal(activeMobileTab("/guides/buying-checklist"), "tools");
+  assert.equal(activeMobileTab("/methodology"), "tools");
+  assert.equal(activeMobileTab("/articles"), "tools");
+  assert.equal(activeMobileTab("/advertise"), "tools");
+
   assert.equal(activeMobileTab("/account"), "account");
   assert.equal(activeMobileTab("/watchlist"), "account");
 
-  // Standalone landing and utility routes must not highlight an unrelated tab.
+  // Standalone entry routes must not highlight an unrelated tab.
   assert.equal(activeMobileTab("/"), null);
   assert.equal(activeMobileTab("/shops/submit"), null);
-  assert.equal(activeMobileTab("/alerts"), null);
-  assert.equal(activeMobileTab("/tools/cost-calculator"), null);
-  assert.equal(activeMobileTab("/reports"), null);
-  assert.equal(activeMobileTab("/methodology"), null);
 });
 
 test("MobileTabBarContent renders exact labels, active aria-current and auth dot", () => {
@@ -67,12 +77,22 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
       pathnameOverride: "/products/chatgpt-pro-100",
     })
   );
-  for (const label of ["报价", "中转站", "实验室", "我的"]) {
+  for (const label of ["报价", "中转站", "实验室", "工具", "我的"]) {
     assert.match(guestHtml, new RegExp(label));
   }
   assert.equal((guestHtml.match(/aria-current="page"/g) || []).length, 1);
   assert.match(guestHtml, /<a[^>]*aria-current="page"[^>]*href="\/products"/);
   assert.doesNotMatch(guestHtml, /mobile-tab-auth-dot/);
+
+  const toolsHtml = renderToStaticMarkup(
+    createElement(MobileTabBarContent, {
+      relayHubEnabled: true,
+      authenticated: false,
+      pathnameOverride: "/tools/2fa",
+    })
+  );
+  assert.equal((toolsHtml.match(/aria-current="page"/g) || []).length, 1);
+  assert.match(toolsHtml, /<a[^>]*aria-current="page"[^>]*href="\/tools"/);
 
   const authedHtml = renderToStaticMarkup(
     createElement(MobileTabBarContent, {
@@ -118,9 +138,12 @@ test("landscape short viewports keep navigation/account accessible and floating 
   const communityPrompts = readFileSync(path.join(WEB_ROOT, "components", "community-prompts.tsx"), "utf8");
   const layoutTsx = readFileSync(path.join(WEB_ROOT, "app", "layout.tsx"), "utf8");
 
-  // Both headers must scope tab-bar deduplication to the same (max-width: 960px) and (min-height: 461px) query.
-  assert.match(globalsCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.mobile-nav-tab-dup\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.mobile-tab-bar\s*\{/);
-  assert.match(directoryCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.directory-account\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.directory-mobile-menu \.directory-main-links\s*\{\s*display:\s*none;\s*\}/);
+  // Both headers must scope tab-bar deduplication and portrait hamburger hiding to (max-width: 960px) and (min-height: 461px).
+  assert.match(globalsCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?html\[data-brand="pricememo"\] \.header-mobile-menu\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.mobile-nav-tab-dup\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.mobile-tab-bar\s*\{/);
+  assert.match(directoryCss, /@media \(max-width: 960px\) and \(min-height: 461px\)[\s\S]*?\.directory-account\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.directory-mobile-menu\s*\{\s*display:\s*none;\s*\}/);
+
+  // Mobile quote cards hide unknown periods and desktop full button labels on <= 700px.
+  assert.match(directoryCss, /@media \(max-width: 700px\)[\s\S]*?\.brand-quotes-pricememo \.quote-label-full\s*\{\s*display:\s*none;\s*\}[\s\S]*?\.brand-quotes-pricememo \.quote-period-unknown\s*\{\s*display:\s*none;\s*\}/);
 
   // Mobile relays page hides the multi-row product brand switcher (already reachable via bottom 报价 tab / drawer).
   assert.match(relayCatalogTsx, /className="relay-brand-switcher /);

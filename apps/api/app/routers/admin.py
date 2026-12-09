@@ -558,7 +558,7 @@ def reclassify_offer(offer_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/reclassify")
-def reclassify(db: Session = Depends(get_db), published_only: bool = False) -> dict:
+def reclassify(db: Session = Depends(get_db), published_only: bool = False, include_manual: bool = False) -> dict:
     from ..services.account_plans import ensure_account_plans
     ensure_account_plans(db)
     products_by_slug = dict(db.execute(select(Product.slug, Product.id)).all())
@@ -587,7 +587,7 @@ def reclassify(db: Session = Depends(get_db), published_only: bool = False) -> d
         last_offer_id = batch[-1].id
         for offer in batch:
             scanned += 1
-            if "manual_override" in (offer.tags or []) or (offer.classification_confidence or 0) >= 100:
+            if not include_manual and ("manual_override" in (offer.tags or []) or (offer.classification_confidence or 0) >= 100):
                 manual_skipped += 1
                 continue
             source_platform = str(offer.shop.platform or "")

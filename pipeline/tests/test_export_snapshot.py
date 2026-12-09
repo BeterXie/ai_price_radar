@@ -51,7 +51,7 @@ def test_export_sorts_sub_yuan_quotes_and_preserves_yunmao_identity(db, tmp_path
     data = json.loads((tmp_path / "v1" / "snapshots" / f"{snapshot.id}.json").read_text(encoding="utf-8"))
     exported = next(row for row in data["products"] if row["slug"] == product.slug)
     for key in ("offers", "top_5_offers"):
-        assert [offer["price"] for offer in exported[key]] == [0.00, 0.22, 0.50, 2.00]
+        assert [offer["price"] for offer in exported[key]] == [0.22, 0.50, 2.00]
         assert {offer["source_platform"] for offer in exported[key]} == {"yunmao"}
 
 
@@ -237,3 +237,45 @@ def test_summary_failure_cannot_advance_latest_pointer(db, tmp_path, monkeypatch
     with pytest.raises(OSError, match="disk write failed"):
         export_public_snapshot(db, output_dir=tmp_path)
     assert (tmp_path / "latest.json").read_bytes() == before
+
+
+def test_zero_price_offers_are_excluded_from_exported_snapshot(db, tmp_path: Path):
+    now = utcnow()
+    snap = CatalogSnapshot(source="zero-filter", published_at=now)
+    product = ensure_products(db)["chatgpt-plus"]
+    shop = Shop(token="snap-shop", name="Snap Shop", source_url="https://snap.example")
+    db.add_all([snap, shop])
+    db.flush()
+
+    for key, price in (("zero", Decimal("0.00")), ("positive", Decimal("88.00"))):
+        raw = RawProduct(
+            shop_id=shop.id,
+            source_product_key=key,
+            original_name=f"ChatGPT Plus {key}",
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        db.add(raw)
+        db.flush()
+        db.add(Offer(
+            raw_product_id=raw.id,
+            product_id=product.id,
+            shop_id=shop.id,
+            snapshot_id=snap.id,
+            price=price,
+            currency="CNY",
+            stock_status="in_stock",
+            stock_count=5,
+            delivery_type="finished_account",
+            is_comparable=True,
+            active=True,
+            approved=True,
+            observed_at=now,
+        ))
+    db.commit()
+
+    export_public_snapshot(db, snapshot_id=snap.id, output_dir=tmp_path)
+    exported = json.loads((tmp_path / "v1" / "snapshots" / f"{snap.id}.json").read_text(encoding="utf-8"))
+    plus = next(item for item in exported["products"] if item["slug"] == "chatgpt-plus")
+    assert [offer["price"] for offer in plus["offers"]] == [88.0]
+    assert plus["offer_count"] == 1

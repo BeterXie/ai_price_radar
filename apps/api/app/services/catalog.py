@@ -333,6 +333,7 @@ def _base_public_offer_query(
         Offer.approved.is_(True),
         or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
         Offer.product_id.is_not(None),
+        or_(Offer.price.is_(None), Offer.price > 0),
         Shop.is_visible.is_(True),
         Offer.observed_at >= (cutoff or (_snapshot_cutoff(db, snapshot) if snapshot is not None else _fresh_cutoff())),
     ]
@@ -2489,6 +2490,7 @@ def get_shop_detail(
         Offer.approved.is_(True),
         or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
         Offer.product_id.is_not(None),
+        or_(Offer.price.is_(None), Offer.price > 0),
         Product.is_visible.is_(True),
         Offer.observed_at >= _fresh_cutoff(),
     ]
@@ -2581,6 +2583,7 @@ def list_public_shop_tokens(db: Session) -> list[str]:
         Offer.active.is_(True),
         Offer.approved.is_(True),
         or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
+        or_(Offer.price.is_(None), Offer.price > 0),
         Offer.observed_at >= _fresh_cutoff(),
     ]
     if disabled_platforms:
@@ -2627,6 +2630,7 @@ def list_public_shops(
         Offer.active.is_(True),
         Offer.approved.is_(True),
         or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
+        or_(Offer.price.is_(None), Offer.price > 0),
         Offer.observed_at >= cutoff,
     ]
     if disabled_platforms:
@@ -2690,6 +2694,7 @@ def list_public_shops(
                 Offer.active.is_(True),
                 Offer.approved.is_(True),
                 or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
+                or_(Offer.price.is_(None), Offer.price > 0),
                 Offer.observed_at >= cutoff,
                 Product.is_visible.is_(True),
             )

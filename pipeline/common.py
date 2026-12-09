@@ -925,6 +925,8 @@ def upsert_offer(
             collected_price_changes is not None
             and offer.price is not None
             and price is not None
+            and offer.price > 0
+            and price > 0
             and offer.price != price
         ):
             try:
