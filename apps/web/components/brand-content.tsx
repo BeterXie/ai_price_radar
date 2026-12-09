@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, Plugs } from "@phosphor-icons/react/ssr";
 import { BRAND, IS_PRIMARY_SITE, SITE_ID } from "@/lib/brands";
 import type { Article } from "@/lib/site-content";
+import type { WeeklyReportSummary } from "@/lib/types";
+import { REPORT_TITLE, reportDateRange, reportWeekLabel } from "@/lib/weekly-report";
 
 const articleCopy = {
   pricememo: ["文章", "AI 使用与订阅"],
@@ -12,18 +14,75 @@ const articleCopy = {
   openprice: ["文章档案", "按发布时间记录本站文章，开放查阅。"],
 }[SITE_ID];
 
-export function BrandArticleIndex({ articles, children }: { articles: Article[]; children: ReactNode }) {
+function WeeklyReportGrid({ reports }: { reports: WeeklyReportSummary[] }) {
+  return (
+    <div className="article-grid">
+      {reports.map((report) => (
+        <article key={report.week}>
+          <p className="article-meta">
+            价格周报 · {reportDateRange(report.starts_at, report.ends_at)}
+          </p>
+          <h2>
+            <Link href={`/reports/${encodeURIComponent(report.week)}`}>
+              {REPORT_TITLE} {reportWeekLabel(report.year, report.week_number)}
+            </Link>
+          </h2>
+          <p>{report.headline || "主流 AI 订阅报价变动、店铺动态与中转站可用率周度汇总。"}</p>
+          <Link className="text-action" href={`/reports/${encodeURIComponent(report.week)}`}>
+            阅读周报 <span aria-hidden="true">↗</span>
+          </Link>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function BrandArticleIndex({
+  articles,
+  reports = [],
+  children,
+}: {
+  articles: Article[];
+  reports?: WeeklyReportSummary[];
+  children: ReactNode;
+}) {
   if (IS_PRIMARY_SITE) return <main className="shell article-index">
-    <header className="article-index-heading"><h1>文章</h1><p>{BRAND.name} · AI 使用与订阅</p></header>
-    {articles.length ? <div className="article-grid">{articles.map(article => <article key={article.id}>
-      <p className="article-meta">{article.category || "文章"}{article.published_at ? ` · ${article.published_at.slice(0, 10)}` : ""}</p>
-      <h2><Link href={`/articles/${article.slug}`}>{article.title}</Link></h2><p>{article.summary}</p>
-      <Link className="text-action" href={`/articles/${article.slug}`}>阅读全文 <span aria-hidden="true">↗</span></Link>
-    </article>)}</div> : <div className="empty-state"><p>文章正在准备中。</p><Link href="/products" className="text-action">先看看当前报价 →</Link></div>}
+    <header className="article-index-heading">
+      <h1>{articles.length ? "文章" : "文章与价格周报"}</h1>
+      <p>{BRAND.name} · {articles.length ? "AI 使用与订阅" : "每周自动汇总报价变动、店铺动态与中转站可用率"}</p>
+    </header>
+    {articles.length ? <>
+      {reports.length > 0 && (
+        <section className="mb-8 rounded-[10px] border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-4 sm:p-5" aria-label="最新价格周报">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-sm font-semibold">{REPORT_TITLE}</h2>
+            <Link href="/reports" className="text-xs font-medium text-[color:var(--muted)] underline underline-offset-4 hover:text-[color:var(--ink)]">查看全部</Link>
+          </div>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+            {reports.slice(0, 3).map((report) => (
+              <li key={report.week}>
+                <Link href={`/reports/${encodeURIComponent(report.week)}`} className="block rounded-[8px] border border-[color:var(--line)] p-3 text-sm hover:border-[color:var(--ink)] transition-colors">
+                  <span className="block font-medium">{reportWeekLabel(report.year, report.week_number)}</span>
+                  <span className="mt-1 block truncate text-xs text-[color:var(--muted)]">{report.headline || reportDateRange(report.starts_at, report.ends_at)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <div className="article-grid">{articles.map(article => <article key={article.id}>
+        <p className="article-meta">{article.category || "文章"}{article.published_at ? ` · ${article.published_at.slice(0, 10)}` : ""}</p>
+        <h2><Link href={`/articles/${article.slug}`}>{article.title}</Link></h2><p>{article.summary}</p>
+        <Link className="text-action" href={`/articles/${article.slug}`}>阅读全文 <span aria-hidden="true">↗</span></Link>
+      </article>)}</div>
+    </> : reports.length ? <>
+      <WeeklyReportGrid reports={reports} />
+      <p className="mt-6 text-sm"><Link href="/reports" className="text-action">查看全部价格周报 →</Link></p>
+    </> : <div className="empty-state"><p>文章正在准备中。</p><Link href="/products" className="text-action">先看看当前报价 →</Link></div>}
     {children}
   </main>;
-  const items = articles.length ? <div className="article-grid">{articles.map((article, i) => <article key={article.id}><span className="article-number">{String(i + 1).padStart(2, "0")}</span><p className="article-meta">{article.category || "文章"}{article.published_at ? ` · ${article.published_at.slice(0, 10)}` : ""}</p><h2><Link href={`/articles/${article.slug}`}>{article.title}</Link></h2><p>{article.summary}</p><Link className="text-action" href={`/articles/${article.slug}`}>阅读全文 <ArrowRight size={16} /></Link></article>)}</div> : <section className="brand-content-empty"><BookOpen size={36} /><div><h2>文章正在准备中</h2><p>新的使用心得与订阅观察，发布后会在这里出现。</p><Link href="/products">先看看当前报价 <ArrowRight size={17} /></Link></div></section>;
-  return <main className="shell article-index"><header className="article-index-heading"><p className="brand-eyebrow">{SITE_ID === "aisi" ? "THE JOURNAL / 阅读" : SITE_ID === "aiprice" ? "RESEARCH LOG / 文章" : SITE_ID === "openprice" ? "03 / ARTICLE ARCHIVE" : "READ BEFORE YOU BUY"}</p><h1>{articleCopy[0]}</h1><p>{articleCopy[1]}</p></header><div className="article-index-layout">{SITE_ID === "aiprice" || SITE_ID === "openprice" ? <aside className="article-index-aside"><span>{BRAND.name}</span><h2>文章目录</h2><p>本站独立发布的文章。</p><Link href="/products">报价目录 ↗</Link><Link href="/methodology">数据说明 ↗</Link></aside> : null}<div>{items}{children}</div></div></main>;
+  const items = articles.length ? <div className="article-grid">{articles.map((article, i) => <article key={article.id}><span className="article-number">{String(i + 1).padStart(2, "0")}</span><p className="article-meta">{article.category || "文章"}{article.published_at ? ` · ${article.published_at.slice(0, 10)}` : ""}</p><h2><Link href={`/articles/${article.slug}`}>{article.title}</Link></h2><p>{article.summary}</p><Link className="text-action" href={`/articles/${article.slug}`}>阅读全文 <ArrowRight size={16} /></Link></article>)}</div> : reports.length ? <WeeklyReportGrid reports={reports} /> : <section className="brand-content-empty"><BookOpen size={36} /><div><h2>文章正在准备中</h2><p>新的使用心得与订阅观察，发布后会在这里出现。</p><Link href="/products">先看看当前报价 <ArrowRight size={17} /></Link></div></section>;
+  return <main className="shell article-index"><header className="article-index-heading"><p className="brand-eyebrow">{SITE_ID === "aisi" ? "THE JOURNAL / 阅读" : SITE_ID === "aiprice" ? "RESEARCH LOG / 文章" : SITE_ID === "openprice" ? "03 / ARTICLE ARCHIVE" : "READ BEFORE YOU BUY"}</p><h1>{articleCopy[0]}</h1><p>{articleCopy[1]}</p></header><div className="article-index-layout">{SITE_ID === "aiprice" || SITE_ID === "openprice" ? <aside className="article-index-aside"><span>{BRAND.name}</span><h2>文章目录</h2><p>本站独立发布的文章。</p><Link href="/reports">价格周报 ↗</Link><Link href="/products">报价目录 ↗</Link><Link href="/methodology">数据说明 ↗</Link></aside> : null}<div>{items}{children}</div></div></main>;
 }
 
 export function BrandArticleFrame({ article, children }: { article: Article; children: ReactNode }) {

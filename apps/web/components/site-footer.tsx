@@ -9,7 +9,7 @@ export function SiteFooter({ advertiseEnabled = false }: { advertiseEnabled?: bo
   const linkGroups = [
     {
       title: "浏览",
-      links: [["/products", "报价目录"], ["/watchlist", "关注清单"], ["/articles", "文章"], ...(IS_PRIMARY_SITE ? [["/guides", "购买指南"]] : [["/relays", "中转站目录"]])],
+      links: [["/products", "报价目录"], ["/watchlist", "关注清单"], ["/reports", "价格周报"], ["/articles", "文章"], ...(IS_PRIMARY_SITE ? [["/guides", "购买指南"]] : [["/relays", "中转站目录"]])],
     },
     {
       title: "数据与反馈",

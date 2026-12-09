@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getMeta, getProducts, getRelayStations, getShopTokens, getSkills } from "@/lib/api";
+import { getMeta, getProducts, getRelayStations, getShopTokens, getSkills, getWeeklyReports } from "@/lib/api";
 import type { CatalogResponse, CommunitySkillPage, ProductCard } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
@@ -105,6 +105,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/tools/2fa` },
     { url: `${SITE_URL}/tools/json-to-cockpit`, lastModified: GUIDE_LAST_MODIFIED },
     { url: `${SITE_URL}/tools/cost-calculator` },
+    { url: `${SITE_URL}/reports` },
     { url: `${SITE_URL}/shops/submit` },
     { url: `${SITE_URL}/watchlist` },
     { url: `${SITE_URL}/methodology` },
@@ -124,11 +125,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...Object.keys(workflowGuides).map((slug) => ({ url: `${SITE_URL}/guides/workflows/${encodeURIComponent(slug)}`, lastModified: GUIDE_LAST_MODIFIED })),
   ];
 
-  const [catalog, shopTokens, meta, skillsData] = await Promise.all([
+  const [catalog, shopTokens, meta, skillsData, weeklyReports] = await Promise.all([
     getAllProducts(),
     getShopTokens(),
     getMeta(),
     IS_PRIMARY_SITE ? getAllSkills() : Promise.resolve({ items: [] } as unknown as CommunitySkillPage),
+    getWeeklyReports().catch(() => []),
   ]);
 
 
@@ -201,10 +203,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: validDate(skill.updated_at) || snapshotAt,
   }));
 
+  const reportPages: MetadataRoute.Sitemap = weeklyReports.map((report) => ({
+    url: `${SITE_URL}/reports/${encodeURIComponent(report.week)}`,
+    lastModified: validDate(report.ends_at) || snapshotAt,
+  }));
+
   const entries: MetadataRoute.Sitemap = [
     ...staticPages.filter(entry => IS_PRIMARY_SITE || !entry.url.endsWith("/skills")),
     ...(IS_PRIMARY_SITE ? guidePages : []),
     ...articlePages,
+    ...reportPages,
     ...brandPages,
     ...sourcePlatformPages,
     ...shopPages,
