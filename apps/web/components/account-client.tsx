@@ -89,6 +89,22 @@ export function formatAccountMigrationNotice(
   };
 }
 
+export type AccountMigrationNotice = { type: "success" | "warning"; text: string };
+
+/**
+ * Advance migration notice state: new notices replace previous ones; a clean
+ * zero-pending check clears stale warning notices while keeping a prior
+ * success banner intact across ordinary profile refreshes.
+ */
+export function nextAccountMigrationNotice(
+  prev: AccountMigrationNotice | null,
+  result: WatchlistMigrationResult
+): AccountMigrationNotice | null {
+  const next = formatAccountMigrationNotice(result);
+  if (next) return next;
+  return prev?.type === "warning" ? null : prev;
+}
+
 export function AccountClient() {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfileResponse | null>(null);
@@ -96,7 +112,13 @@ export function AccountClient() {
   const [localWatchCount, setLocalWatchCount] = useState(0);
 
   useEffect(() => {
-    const syncLocalWatchCount = () => setLocalWatchCount(readAnonymousWatchlist().length);
+    const syncLocalWatchCount = () => {
+      const count = readAnonymousWatchlist().length;
+      setLocalWatchCount(count);
+      if (count === 0) {
+        setMigrationNotice((prev) => (prev?.type === "warning" ? null : prev));
+      }
+    };
     syncLocalWatchCount();
     window.addEventListener(WATCHLIST_EVENT, syncLocalWatchCount);
     window.addEventListener("storage", syncLocalWatchCount);
@@ -127,7 +149,7 @@ export function AccountClient() {
   const [bindStarting, setBindStarting] = useState(false);
   const [bindError, setBindError] = useState<string | null>(null);
   const [bindSuccess, setBindSuccess] = useState<string | null>(null);
-  const [migrationNotice, setMigrationNotice] = useState<{ type: "success" | "warning"; text: string } | null>(null);
+  const [migrationNotice, setMigrationNotice] = useState<AccountMigrationNotice | null>(null);
   const [prefSaving, setPrefSaving] = useState(false);
 
   // Login password (account security) states
@@ -218,9 +240,8 @@ export function AccountClient() {
       setProfile(data);
       if (data?.user) {
         void migrateAnonymousWatchlistToCloudDetailed().then((res) => {
-          if (authEpochRef.current === epoch && profileReqGenRef.current === reqGen) {
-            const notice = formatAccountMigrationNotice(res);
-            if (notice) setMigrationNotice(notice);
+          if (authEpochRef.current === epoch) {
+            setMigrationNotice((prev) => nextAccountMigrationNotice(prev, res));
           }
         });
         fetchUserCoupons()

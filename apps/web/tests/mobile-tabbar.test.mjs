@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { activeMobileTab, getMobileTabs } from "../lib/mobile-tabbar.ts";
 import { MobileTabBarContent } from "../components/mobile-tab-bar.tsx";
-import { formatAccountMigrationNotice } from "../components/account-client.tsx";
+import { formatAccountMigrationNotice, nextAccountMigrationNotice } from "../components/account-client.tsx";
 
 const WEB_ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -104,6 +104,11 @@ test("formatAccountMigrationNotice reports success, partial failure, full failur
   const ok = formatAccountMigrationNotice({ attempted: 2, succeeded: 2, failed: 0 });
   assert.equal(ok?.type, "success");
   assert.match(ok?.text || "", /2 项关注同步至云端/);
+
+  // Zero-pending result clears stale warnings (e.g. after syncing in another tab) but keeps prior success banners.
+  assert.equal(nextAccountMigrationNotice(allFailed, { attempted: 0, succeeded: 0, failed: 0 }), null);
+  assert.equal(nextAccountMigrationNotice(errNotice, { attempted: 0, succeeded: 0, failed: 0 }), null);
+  assert.deepEqual(nextAccountMigrationNotice(ok, { attempted: 0, succeeded: 0, failed: 0 }), ok);
 });
 
 test("landscape short viewports keep navigation/account accessible and floating prompts clear BackToTop", () => {
