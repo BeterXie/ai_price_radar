@@ -200,7 +200,8 @@ test("failed mid-flight PATCH retains pendingThresholdSync and reconciles on nex
       throw new Error(`Unexpected fetch ${url}`);
     };
 
-    assert.equal(await migrateAnonymousWatchlistToCloud(), 1);
+    const first = await migrateAnonymousWatchlistToCloudDetailed();
+    assert.deepEqual(first, { attempted: 1, succeeded: 0, failed: 1 }, "failed reconciliation PATCH reports item as failed so UI does not claim full sync");
     assert.equal(patchAttempts, 1, "first flight attempts PATCH once and retains pendingThresholdSync on failure");
     const afterFirst = readAnonymousWatchlist();
     assert.equal(afterFirst.length, 1);
@@ -219,37 +220,21 @@ test("failed mid-flight PATCH retains pendingThresholdSync and reconciles on nex
   }
 });
 
-test("migration uses navigator.locks to serialize cross-tab reads and PATCH writes", async () => {
+test("initial failed pendingThresholdSync PATCH does not double-PATCH in the same flight and reports error on GET failure", async () => {
   const env = installMockBrowser({
     [ANONYMOUS_WATCHLIST_KEY]: JSON.stringify([
       { slug: "claude-pro", name: "Claude Pro", threshold: "95", added_at: "2026-12-09T00:00:00Z", pendingThresholdSync: true },
     ]),
   });
-  const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const lockEvents = [];
-  let tail = Promise.resolve();
-  Object.defineProperty(globalThis, "navigator", {
-    configurable: true,
-    value: {
-      locks: {
-        request(name, callback) {
-          lockEvents.push(`request:${name}`);
-          const run = tail.then(async () => {
-            lockEvents.push("enter");
-            try {
-              return await callback();
-            } finally {
-              lockEvents.push("exit");
-            }
-          });
-          tail = run.catch(() => {});
-          return run;
-        },
-      },
-    },
-  });
   try {
-    const writes = [];
+    // 1. Transient GET failure reports error: true explicitly so /watchlist can warn the user.
+    globalThis.fetch = async () => new Response("server down", { status: 503 });
+    const errRes = await migrateAnonymousWatchlistToCloudDetailed();
+    assert.deepEqual(errRes, { attempted: 0, succeeded: 0, failed: 0, error: true });
+    assert.equal(readAnonymousWatchlist().length, 1);
+
+    // 2. Existing cloud item with pendingThresholdSync fails initial PATCH -> only 1 PATCH attempt per flight.
+    let patchCalls = 0;
     globalThis.fetch = async (url, init = {}) => {
       if (String(url).includes("/api/v1/user/subscriptions") && (!init.method || init.method === "GET")) {
         return new Response(JSON.stringify({
@@ -260,7 +245,87 @@ test("migration uses navigator.locks to serialize cross-tab reads and PATCH writ
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       if (String(url).includes("/api/v1/user/subscriptions/claude-pro") && init.method === "PATCH") {
+        patchCalls += 1;
+        if (patchCalls === 1) return new Response("busy", { status: 503 });
+        return new Response(JSON.stringify({ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: "95", created_at: "2026-12-09T00:00:00Z" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const failPass = await migrateAnonymousWatchlistToCloudDetailed();
+    assert.deepEqual(failPass, { attempted: 1, succeeded: 0, failed: 1 });
+    assert.equal(patchCalls, 1, "must not immediately retry a failed initial pendingThresholdSync PATCH inside the same flight");
+    assert.equal(readAnonymousWatchlist()[0].pendingThresholdSync, true);
+
+    const retryPass = await migrateAnonymousWatchlistToCloudDetailed();
+    assert.deepEqual(retryPass, { attempted: 1, succeeded: 1, failed: 0 });
+    assert.equal(patchCalls, 2);
+    assert.deepEqual(readAnonymousWatchlist(), []);
+  } finally {
+    env.restore();
+  }
+});
+
+test("migration uses navigator.locks to serialize cross-tab reads and PATCH writes", async () => {
+  const env = installMockBrowser({
+    [ANONYMOUS_WATCHLIST_KEY]: JSON.stringify([
+      { slug: "claude-pro", name: "Claude Pro", threshold: "95", added_at: "2026-12-09T00:00:00Z", pendingThresholdSync: true },
+    ]),
+  });
+  const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const timeline = [];
+  let tail = Promise.resolve();
+  let lockSeq = 0;
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      locks: {
+        request(_name, callback) {
+          const id = ++lockSeq;
+          const run = tail.then(async () => {
+            timeline.push(`enter:${id}`);
+            try {
+              return await callback();
+            } finally {
+              timeline.push(`exit:${id}`);
+            }
+          });
+          tail = run.catch(() => {});
+          return run;
+        },
+      },
+    },
+  });
+  try {
+    let releaseFirstPatch;
+    const firstPatchStarted = new Promise((resolve) => {
+      releaseFirstPatch = resolve;
+    });
+    let unblockFirstPatch;
+    const firstPatchGate = new Promise((resolve) => {
+      unblockFirstPatch = resolve;
+    });
+    const writes = [];
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).includes("/api/v1/user/subscriptions") && (!init.method || init.method === "GET")) {
+        timeline.push("get");
+        return new Response(JSON.stringify({
+          items: [{ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: "120", created_at: "2026-12-09T00:00:00Z" }],
+          count: 1,
+          email_bound: false,
+          bot_bound: false,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (String(url).includes("/api/v1/user/subscriptions/claude-pro") && init.method === "PATCH") {
         const body = JSON.parse(String(init.body));
+        timeline.push(`patch:${body.target_price}`);
+        if (writes.length === 0) {
+          releaseFirstPatch();
+          await firstPatchGate;
+        }
         writes.push(body.target_price);
         return new Response(JSON.stringify({ id: 1, product_slug: "claude-pro", product_name: "Claude Pro", target_price: body.target_price, created_at: "2026-12-09T00:00:00Z" }), {
           status: 200,
@@ -270,10 +335,21 @@ test("migration uses navigator.locks to serialize cross-tab reads and PATCH writ
       throw new Error(`Unexpected fetch ${url}`);
     };
 
-    const result = await migrateAnonymousWatchlistToCloudDetailed();
-    assert.deepEqual(result, { attempted: 1, succeeded: 1, failed: 0 });
+    // Load a separate module instance to simulate a second browser tab with independent pendingMigration state.
+    const tab2 = await import("../components/watch-button.tsx?tab=2");
+    const flight1 = migrateAnonymousWatchlistToCloudDetailed();
+    await firstPatchStarted;
+    // Start Tab 2 while Tab 1 holds the lock mid-PATCH.
+    const flight2 = tab2.migrateAnonymousWatchlistToCloudDetailed();
+    await Promise.resolve();
+    assert.deepEqual(timeline, ["enter:1", "get", "patch:95"], "Tab 2 must not enter lock or read before Tab 1 finishes");
+    unblockFirstPatch();
+
+    const [res1, res2] = await Promise.all([flight1, flight2]);
+    assert.deepEqual(res1, { attempted: 1, succeeded: 1, failed: 0 });
+    assert.deepEqual(res2, { attempted: 0, succeeded: 0, failed: 0 }, "Tab 2 sees cleared local storage after Tab 1 releases lock");
     assert.deepEqual(writes, ["95"]);
-    assert.deepEqual(lockEvents, ["request:ai-price-radar:watchlist-migration:v1", "enter", "exit"]);
+    assert.deepEqual(timeline, ["enter:1", "get", "patch:95", "exit:1", "enter:2", "exit:2"]);
     assert.deepEqual(readAnonymousWatchlist(), []);
   } finally {
     if (prevNavigatorDesc) Object.defineProperty(globalThis, "navigator", prevNavigatorDesc);

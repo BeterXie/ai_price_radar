@@ -194,6 +194,7 @@ export type WatchlistMigrationResult = {
   attempted: number;
   succeeded: number;
   failed: number;
+  error?: boolean;
 };
 
 const MIGRATION_LOCK_NAME = "ai-price-radar:watchlist-migration:v1";
@@ -231,21 +232,19 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
   const toMigrate = watchItemsToMigrate(local, cloud.items);
   const syncedThresholdBySlug = new Map<string, string>();
   const needsPatchTracking = new Set<string>();
-  let attempted = 0;
-  let succeeded = 0;
-  let failed = 0;
+  const attemptedSlugs = new Set<string>();
+  const failedSlugs = new Set<string>();
 
   for (const item of local) {
     if (!cloudSlugs.has(item.slug)) continue;
     if (item.pendingThresholdSync) {
-      attempted += 1;
+      attemptedSlugs.add(item.slug);
       needsPatchTracking.add(item.slug);
       try {
         await updateUserSubscription(item.slug, { target_price: item.threshold || null });
         syncedThresholdBySlug.set(item.slug, item.threshold);
-        succeeded += 1;
       } catch {
-        failed += 1;
+        failedSlugs.add(item.slug);
         // Retain pendingThresholdSync so a later retry reconciles this edit.
       }
     } else {
@@ -255,7 +254,7 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
   }
 
   for (const item of toMigrate) {
-    attempted += 1;
+    attemptedSlugs.add(item.slug);
     try {
       await saveUserSubscription({
         product_slug: item.slug,
@@ -265,9 +264,8 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
       });
       needsPatchTracking.add(item.slug);
       syncedThresholdBySlug.set(item.slug, item.threshold);
-      succeeded += 1;
     } catch {
-      failed += 1;
+      failedSlugs.add(item.slug);
       // Leave failed entries in localStorage for later retry.
     }
   }
@@ -284,6 +282,7 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
           await updateUserSubscription(item.slug, { target_price: item.threshold || null });
           syncedThresholdBySlug.set(item.slug, item.threshold);
         } catch {
+          failedSlugs.add(item.slug);
           // Mark pendingThresholdSync below so a future retry applies this threshold.
         }
       }
@@ -299,6 +298,7 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
         continue;
       }
       if (needsPatchTracking.has(item.slug)) {
+        failedSlugs.add(item.slug);
         remaining.push({ ...item, pendingThresholdSync: true });
       } else {
         remaining.push(item);
@@ -306,7 +306,9 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
     }
     writeAnonymousWatchlist(remaining);
   }
-  return { attempted, succeeded, failed };
+  const attempted = attemptedSlugs.size;
+  const failed = failedSlugs.size;
+  return { attempted, succeeded: Math.max(0, attempted - failed), failed };
 }
 
 /**
@@ -323,7 +325,7 @@ export function migrateAnonymousWatchlistToCloudDetailed(): Promise<WatchlistMig
     try {
       return await withMigrationLock(runWatchlistMigrationLocked);
     } catch {
-      return { attempted: 0, succeeded: 0, failed: 0 };
+      return { attempted: 0, succeeded: 0, failed: 0, error: true };
     } finally {
       if (pendingMigration === flight) {
         pendingMigration = null;

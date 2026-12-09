@@ -91,7 +91,12 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
         const cloudData = await fetchUserSubscriptions();
         if (generation !== loadGeneration.current) return;
 
-        if (migration.attempted > 0) {
+        if (migration.error) {
+          setActionNotice({
+            type: "warning",
+            text: "本地暂存的关注商品暂时无法自动同步，仍保留在当前浏览器中，请稍后刷新重试。",
+          });
+        } else if (migration.attempted > 0) {
           if (migration.succeeded > 0) {
             setActionNotice({
               type: migration.failed > 0 ? "warning" : "success",
