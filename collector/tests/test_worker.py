@@ -184,3 +184,50 @@ def test_disabled_browser_rejects_old_ldxp_manifest_before_any_io(worker, monkey
     job={'id':str(uuid4()),'release':'test','kind':'scan','token':'x','sources':[{'connector':'ldxp','source':'/data/ldxp_crawler.db'}]}
     with pytest.raises(worker.TaskPolicyError):worker.collect(job,threading.Event())
     assert not (worker.DATA/'jobs'/job['id']).exists()
+
+
+def test_inventory_scans_every_matched_shop_and_enables_lanes_only_with_a_proxy_pool(worker, monkeypatch):
+    for name in ('COLLECTOR_LDXP_PROXY_FILE', 'COLLECTOR_LDXP_WORKERS', 'COLLECTOR_LDXP_INVENTORY_LIMIT', 'COLLECTOR_LDXP_EXTRA_SCAN'):
+        monkeypatch.delenv(name, raising=False)
+    assert worker.ldxp_scan_passes('inventory') == [['--matched-only', '--limit', '0'], ['--limit', '60']]
+    assert worker.ldxp_scan_passes('scan') == [['--limit', '100']]
+    monkeypatch.setenv('COLLECTOR_LDXP_WORKERS', '4')
+    assert worker.ldxp_scan_passes('scan') == [['--limit', '100']]
+    monkeypatch.setenv('COLLECTOR_LDXP_PROXY_FILE', '/secrets/ldxp-proxies.txt')
+    lanes = ['--workers', '4', '--proxy-file', '/secrets/ldxp-proxies.txt']
+    assert worker.ldxp_scan_passes('inventory') == [['--matched-only', '--limit', '0', *lanes], ['--limit', '60', *lanes]]
+    monkeypatch.setenv('COLLECTOR_LDXP_WORKERS', '50')
+    assert worker.ldxp_scan_passes('scan')[0][2:4] == ['--workers', '8']
+    monkeypatch.setenv('COLLECTOR_LDXP_INVENTORY_LIMIT', '120')
+    monkeypatch.setenv('COLLECTOR_LDXP_EXTRA_SCAN', '0')
+    passes = worker.ldxp_scan_passes('inventory')
+    assert len(passes) == 1 and passes[0][:3] == ['--matched-only', '--limit', '120']
+
+
+@pytest.mark.parametrize('runs,ok', [
+    ([(10, 9, 0), (5, 5, 0)], True),
+    ([(10, 9, 0), (0, 0, 0)], True),     # nothing left for the bounded extra pass
+    ([(10, 0, 0)], False),               # matched pass produced nothing
+    ([(10, 9, 0), (5, 0, 0)], False),    # extra pass attempted shops but none succeeded
+    ([(10, 9, 1)], False),               # circuit breaker
+])
+def test_scan_requires_successful_passes(worker, monkeypatch, tmp_path, runs, ok):
+    import sqlite3
+    monkeypatch.setattr(worker, 'DATA', tmp_path)
+    monkeypatch.setenv('COLLECTOR_LDXP_EXTRA_SCAN', '60')
+    with sqlite3.connect(str(tmp_path / 'ldxp_crawler.db')) as db:
+        db.execute('CREATE TABLE scan_runs (id INTEGER PRIMARY KEY, attempted INT, successful INT, circuit_broken INT)')
+    pending = list(runs)
+
+    def fake_run(_args, _lost):
+        attempted, successful, broken = pending.pop(0)
+        with sqlite3.connect(str(tmp_path / 'ldxp_crawler.db')) as db:
+            db.execute('INSERT INTO scan_runs (attempted, successful, circuit_broken) VALUES (?, ?, ?)',
+                       (attempted, successful, broken))
+
+    monkeypatch.setattr(worker, 'run_command', fake_run)
+    if ok:
+        worker.scan('inventory', threading.Event())
+    else:
+        with pytest.raises(RuntimeError):
+            worker.scan('inventory', threading.Event())

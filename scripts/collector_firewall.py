@@ -2,6 +2,8 @@
 import subprocess
 import json
 import argparse
+import ipaddress
+import re
 
 BRIDGE = 'br-pm-collect'
 # OCI maps the public address outside the host: a public-IP hairpin does not
@@ -32,10 +34,36 @@ def apply(binary, chains, jumps):
         subprocess.run(args,input=content,universal_newlines=True,check=True)
 
 
+def ldxp_proxy_rules(path):
+    """Allow only the listed public HTTP proxy endpoints used by LDXP browser lanes."""
+    if not path:
+        return []
+    rules = []
+    with open(path, encoding='utf-8') as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            match = re.match(r'^(?:http://)?(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})/?$', line)
+            address = ipaddress.IPv4Address(match.group(1)) if match else None
+            port = int(match.group(2)) if match else 0
+            if address is None or not address.is_global or not 0 < port < 65536 or any(
+                    address in ipaddress.ip_network(cidr) for cidr in HOST_ENDPOINTS):
+                raise RuntimeError('invalid LDXP proxy entry')
+            rule = '-d {}/32 -p tcp --dport {} -j RETURN'.format(address, port)
+            if rule not in rules:
+                rules.append(rule)
+    if not rules:
+        raise RuntimeError('LDXP proxy file has no endpoints')
+    return rules
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--enable-16688-proxy', action='store_true')
+    parser.add_argument('--ldxp-proxy-file', default='')
     args = parser.parse_args(argv)
+    ldxp_proxies = ldxp_proxy_rules(args.ldxp_proxy_file)
     network = json.loads(subprocess.check_output(['docker','network','inspect','pricememo_collection'], universal_newlines=True))[0]
     networks = network['IPAM']['Config']
     if network['Driver'] != 'bridge' or network['Options'].get('com.docker.network.bridge.name') != BRIDGE or network.get('EnableIPv6') or len(networks) != 1 or networks[0].get('Subnet') != '172.30.93.0/24' or networks[0].get('Gateway') != '172.30.93.1':
@@ -48,7 +76,7 @@ def main(argv=None):
     proxy_egress = ['-s 172.30.93.10 -p tcp -j RETURN'] if args.enable_16688_proxy else []
     apply('iptables', {
         'PMCOLLECT_INPUT':gateway+['-j REJECT'],
-        'PMCOLLECT_EGRESS':gateway+proxy_access+['-d '+cidr+' -j REJECT' for cidr in PRIVATE + HOST_ENDPOINTS]+proxy_egress+[
+        'PMCOLLECT_EGRESS':gateway+proxy_access+['-d '+cidr+' -j REJECT' for cidr in PRIVATE + HOST_ENDPOINTS]+proxy_egress+ldxp_proxies+[
             '-p tcp -m multiport --dports 53,80,443 -j RETURN', '-p udp --dport 53 -j RETURN', '-j REJECT'],
     }, [('INPUT','PMCOLLECT_INPUT'),('DOCKER-USER','PMCOLLECT_EGRESS')])
     apply('ip6tables', {'PMCOLLECT6_DENY':['-j REJECT']}, [('INPUT','PMCOLLECT6_DENY'),('FORWARD','PMCOLLECT6_DENY')])

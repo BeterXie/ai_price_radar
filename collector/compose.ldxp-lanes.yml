@@ -1,0 +1,13 @@
+# Optional LDXP browser lanes through operator-authorized HTTP proxies (IP-whitelisted).
+# Requires secrets/ldxp-proxies.txt (root:10001, 0640, one ip:port per line) and the
+# firewall started with --ldxp-proxy-file so only those endpoints are reachable.
+services:
+  collector-ldxp:
+    environment:
+      COLLECTOR_LDXP_PROXY_FILE: /secrets/ldxp-proxies.txt
+      COLLECTOR_LDXP_WORKERS: ${COLLECTOR_LDXP_WORKERS:-4}
+    volumes:
+      - ./secrets/ldxp-proxies.txt:/secrets/ldxp-proxies.txt:ro
+    mem_limit: 3500m
+    cpus: 1.9
+    shm_size: 768m

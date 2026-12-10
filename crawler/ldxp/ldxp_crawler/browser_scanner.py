@@ -170,10 +170,12 @@ class BrowserShopScanner:
         fetch_mode: str,
         request_interval: float,
         logger: logging.Logger,
+        proxy_server: str = "",
     ):
         self.profile_dir = profile_dir
         self.storage_state_path = storage_state_path
         self.executable_path = executable_path
+        self.proxy_server = proxy_server
         self.headless = headless
         self.timeout_ms = int(max(5, timeout) * 1000)
         self.page_wait_ms = int(max(0, page_wait) * 1000)
@@ -200,6 +202,8 @@ class BrowserShopScanner:
             viewport={"width": 1365, "height": 900},
             java_script_enabled=True,
             accept_downloads=False,
+            # Only the configured egress lane changes; TLS is still verified end to end.
+            proxy={"server": self.proxy_server} if self.proxy_server else None,
         )
         self.context.set_default_timeout(self.timeout_ms)
         self.context.set_default_navigation_timeout(self.timeout_ms)

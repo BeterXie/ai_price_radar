@@ -76,6 +76,23 @@ def test_auth_version_fencing_and_exclusive_lease(runtime):
     assert client.post(f'/api/v1/internal/collectors/{identity}/heartbeat', headers={"X-Collector-Worker-Key": KEY}, json={"token": first['token']}).status_code == 409
 
 
+def test_lane_filter_keeps_ldxp_and_catalog_workers_apart(runtime):
+    client, factory, identity, _ = runtime
+    ldxp = str(uuid4())
+    with factory() as db:
+        db.add(CollectorJob(id=ldxp, kind="inventory", release="test-release", active_lane="ldxp",
+                            sources=[{"connector": "ldxp", "source": "/data/ldxp_crawler.db", "intake_ids": []}]))
+        db.commit()
+    def lane_claim(lanes):
+        return client.post('/api/v1/internal/collectors/claim', headers={"X-Collector-Worker-Key": KEY},
+                           json={"worker_id": "oracle-ldxp", "release": "test-release", "lanes": lanes})
+    assert lane_claim(["ldxp", "discovery"]).json()['id'] == ldxp
+    assert lane_claim(["ldxp", "discovery"]).json() is None
+    assert lane_claim(["catalog"]).json()['id'] == identity
+    assert lane_claim(["bogus"]).status_code == 422
+    assert lane_claim([]).status_code == 422
+
+
 def test_complete_result_is_durable_idempotent_and_contains_no_secrets(runtime):
     client, factory, identity, directory = runtime
     task = claim(client).json()

@@ -31,6 +31,8 @@ DATA = Path(os.getenv("COLLECTOR_DATA_DIR", "/data"))
 API = os.environ["COLLECTOR_API_URL"].rstrip("/")
 RELEASE = os.environ["COLLECTOR_RELEASE"]
 WORKER = os.getenv("COLLECTOR_WORKER_ID", "oracle-1")
+# Optional lane filter so the LDXP browser worker and the HTTP catalog worker run concurrently.
+LANES = [lane.strip() for lane in os.getenv("COLLECTOR_LANES", "").split(",") if lane.strip()]
 KEY = Path(os.environ["COLLECTOR_KEY_FILE"]).read_text().strip()
 if not KEY:
     raise RuntimeError('COLLECTOR_KEY_FILE is empty')
@@ -115,19 +117,44 @@ def run_command(args, lost, *, capture=False):
             output.close()
 
 
+def _env_int(name, default, low, high):
+    return max(low, min(high, int(os.getenv(name, str(default)) or default)))
+
+
+def ldxp_scan_passes(kind):
+    """Browser passes for one job.
+
+    The dedicated LDXP inventory lane refreshes every matched shop, then a bounded pass
+    over intakes, new and least-recently-scanned candidates (catalog scans no longer
+    carry LDXP). Parallel egress lanes are opt-in per host via a proxy file.
+    """
+    lanes = []
+    proxy_file = os.getenv("COLLECTOR_LDXP_PROXY_FILE", "").strip()
+    workers = _env_int("COLLECTOR_LDXP_WORKERS", 1, 1, 8)
+    if proxy_file and workers > 1:
+        lanes = ["--workers", str(workers), "--proxy-file", proxy_file]
+    if kind != "inventory":
+        return [["--limit", "100", *lanes]]
+    passes = [["--matched-only", "--limit", str(_env_int("COLLECTOR_LDXP_INVENTORY_LIMIT", 0, 0, 5000)), *lanes]]
+    extra = _env_int("COLLECTOR_LDXP_EXTRA_SCAN", 60, 0, 1000)
+    if extra:
+        passes.append(["--limit", str(extra), *lanes])
+    return passes
+
+
 def scan(kind, lost):
-    args = ["xvfb-run", "-a", sys.executable, "/app/ldxp_gpt_crawler.py", "scan",
-            "--db", str(DATA / "ldxp_crawler.db"), "--rescan", "--browser-profile", str(DATA / "browser_profile"),
-            "--storage-state", str(DATA / "browser_state.json"), "--limit", "25" if kind == "inventory" else "100",
-            "--shop-timeout", "120", "--request-interval", "2", "--manual-challenge-seconds", "0", "--circuit-breaker", "3",
-            "--keywords", *KEYWORDS]
-    if kind == "inventory":
-        args.append("--matched-only")
-    run_command(args, lost)
     import sqlite3
-    with sqlite3.connect(str(DATA / "ldxp_crawler.db")) as db:
-        row = db.execute("SELECT successful,blocked,circuit_broken FROM scan_runs ORDER BY id DESC LIMIT 1").fetchone()
-        if not row or row[0] == 0 or row[2]:
+    for index, pass_args in enumerate(ldxp_scan_passes(kind)):
+        args = ["xvfb-run", "-a", sys.executable, "/app/ldxp_gpt_crawler.py", "scan",
+                "--db", str(DATA / "ldxp_crawler.db"), "--rescan", "--browser-profile", str(DATA / "browser_profile"),
+                "--storage-state", str(DATA / "browser_state.json"), *pass_args,
+                "--shop-timeout", "120", "--request-interval", "2", "--manual-challenge-seconds", "0", "--circuit-breaker", "3",
+                "--keywords", *KEYWORDS]
+        run_command(args, lost)
+        with sqlite3.connect(str(DATA / "ldxp_crawler.db")) as db:
+            row = db.execute("SELECT attempted,successful,circuit_broken FROM scan_runs ORDER BY id DESC LIMIT 1").fetchone()
+        # The first pass must succeed; a later bounded pass may legitimately find nothing to scan.
+        if not row or row[2] or (row[1] == 0 and (index == 0 or row[0] > 0)):
             raise RuntimeError("browser scan did not produce a successful collection")
 
 
@@ -298,7 +325,7 @@ def cleanup_jobs(active=None):
         age_marker=marker if marker.exists() else old / "manifest.json"
         retention=2 if marker.exists() else 7
         if old.name != active and old.is_dir() and not old.is_symlink() and age_marker.exists() and time.time()-age_marker.stat().st_mtime > retention*86400:
-            shutil.rmtree(old)
+            shutil.rmtree(old, ignore_errors=True)
 
 
 def atomic_json(path, value):
@@ -337,7 +364,10 @@ def main():
     while True:
         try:
             cleanup_jobs()
-            job = request("/api/v1/internal/collectors/claim", {"worker_id": WORKER, "release": RELEASE})
+            claim = {"worker_id": WORKER, "release": RELEASE}
+            if LANES:
+                claim["lanes"] = LANES
+            job = request("/api/v1/internal/collectors/claim", claim)
             if job is None:
                 time.sleep(10)
                 continue

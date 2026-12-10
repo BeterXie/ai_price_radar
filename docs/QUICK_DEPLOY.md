@@ -237,7 +237,8 @@ sha256sum "$STAGING/apps/web/public/$BAIDU_FILE"
 
 ```bash
 cd /opt/ai-price-radar-v3
-COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml"
+# collector-control 必须保留：缺少它重建 API 时会把 API 移出采集网关网络，Oracle 领取全部 502（2026-12-09 事故）。
+COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml -f docker-compose.collector-control.yml"
 
 $COMPOSE build api source-detector web
 $COMPOSE build importer
@@ -442,6 +443,9 @@ docker run --rm \
 
 $COMPOSE up -d --no-deps api
 # 等待 ai-price-radar-api-1 healthy，确认 /health 返回目标版本
+# 确认 API 仍在采集网关网络，且网关一分钟内没有新的 "no such host"：
+docker inspect -f '{{json .NetworkSettings.Networks}}' ai-price-radar-api-1 | grep -q ai-price-radar_collector_gateway
+docker logs --since 1m ai-price-radar-collector-gateway-1 2>&1 | grep -c 'no such host' # 应为 0
 
 $COMPOSE up -d --no-deps source-detector
 # 确认 Worker 仅连接 detector_control/detector_egress，日志无持续领取或回报错误
@@ -512,7 +516,7 @@ systemctl start \
 
 ```bash
 cd /opt/ai-price-radar-v3
-COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml"
+COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml -f docker-compose.collector-control.yml"
 
 docker image tag ai-price-radar-api:rollback-STAMP ai-price-radar-api:latest
 docker image tag ai-price-radar-web:rollback-STAMP ai-price-radar-web:latest
