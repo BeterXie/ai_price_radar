@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.135] - 2026-12-10
+
+- Speed up mainland-IP LDXP inventory refreshes on `pricememo-prod` by raising the default `inventory` batch size in `scripts/refresh_remote.sh` from `25` to `${INVENTORY_SCAN_LIMIT:-150}` (eliminating excessive full-catalog re-imports per 25 shops), switching `ai-price-radar-inventory.timer` to continuous `OnUnitInactiveSec=2m` cadence with `TimeoutStartSec=90m` (refreshing all ~442 matched LDXP shops in ~70 minutes instead of 5–6 hours while staying inside the 800m browser container budget and 0-slider mainland egress), and spacing general unmatched candidate scans (`ai-price-radar-refresh.timer`) to every 6 hours (`00/6:15:00`) to stop `.refresh.lock` contention.
+
 ## [3.9.134] - 2026-12-10
 
 - Introduce a freshness-aware stock confirmation window (`STOCK_CONFIRM_HOURS`, default 3 hours) shared across the API, static snapshot exporter, `SnapshotCatalog`, alerts, and web UI: stale `in_stock` observations now surface as `stock_state="unconfirmed"` (`待确认`, `stock_confirmed=false`) without mutating raw `stock_status`, are excluded from `in_stock_count`, `in_stock=true` filtering, and main/related lowest prices, and sort between fresh stock and sold-out rows.

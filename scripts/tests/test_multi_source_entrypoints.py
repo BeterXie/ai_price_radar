@@ -46,6 +46,23 @@ def test_inventory_refresh_carries_other_sources_forward():
     assert "--source /tmp/ldxp_publish.db" in inventory_publish
 
 
+def test_inventory_batch_and_systemd_schedule_avoid_lock_starvation():
+    refresh = (ROOT / "scripts" / "refresh_remote.sh").read_text(encoding="utf-8")
+    inventory_block = refresh.split("  inventory)", 1)[1].split("  scan|ldxp-only)", 1)[0]
+    assert '--limit "${INVENTORY_SCAN_LIMIT:-150}"' in inventory_block
+    assert "--limit 25" not in inventory_block
+
+    inv_service = (ROOT / "deploy" / "systemd" / "ai-price-radar-inventory.service").read_text(encoding="utf-8")
+    assert "EnvironmentFile=-/opt/ai-price-radar-v3/.env" in inv_service
+    assert "TimeoutStartSec=90m" in inv_service
+
+    inv_timer = (ROOT / "deploy" / "systemd" / "ai-price-radar-inventory.timer").read_text(encoding="utf-8")
+    assert "OnUnitInactiveSec=2m" in inv_timer
+
+    refresh_timer = (ROOT / "deploy" / "systemd" / "ai-price-radar-refresh.timer").read_text(encoding="utf-8")
+    assert "OnCalendar=*-*-* 00/6:15:00" in refresh_timer
+
+
 def test_remote_browser_scans_have_a_per_shop_hard_timeout():
     refresh = (ROOT / "scripts" / "refresh_remote.sh").read_text(encoding="utf-8")
     assert refresh.count("--shop-timeout 120") == 3

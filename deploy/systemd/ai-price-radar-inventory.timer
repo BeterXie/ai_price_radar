@@ -1,10 +1,10 @@
 [Unit]
-Description=Refresh AI Price Memory inventory every 20 minutes
+Description=Refresh AI Price Memory matched-shop inventory continuously
 
 [Timer]
-OnCalendar=*-*-* *:00/20:00
-RandomizedDelaySec=2m
-Persistent=true
+OnBootSec=2m
+OnUnitInactiveSec=2m
+AccuracySec=30s
 Unit=ai-price-radar-inventory.service
 
 [Install]
