@@ -74,6 +74,20 @@ AUXILIARY_DELIVERY_TYPES = {
 }
 
 
+def is_auxiliary_product(slug: str) -> bool:
+    """Mailboxes, verification/SMS services, cards and similar supporting goods.
+
+    Search demotes these for brand queries: a Gmail account or a Gemini SMS
+    verification is not what someone typing "gemini" is comparing.
+    """
+    return (
+        slug in AUXILIARY_DELIVERY_TYPES
+        or slug == CHATGPT_ACCESS_SERVICE_PRODUCT[0]
+        or slug.endswith("-access-service")
+        or slug.startswith(("verification-", "email-"))
+    )
+
+
 # Existing public slugs remain identifiers; their labels describe the actual plan.
 PLAN_PRODUCTS = [
     ("chatgpt-pro", "OpenAI", "ChatGPT Pro（档位未注明）", "未注明 Pro 100 / 200 / 500；不猜测档位"),

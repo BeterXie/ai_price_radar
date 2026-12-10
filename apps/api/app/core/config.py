@@ -28,6 +28,10 @@ class Settings(BaseSettings):
         return value
     seed_demo_data: bool = False
     stale_offer_hours: int = Field(default=72, ge=1, le=24 * 30)
+    # An in_stock observation older than this is shown as 库存待确认 and no
+    # longer counts as available stock (counts, lowest prices, in_stock filter).
+    # The publisher pipeline reads the same STOCK_CONFIRM_HOURS variable.
+    stock_confirm_hours: float = Field(default=3.0, gt=0, le=24 * 30)
     # Per-product price trend cache TTL. Trend buckets only change when a new
     # snapshot publishes (cache keys include the current snapshot id), so the
     # TTL is a staleness backstop. 0 disables the cache entirely.

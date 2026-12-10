@@ -279,3 +279,59 @@ def test_zero_price_offers_are_excluded_from_exported_snapshot(db, tmp_path: Pat
     plus = next(item for item in exported["products"] if item["slug"] == "chatgpt-plus")
     assert [offer["price"] for offer in plus["offers"]] == [88.0]
     assert plus["offer_count"] == 1
+
+
+def test_stale_in_stock_offers_export_as_unconfirmed_and_skip_counts(db, tmp_path: Path, monkeypatch):
+    from datetime import timedelta
+
+    monkeypatch.setenv("STOCK_CONFIRM_HOURS", "3")
+    now = utcnow()
+    snap = CatalogSnapshot(source="stock-confirm", published_at=now)
+    product = ensure_products(db)["chatgpt-plus"]
+    shop = Shop(token="confirm-shop", name="Confirm Shop", source_url="https://confirm.example")
+    db.add_all([snap, shop])
+    db.flush()
+
+    rows = [
+        ("stale", Decimal("10.00"), "in_stock", now - timedelta(hours=5)),
+        ("fresh", Decimal("20.00"), "in_stock", now - timedelta(minutes=10)),
+        ("sold", Decimal("5.00"), "out_of_stock", now - timedelta(minutes=10)),
+    ]
+    for key, price, status, observed in rows:
+        raw = RawProduct(
+            shop_id=shop.id,
+            source_product_key=key,
+            original_name=f"ChatGPT Plus {key}",
+            first_seen_at=observed,
+            last_seen_at=observed,
+        )
+        db.add(raw)
+        db.flush()
+        db.add(Offer(
+            raw_product_id=raw.id,
+            product_id=product.id,
+            shop_id=shop.id,
+            snapshot_id=snap.id,
+            price=price,
+            currency="CNY",
+            stock_status=status,
+            stock_count=0 if status == "out_of_stock" else 5,
+            delivery_type="finished_account",
+            is_comparable=True,
+            active=True,
+            approved=True,
+            observed_at=observed,
+        ))
+    db.commit()
+
+    export_public_snapshot(db, snapshot_id=snap.id, output_dir=tmp_path)
+    exported = json.loads((tmp_path / "v1" / "snapshots" / f"{snap.id}.json").read_text(encoding="utf-8"))
+    assert exported["stock_confirm_hours"] == 3.0
+    plus = next(item for item in exported["products"] if item["slug"] == "chatgpt-plus")
+    assert plus["in_stock_count"] == 1
+    assert plus["min_price"] == 20.0
+    assert [(o["price"], o["stock_status"], o["stock_state"], o["stock_confirmed"]) for o in plus["offers"]] == [
+        (20.0, "in_stock", "in_stock", True),
+        (10.0, "in_stock", "unconfirmed", False),
+        (5.0, "out_of_stock", "out_of_stock", False),
+    ]

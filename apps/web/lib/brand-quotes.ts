@@ -21,11 +21,38 @@ export function quoteCategory(offer: Offer): string {
   return `${quoteDelivery(offer)} · ${quotePeriod(offer).label}`;
 }
 
+/** Freshness-aware stock state; payloads without stock_state fall back to the raw status. */
+export function quoteStockState(offer: Offer): string {
+  return offer.stock_state || offer.stock_status;
+}
+
+/** Only a recently confirmed in-stock report counts as available. */
+export function quoteAvailable(offer: Offer): boolean {
+  return quoteStockState(offer) === "in_stock";
+}
+
 /** Keep zero stock distinct from missing inventory and never use a group's stock as a seller's. */
 export function quoteInventory(offer: Offer): string {
-  if (offer.stock_status === "out_of_stock") return "缺货";
-  if (offer.stock_status === "in_stock") return offer.stock_count === null ? "有货 · 数量未提供" : `有货 · ${offer.stock_count}`;
+  const state = quoteStockState(offer);
+  if (state === "out_of_stock") return "缺货";
+  if (state === "unconfirmed") return "待确认";
+  if (state === "in_stock") return offer.stock_count === null ? "有货 · 数量未提供" : `有货 · ${offer.stock_count}`;
   return offer.stock_count === null ? "库存未知" : `库存 ${offer.stock_count} · 状态待确认`;
+}
+
+export type SearchClickContext = { q: string; position: number };
+
+/** Attribution for clicks on a search result list: the query and the 1-based row. */
+export function searchClickContext(filterQuery: string, position: number): SearchClickContext | undefined {
+  const q = (new URLSearchParams(filterQuery).get("q") || "").trim();
+  if (!q || q.length > 100 || !Number.isInteger(position) || position < 1 || position > 500) return undefined;
+  return { q, position };
+}
+
+/** Click beacon options; the JSON body is sent as text/plain so keepalive needs no CORS preflight. */
+export function offerClickInit(context?: SearchClickContext): RequestInit {
+  const init: RequestInit = { method: "POST", credentials: "include", keepalive: true };
+  return context ? { ...init, body: JSON.stringify(context) } : init;
 }
 
 export function quoteProductHref(slug: string, filterQuery: string): string {

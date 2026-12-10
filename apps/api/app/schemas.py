@@ -101,6 +101,11 @@ class OfferPublic(BaseModel):
     currency: str
     stock_count: int | None
     stock_status: str
+    # stock_status is the shop's last report; stock_state adds freshness:
+    # "in_stock" (confirmed), "unconfirmed" (库存待确认: in_stock but older than
+    # STOCK_CONFIRM_HOURS) or the original non-stock status.
+    stock_state: str = "unknown"
+    stock_confirmed: bool = False
     auto_delivery: bool | None
     tags: list[str]
     risk_flags: list[str]
@@ -171,6 +176,8 @@ class OfferGroupPublic(BaseModel):
     highest_price: Decimal | None
     click_count: int = 0
     latest_observed_at: datetime | None
+    # Observation time of the representative offer shown on the group row.
+    representative_observed_at: datetime | None = None
 
 
 class ProductActivityPublic(BaseModel):

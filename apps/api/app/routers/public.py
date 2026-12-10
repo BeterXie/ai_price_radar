@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import html
 import ipaddress
+import json
 import math
 import re
 import urllib.parse
@@ -115,6 +116,7 @@ from ..services.catalog import (
     list_public_shops,
     get_snapshot,
     list_product_cards,
+    normalize_search_key,
     put_cached_meta,
     put_cached_offer_activity,
     SnapshotNotFoundError,
@@ -1420,6 +1422,45 @@ def _settle_click_user_activity(db: Session, request: Request, current_user: Use
     )
 
 
+_CLICK_CONTEXT_MAX_BODY = 2048
+_CLICK_CONTEXT_MAX_QUERY = 100
+_CLICK_CONTEXT_MAX_POSITION = 500
+
+
+def _valid_click_context(query: object, position: object) -> dict[str, object] | None:
+    """Validate an optional search-result context; anything malformed is ignored."""
+    if isinstance(position, str) and position.isascii() and position.isdigit() and len(position) <= 3:
+        position = int(position)
+    if (
+        not isinstance(query, str) or not query.strip() or len(query) > _CLICK_CONTEXT_MAX_QUERY
+        or type(position) is not int or not 1 <= position <= _CLICK_CONTEXT_MAX_POSITION
+    ):
+        return None
+    normalized = normalize_search_key(query)
+    return {"q": normalized, "position": position} if normalized else None
+
+
+async def _offer_click_search_context(request: Request) -> dict[str, object] | None:
+    """Read ``{"q", "position"}`` from the JSON body or the query string.
+
+    The click itself is always recorded; an invalid or missing context only
+    means the click carries no search attribution.
+    """
+    params = request.query_params
+    if "q" in params or "position" in params:
+        return _valid_click_context(params.get("q"), params.get("position"))
+    body = await request.body()
+    if not body or len(body) > _CLICK_CONTEXT_MAX_BODY:
+        return None
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return _valid_click_context(payload.get("q"), payload.get("position"))
+
+
 # Route-level dependencies run before parameter dependencies, including auth.
 # Keep this lock first: waiting requests must not hold a DB connection. Default
 # request scope also closes the DB dependency before releasing the click lock.
@@ -1431,6 +1472,8 @@ def _settle_click_user_activity(db: Session, request: Request, current_user: Use
 def record_offer_click(
     offer_id: int,
     request: Request,
+    # Read the optional body before auth/DB dependencies hold a connection.
+    search_context: dict[str, object] | None = Depends(_offer_click_search_context),
     current_user: User | None = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> OfferClickResponse:
@@ -1489,6 +1532,16 @@ def record_offer_click(
 
     _settle_click_user_activity(db, request, current_user, now)
 
+    extra_data: dict[str, object] = {"shop_id": offer.shop_id, "price": str(offer.price) if offer.price else None}
+    if search_context is not None:
+        # Query-level popularity aggregates these per (product, item group);
+        # ip_hash lets it count one visitor once per group and day.
+        extra_data.update(
+            search_context,
+            product_id=offer.product_id,
+            fingerprint=offer.item_fingerprint or f"offer-{offer.id}",
+            ip_hash=ip_hash,
+        )
     db.add(
         UserActionLog(
             user_id=user_id,
@@ -1498,7 +1551,7 @@ def record_offer_click(
             page=f"/products/{product_slug}" if product_slug else "/",
             ip_address=client_ip,
             user_agent=user_agent,
-            extra_data={"shop_id": offer.shop_id, "price": str(offer.price) if offer.price else None},
+            extra_data=extra_data,
             created_at=now,
         )
     )
