@@ -1,6 +1,7 @@
 """Durable collection worker: only private task API access, never a database URL."""
 from __future__ import annotations
 
+import concurrent.futures
 import gzip
 import json
 import logging
@@ -210,21 +211,28 @@ def collect(job, lost):
         (directory / "0.status.json").unlink(missing_ok=True)
         scan(job["kind"], lost)
         scan_done.touch()
-    total_bytes = total_count = 0
-    for index, spec in enumerate(sources):
+    totals = {"bytes": 0, "count": 0}
+    budget_lock = threading.Lock()
+    abort = threading.Event()
+    total_sources = len(sources)
+
+    def collect_one(index, spec):
         if lost.is_set():
             raise RuntimeError("collector lease lost")
+        if abort.is_set():
+            return
         status_path = directory / f"{index}.status.json"
         target = directory / f"{index}.jsonl"
         if status_path.exists() and target.exists() and time.time() - status_path.stat().st_mtime < 3600:
             try:
-                checkpoint=json.loads(status_path.read_text())
+                checkpoint = json.loads(status_path.read_text())
                 if checkpoint.get("status") in ("ok", "fetch_failed", "unavailable") and type(checkpoint.get("count")) is int and checkpoint.get('bytes') == target.stat().st_size:
-                    total_bytes += target.stat().st_size
-                    total_count += checkpoint['count']
-                    if total_bytes > MAX_EXPANDED or total_count > MAX_RECORDS:
-                        raise CollectionCapacityError("collection exceeds size limit")
-                    continue
+                    with budget_lock:
+                        totals["bytes"] += target.stat().st_size
+                        totals["count"] += checkpoint['count']
+                        if totals["bytes"] > MAX_EXPANDED or totals["count"] > MAX_RECORDS:
+                            raise CollectionCapacityError("collection exceeds size limit")
+                    return
             except (ValueError, OSError):
                 status_path.unlink(missing_ok=True)
         count, status, error = 0, "ok", ""
@@ -235,19 +243,22 @@ def collect(job, lost):
             with temporary.open("w", encoding="utf-8") as out:
                 writing = False
                 local_source = DATA / "ldxp_crawler.db" if spec["connector"] == "ldxp" else spec["source"]
-                source_bytes=0
+                source_bytes = 0
                 records = cached_records if cached_records is not None else get_connector(spec["connector"])(local_source)
                 for record in records:
                     if lost.is_set():
                         raise RuntimeError("collector lease lost")
+                    if abort.is_set():
+                        return
                     record.setdefault("observed_at", record.get("collected_at") or datetime.now(timezone.utc).isoformat())
                     validate_collected_record(record, spec)
                     line = json.dumps(record, ensure_ascii=False, default=json_default) + "\n"
                     if len(line.encode()) > MAX_LINE - 64:
                         raise CollectionCapacityError("source record exceeds size limit")
                     source_bytes += len(line.encode()) + 32
-                    if total_bytes + source_bytes > MAX_EXPANDED or total_count + count >= MAX_RECORDS:
-                        raise CollectionCapacityError("collection exceeds size limit")
+                    with budget_lock:
+                        if totals["bytes"] + source_bytes > MAX_EXPANDED or totals["count"] + count >= MAX_RECORDS:
+                            raise CollectionCapacityError("collection exceeds size limit")
                     writing = True
                     out.write(line)
                     writing = False
@@ -260,23 +271,45 @@ def collect(job, lost):
             if lost.is_set() or isinstance(exc, (CollectionCapacityError, PacingStorageError)) or (writing and isinstance(exc, OSError)) or (
                 isinstance(exc, OSError) and exc.errno in {errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EROFS}
             ):
+                abort.set()
                 raise
             status = "unavailable" if isinstance(exc, SourceUnavailableError) else "fetch_failed"
             error = type(exc).__name__ + ": " + str(exc)[:350]
             count = 0
             target.write_text("")
             temporary.unlink(missing_ok=True)
-        total_bytes += target.stat().st_size
-        total_count += count
-        if total_bytes > MAX_EXPANDED:
-            raise ValueError("collection exceeds size limit")
+        size = target.stat().st_size
+        with budget_lock:
+            totals["bytes"] += size
+            totals["count"] += count
+            if totals["bytes"] > MAX_EXPANDED or totals["count"] > MAX_RECORDS:
+                abort.set()
+                raise CollectionCapacityError("collection exceeds size limit")
         if status == 'ok' and cached_records is None and os.getenv('COLLECTOR_16688_CACHE', '') == 'true':
             try:
                 source_cache.store(DATA, spec, target, count)
             except OSError:
                 logger.warning('16688 source cache unavailable; complete source result remains valid')
-        atomic_json(status_path, {"status": status, "count": count, "error": error, 'bytes':target.stat().st_size})
-        logger.info("source %d/%d connector=%s status=%s records=%d cached=%s", index + 1, len(sources), spec["connector"], status, count, cached_records is not None)
+        atomic_json(status_path, {"status": status, "count": count, "error": error, 'bytes': size})
+        logger.info("source %d/%d connector=%s status=%s records=%d cached=%s", index + 1, total_sources, spec["connector"], status, count, cached_records is not None)
+
+    http_workers = _env_int("COLLECTOR_HTTP_WORKERS", 1, 1, 16)
+    if http_workers <= 1 or total_sources <= 1 or needs_browser:
+        for index, spec in enumerate(sources):
+            collect_one(index, spec)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=http_workers, thread_name_prefix="collector-http") as pool:
+            futures = [pool.submit(collect_one, index, spec) for index, spec in enumerate(sources)]
+            first_error = None
+            for future in concurrent.futures.as_completed(futures):
+                try:
+                    future.result()
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
+                        abort.set()
+            if first_error is not None:
+                raise first_error
     temporary_bundle = directory / "result.jsonl.gz.part"
     with gzip.open(temporary_bundle, "wt", encoding="utf-8") as out:
         expanded = records_total = 0

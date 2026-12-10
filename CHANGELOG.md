@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.136] - 2026-12-10
+
+- Accelerate 16688 and non-LDXP collection on Oracle by adding IP-whitelisted HTTP proxy pool support (`COLLECTOR_16688_PROXY_POOL_FILE`) in `shared_http/price_radar_http/egress.py` (preserving pinned numeric-IP CONNECT, full TLS certificate verification, official 16688 domain isolation, per-proxy 30-minute quarantine on connection/520 failures, and non-rotating global cooldown on 403/429), per-proxy-IP pacing in `shared_http/price_radar_http/pacing.py` (`COLLECTOR_16688_POOL_INTERVAL`), configurable `COLLECTOR_16688_CACHE_SECONDS` in `collector/source_cache.py`, bounded concurrent HTTP collection (`COLLECTOR_HTTP_WORKERS`) in `collector/worker.py`, `scripts/collector_firewall.py --http-proxy-file`, `collector/compose.16688-pool.yml`, and 30-minute `ai-price-radar-collector-scan.timer` cadence (`TimeoutStartSec=45m`).
+
 ## [3.9.135] - 2026-12-10
 
 - Speed up mainland-IP LDXP inventory refreshes on `pricememo-prod` by raising the default `inventory` batch size in `scripts/refresh_remote.sh` from `25` to `${INVENTORY_SCAN_LIMIT:-150}` (eliminating excessive full-catalog re-imports per 25 shops), switching `ai-price-radar-inventory.timer` to continuous `OnUnitInactiveSec=2m` cadence with `TimeoutStartSec=90m` (refreshing all ~442 matched LDXP shops in ~70 minutes instead of 5–6 hours while staying inside the 800m browser container budget and 0-slider mainland egress), and spacing general unmatched candidate scans (`ai-price-radar-refresh.timer`) to every 6 hours (`00/6:15:00`) to stop `.refresh.lock` contention.

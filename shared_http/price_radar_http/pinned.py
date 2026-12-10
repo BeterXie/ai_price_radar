@@ -147,16 +147,16 @@ class PinnedHTTPSClient:
         self._pinned_addresses[key] = addresses
         return addresses
 
-    def _connect(self, host: str, port: int) -> socket.socket:
+    def _connect(self, host: str, port: int, proxy=None) -> socket.socket:
         from .egress import ProxyDestinationError, connect_tunnel, settings_for
-        proxy = settings_for(host)
+        active_proxy = proxy if proxy is not None else settings_for(host)
         key = (host, port)
         candidates = self._pinned_addresses_for(host, port)
         failures: list[OSError | ValueError] = []
         for address in candidates:
             timeout = min(self.request_timeout, self._remaining_seconds())
             try:
-                raw_socket = (connect_tunnel(proxy, self.connector, address, port, host, self.deadline, timeout) if proxy else
+                raw_socket = (connect_tunnel(active_proxy, self.connector, address, port, host, self.deadline, timeout) if active_proxy else
                               self.connector((address, port), timeout=timeout))
             except (OSError, ProxyDestinationError) as exc:
                 failures.append(exc)
@@ -179,10 +179,15 @@ class PinnedHTTPSClient:
         if proxy and kwargs.get('extra_headers'):
             raise ValueError('16688 egress accepts public requests without credential headers')
         for attempt in range(3 if proxy else 1):
-            with origin_budget(host, timeout=self._remaining_seconds()) as received:
+            lane = proxy.pool_entry if proxy else ""
+            budget_ctx = origin_budget(host, timeout=self._remaining_seconds(), lane=lane) if lane else origin_budget(host, timeout=self._remaining_seconds())
+            with budget_ctx as received:
                 try:
+                    direct_kwargs = dict(kwargs)
+                    if proxy and proxy.pool_entry:
+                        direct_kwargs["proxy"] = proxy
                     response = self._request_direct(value, skip_520_body=bool(proxy),
-                        on_status=lambda status: received(status, allow_failover=bool(proxy and status == 520)), **kwargs)
+                        on_status=lambda status: received(status, allow_failover=bool(proxy and status == 520)), **direct_kwargs)
                 except ssl.SSLCertVerificationError:
                     raise
                 except ProxyConnectionError:
@@ -190,6 +195,7 @@ class PinnedHTTPSClient:
                     if not proxy:
                         raise
                     if rotate(proxy, self.deadline, allow_switch=attempt < 2):
+                        proxy = settings_for(host)
                         continue
                     self._remaining_seconds()
                     received(0)
@@ -197,6 +203,7 @@ class PinnedHTTPSClient:
                 if not proxy or response.status != 520:
                     return response
                 if rotate(proxy, self.deadline, allow_switch=attempt < 2):
+                    proxy = settings_for(host)
                     continue
                 self._remaining_seconds()
                 received(520)
@@ -215,6 +222,7 @@ class PinnedHTTPSClient:
         on_chunk: Callable[[bytes], None] | None = None,
         on_status=None,
         skip_520_body=False,
+        proxy=None,
     ) -> PinnedResponse:
         for key, header_value in (extra_headers or {}).items():
             if key.casefold() not in {"authorization", "x-api-key", "anthropic-version", "x-goog-api-key"}:
@@ -225,11 +233,13 @@ class PinnedHTTPSClient:
         parsed = urllib.parse.urlsplit(url)
         host = parsed.hostname or ""
         port = parsed.port or 443
+        from .egress import ProxyConnectionError, settings_for
+        active_proxy = proxy if proxy is not None else settings_for(host)
         # Resolve and validate before timing TCP + TLS. _connect reuses these
         # pinned addresses, including retries, without another DNS lookup.
         self._pinned_addresses_for(host, port)
         connect_started = time.monotonic()
-        raw_socket = self._connect(host, port)
+        raw_socket = self._connect(host, port, proxy=active_proxy)
         tls_socket: ssl.SSLSocket | None = None
         response: http.client.HTTPResponse | None = None
         try:
@@ -240,8 +250,7 @@ class PinnedHTTPSClient:
                 raise
             except OSError:
                 self._remaining_seconds()
-                from .egress import ProxyConnectionError, settings_for
-                if settings_for(host):
+                if active_proxy:
                     raise ProxyConnectionError('16688 proxy TLS transport is unavailable') from None
                 raise
             connect_latency_ms = max(0, round((time.monotonic() - connect_started) * 1000))
@@ -265,8 +274,7 @@ class PinnedHTTPSClient:
                     response.begin()
             except (OSError,http.client.HTTPException):
                 self._remaining_seconds()
-                from .egress import ProxyConnectionError,settings_for
-                if settings_for(host):raise ProxyConnectionError('16688 proxy disconnected before response') from None
+                if active_proxy:raise ProxyConnectionError('16688 proxy disconnected before response') from None
                 raise
             self._remaining_seconds()
             if on_status:

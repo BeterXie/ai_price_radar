@@ -1,8 +1,8 @@
 [Unit]
-Description=Schedule non-LDXP Oracle collection
+Description=Schedule non-LDXP Oracle collection every 30 minutes
 
 [Timer]
-OnCalendar=*-*-* *:25:00
+OnCalendar=*-*-* *:00/30:00
 Persistent=true
 Unit=ai-price-radar-collector-scan.service
 

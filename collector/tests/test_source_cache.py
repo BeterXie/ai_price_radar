@@ -66,3 +66,22 @@ def test_cache_rejects_non_object_and_deep_metadata_and_separates_goods(tmp_path
     data=source_cache._path(tmp_path,shop)
     data.write_text('{broken')
     assert source_cache.load(tmp_path,shop) is None
+
+
+def test_cache_ttl_override_and_zero_disable(tmp_path, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(source_cache.time, 'time', lambda: now[0])
+    spec = {'connector': '16688', 'source': 'https://www.16688.store/shop/S9'}
+    row = {'token': '16688-S9', 'shop_url': spec['source'], 'source_platform': '16688',
+           'product_name': 'Claude Pro', 'product_url': 'https://www.16688.store/goods/G9',
+           'product_key': '16688:G9', 'observed_at': datetime.now(timezone.utc).isoformat()}
+    records = tmp_path / 'complete.jsonl'
+    records.write_text(json.dumps(row) + '\n')
+    monkeypatch.setenv('COLLECTOR_16688_CACHE_SECONDS', '1800')
+    source_cache.store(tmp_path, spec, records, 1)
+    now[0] += 1200
+    assert source_cache.load(tmp_path, spec) == [row]
+    now[0] += 700
+    assert source_cache.load(tmp_path, spec) is None
+    monkeypatch.setenv('COLLECTOR_16688_CACHE_SECONDS', '0')
+    assert source_cache.load(tmp_path, spec) is None
