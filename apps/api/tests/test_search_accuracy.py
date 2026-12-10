@@ -383,7 +383,13 @@ def test_shop_custom_name_searchable_and_shop_cards_escape_wildcards(description
     assert shops_wild.json()["total"] == 0
 
 
-def test_catalog_and_product_sort_modes_and_exclude_commas(description_client):
+def test_catalog_and_product_sort_modes_and_exclude_commas(description_client, monkeypatch):
+    from app.core.config import get_settings
+
+    # Fixture rows are 10 minutes to 6 hours old; this test is about explicit
+    # sort modes among confirmed stock, so keep all of them confirmed here.
+    # (Stale-stock ordering is covered in test_stock_confirmation.py.)
+    monkeypatch.setattr(get_settings(), "stock_confirm_hours", 24.0)
     # Price ascending vs descending on catalog groups
     asc = description_client.get("/api/v1/catalog/groups", params={"q": "真机cdk", "sort": "price_asc"}).json()["items"]
     desc = description_client.get("/api/v1/catalog/groups", params={"q": "真机cdk", "sort": "price_desc"}).json()["items"]

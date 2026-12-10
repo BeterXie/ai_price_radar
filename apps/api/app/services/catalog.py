@@ -28,12 +28,21 @@ from ..schemas import (
     ShopProduct,
     ShopDetail,
 )
-from .account_plans import canonical_product_slug
+from .account_plans import canonical_product_slug, is_auxiliary_product
 from .catalog_vocabulary import BRAND_ALIASES, PRODUCT_ALIASES
 from .offer_text import extract_match_snippet, extract_raw_description, plain_text
 from .official_pricing import official_reference_for
 from .pricing import MIN_TRUSTED_PRICE, is_trusted_price, low_price_warning, price_median
 from .source_health import source_health
+from .search_popularity import popularity_bucket, query_popularity
+from .stock_state import (
+    available_clause,
+    is_stock_available,
+    stock_confirm_cutoff,
+    stock_rank,
+    stock_rank_clause,
+    stock_state,
+)
 from .source_platform import (
     get_disabled_source_platforms,
     public_https_url_or_empty,
@@ -103,17 +112,46 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _snapshot_cutoff(db: Session, snapshot: CatalogSnapshot | None) -> datetime:
-    """Use a fixed publication-time window for historical snapshots."""
+def _snapshot_reference(db: Session, snapshot: CatalogSnapshot | None) -> datetime | None:
+    """Publication time for historical snapshots; None means "now" for the current one."""
     current = get_current_snapshot(db)
     if (
         snapshot is not None
         and snapshot.published_at is not None
         and (current is None or snapshot.id != current.id)
     ):
-        reference = _as_utc(snapshot.published_at)
+        return _as_utc(snapshot.published_at)
+    return None
+
+
+def _snapshot_cutoff(db: Session, snapshot: CatalogSnapshot | None) -> datetime:
+    """Use a fixed publication-time window for historical snapshots."""
+    reference = _snapshot_reference(db, snapshot)
+    if reference is not None:
         return reference - timedelta(hours=get_settings().stale_offer_hours)
     return _fresh_cutoff()
+
+
+def _stock_cutoff(db: Session | None = None, snapshot: CatalogSnapshot | None = None) -> datetime:
+    """In-stock observations older than this are 库存待确认, not available stock."""
+    reference = _snapshot_reference(db, snapshot) if db is not None else None
+    return stock_confirm_cutoff(get_settings().stock_confirm_hours, reference)
+
+
+def _available(offer: Any, cutoff: datetime | None = None) -> bool:
+    return is_stock_available(offer.stock_status, offer.observed_at, cutoff or _stock_cutoff())
+
+
+def _stock_rank(offer: Any, cutoff: datetime | None = None) -> int:
+    return stock_rank(offer.stock_status, offer.observed_at, cutoff or _stock_cutoff())
+
+
+def _available_sql(cutoff: datetime | None = None):
+    return available_clause(Offer.stock_status, Offer.observed_at, cutoff or _stock_cutoff())
+
+
+def _stock_rank_sql(cutoff: datetime | None = None):
+    return stock_rank_clause(Offer.stock_status, Offer.observed_at, cutoff or _stock_cutoff())
 
 
 class _CurrentSnapshotCache:
@@ -597,70 +635,148 @@ def _expand_search_terms(terms: Iterable[str]) -> list[tuple[str, tuple[str, ...
     ]
 
 
-def _search_term_conditions(term: str, variants: tuple[str, ...], *, db: Session | None = None):
-    product_matches = [
+# A title mention right after these words describes something the offer does
+# NOT include (不含plus) or only enables later (可升级plus, 可充plus, 送plus).
+_TITLE_NEGATION_PREFIXES = ("不包含", "不含", "不带", "可升级", "可冲", "可开", "可充", "无", "送", "赠")
+# Queries containing any of these explicitly ask for supporting goods.
+_AUXILIARY_QUERY_WORDS = (
+    "接码", "接马", "验证", "短信", "手机号", "邮箱", "邮件", "mail", "outlook", "icloud",
+    "虚拟卡", "vcc", "礼品卡", "gift", "apple id", "appleid", "kyc", "实名", "vps", "服务器", "社媒",
+)
+# Relevance tiers (lower is better):
+#   0 the offer's standard product is named by the term AND its title contains it
+#   1 the standard product's display name or slug contains the term
+#   2 only the raw title contains the term (negated/upsell mentions excluded)
+#   3 only the product's brand/platform or the shop name matches
+#   4 only the description (or a negated title mention) matches
+_TIER_WEIGHT = 64  # > max sum of per-term tiers (8 terms * 4)
+_AUXILIARY_DEMOTION = 1000
+
+
+def _title_hit_condition(variant: str):
+    """Raw title contains ``variant`` outside negated/upsell contexts such as 不含X or 可升级X."""
+    text = func.lower(RawProduct.original_name)
+    for prefix in _TITLE_NEGATION_PREFIXES:
+        for joiner in ("", " "):
+            text = func.replace(text, prefix + joiner + variant, " ")
+    return text.like(_literal_pattern(variant), escape="\\")
+
+
+@dataclass(frozen=True)
+class _TermMatch:
+    filter: Any
+    tier: Any
+    product_ids: frozenset[int]
+
+
+def _search_term_conditions(term: str, variants: tuple[str, ...], *, db: Session | None = None) -> _TermMatch:
+    name_matches = [
         field.ilike(_literal_pattern(variant), escape="\\")
-        for variant in variants for field in (Product.display_name, Product.slug, Product.platform)
+        for variant in variants for field in (Product.display_name, Product.slug)
     ]
+    brand_matches = [Product.platform.ilike(_literal_pattern(variant), escape="\\") for variant in variants]
     for variant in variants:
         compact = variant.replace(" ", "").replace("-", "")
         if len(compact) >= 3 and re.fullmatch(r"[a-z0-9.]+", compact):
-            product_matches.extend(
-                func.replace(func.replace(field, " ", ""), "-", "").ilike(_literal_pattern(compact), escape="\\")
-                for field in (Product.display_name, Product.slug, Product.platform)
+            compact_match = lambda field: func.replace(func.replace(field, " ", ""), "-", "").ilike(
+                _literal_pattern(compact), escape="\\"
             )
+            name_matches.extend(compact_match(field) for field in (Product.display_name, Product.slug))
+            brand_matches.append(compact_match(Product.platform))
     if term in _BRAND_SEARCH_ALIASES:
-        product_matches.append(Product.platform == _BRAND_SEARCH_ALIASES[term])
-    direct_clauses: list[Any] = []
-    if db is not None:
-        product_ids = tuple(db.scalars(select(Product.id).where(or_(*product_matches))))
-        if product_ids:
-            direct_clauses.append(Offer.product_id.in_(product_ids))
-        shop_matches = [
-            field.ilike(_literal_pattern(variant), escape="\\")
-            for variant in variants for field in (Shop.name, Shop.custom_name)
-        ]
-        shop_ids = tuple(db.scalars(select(Shop.id).where(or_(*shop_matches))))
-        if shop_ids:
-            direct_clauses.append(Offer.shop_id.in_(shop_ids))
-        direct_clauses.extend(
-            RawProduct.original_name.ilike(_literal_pattern(variant), escape="\\")
-            for variant in variants
-        )
-    else:
-        matching_products = select(Product.id).where(or_(*product_matches)).correlate(None)
-        direct_clauses.append(Offer.product_id.in_(matching_products))
-        direct_clauses.extend(
-            field.ilike(_literal_pattern(variant), escape="\\")
-            for variant in variants for field in (RawProduct.original_name, Shop.name, Shop.custom_name)
-        )
-    direct_cond = or_(*direct_clauses)
-    desc_cond = or_(*(
+        brand_matches.append(Product.platform == _BRAND_SEARCH_ALIASES[term])
+    raw_title = or_(*(RawProduct.original_name.ilike(_literal_pattern(variant), escape="\\") for variant in variants))
+    title_hit = or_(*(_title_hit_condition(variant) for variant in variants))
+    description = or_(*(
         RawProduct.description_text.ilike(_literal_pattern(variant), escape="\\")
         for variant in variants
     ))
-    return direct_cond, desc_cond
+    if db is None:
+        product_hit = Offer.product_id.in_(
+            select(Product.id).where(or_(*name_matches, *brand_matches)).correlate(None)
+        )
+        shop_hit = or_(*(
+            field.ilike(_literal_pattern(variant), escape="\\")
+            for variant in variants for field in (Shop.name, Shop.custom_name)
+        ))
+        return _TermMatch(
+            filter=or_(product_hit, shop_hit, raw_title, description),
+            tier=case((title_hit, 2), (or_(product_hit, shop_hit), 3), else_=4),
+            product_ids=frozenset(),
+        )
+
+    name_ids = frozenset(db.scalars(select(Product.id).where(or_(*name_matches))))
+    brand_ids = frozenset(db.scalars(select(Product.id).where(or_(*brand_matches)))) - name_ids
+    shop_ids = tuple(db.scalars(select(Shop.id).where(or_(*(
+        field.ilike(_literal_pattern(variant), escape="\\")
+        for variant in variants for field in (Shop.name, Shop.custom_name)
+    )))))
+    name_hit = Offer.product_id.in_(sorted(name_ids)) if name_ids else None
+    other_hits = [
+        clause for clause in (
+            Offer.product_id.in_(sorted(brand_ids)) if brand_ids else None,
+            Offer.shop_id.in_(shop_ids) if shop_ids else None,
+        ) if clause is not None
+    ]
+    whens: list[tuple[Any, Any]] = []
+    if name_hit is not None:
+        whens.append((name_hit, case((title_hit, 0), else_=1)))
+    whens.append((title_hit, 2))
+    if other_hits:
+        whens.append((or_(*other_hits), 3))
+    filters = [clause for clause in (name_hit, *other_hits) if clause is not None]
+    return _TermMatch(
+        filter=or_(*filters, raw_title, description),
+        tier=case(*whens, else_=4),
+        product_ids=name_ids | brand_ids,
+    )
 
 
-def _prepare_search(stmt, query: str, scope: str = "", *, db: Session | None = None):
+def normalize_search_key(query: str) -> str:
+    """Canonical form of a search query for click logging and popularity lookups."""
+    return " ".join(_normalize_search_query(query or "").split())[:100]
+
+
+def _is_auxiliary_query(normalized_query: str) -> bool:
+    compact = normalized_query.replace(" ", "")
+    return any(word in normalized_query or word.replace(" ", "") in compact for word in _AUXILIARY_QUERY_WORDS)
+
+
+def _prepare_search(stmt, query: str, scope: str = "", *, db: Session | None = None, rank: bool = True):
     normalized = _normalize_search_query(query)
     stmt, raw_terms = _account_search_scope(stmt, normalized, scope)
     term_pairs = _expand_search_terms(raw_terms)
-    direct_conditions = []
+    matches: list[_TermMatch] = []
     for term, variants in term_pairs:
-        direct_cond, desc_cond = _search_term_conditions(term, variants, db=db)
-        direct_conditions.append(direct_cond)
-        stmt = stmt.where(or_(direct_cond, desc_cond))
-    if not direct_conditions:
-        match_rank_expr = literal(0)
-    else:
-        direct_hits = sum(case((cond, 1), else_=0) for cond in direct_conditions)
-        match_rank_expr = case(
-            (direct_hits >= len(direct_conditions), 0),
-            (direct_hits > 0, 1),
-            else_=2,
-        )
+        match = _search_term_conditions(term, variants, db=db)
+        matches.append(match)
+        stmt = stmt.where(match.filter)
     snippet_groups = [variants for _, variants in term_pairs]
+    if not matches or not rank:
+        return stmt, literal(0), snippet_groups
+
+    tiers = [match.tier for match in matches]
+    if len(tiers) == 1:
+        worst = tiers[0]
+    elif db is not None and db.get_bind().dialect.name == "postgresql":
+        worst = func.greatest(*tiers)
+    else:
+        worst = func.max(*tiers)  # SQLite's multi-argument scalar max()
+    match_rank_expr = worst * _TIER_WEIGHT + sum(tiers[1:], tiers[0])
+
+    if db is not None and not _is_auxiliary_query(normalized):
+        auxiliary_ids = {
+            product_id for product_id, slug in db.execute(select(Product.id, Product.slug))
+            if is_auxiliary_product(slug)
+        }
+        named_ids = frozenset().union(*(match.product_ids for match in matches))
+        # A brand query names at least one mainline product or brand; supporting
+        # goods (mailboxes, SMS verification, cards) then rank after every
+        # mainline offer, keeping their own relative order.
+        if auxiliary_ids and named_ids - auxiliary_ids:
+            match_rank_expr = match_rank_expr + case(
+                (Offer.product_id.in_(sorted(auxiliary_ids)), _AUXILIARY_DEMOTION), else_=0
+            )
     return stmt, match_rank_expr, snippet_groups
 
 
@@ -675,7 +791,7 @@ def _search_snippet_groups(query: str, scope: str = "") -> list[tuple[str, ...]]
 
 def _apply_search(stmt, query: str, scope: str = "", *, db: Session | None = None):
     # AND between words, OR between fields/brand aliases/description. Wildcards are literal.
-    stmt, _, _ = _prepare_search(stmt, query, scope, db=db)
+    stmt, _, _ = _prepare_search(stmt, query, scope, db=db, rank=False)
     return stmt
 
 
@@ -695,6 +811,7 @@ def _apply_offer_filters(
     *,
     apply_search: bool = True,
     db: Session | None = None,
+    stock_cutoff: datetime | None = None,
 ):
     if apply_search and filters.search:
         stmt = _apply_search(stmt, filters.search, search_scope, db=db)
@@ -718,7 +835,7 @@ def _apply_offer_filters(
     if filters.comparable is not None:
         stmt = stmt.where(Offer.is_comparable == filters.comparable)
     if filters.in_stock:
-        stmt = stmt.where(Offer.stock_status == "in_stock")
+        stmt = stmt.where(_available_sql(stock_cutoff))
     if filters.min_price is not None or filters.max_price is not None:
         stmt = stmt.where(Offer.currency == PRICE_CURRENCY)
     if filters.min_price is not None:
@@ -731,9 +848,15 @@ def _apply_offer_filters(
     return stmt
 
 
-def _offer_ordering(sort: str = "default", match_rank_expr=None):
+def _offer_ordering(
+    sort: str = "default",
+    match_rank_expr=None,
+    *,
+    stock_cutoff: datetime | None = None,
+    popularity_expr=None,
+):
     mode = _normalize_sort(sort)
-    stock_rank = case((Offer.stock_status == "in_stock", 0), else_=1)
+    stock_rank = _stock_rank_sql(stock_cutoff)
     currency_rank = case((Offer.currency == PRICE_CURRENCY, 0), else_=1)
     price_missing_rank = case((Offer.price.is_(None), 1), else_=0)
     if mode == "price_desc":
@@ -765,9 +888,14 @@ def _offer_ordering(sort: str = "default", match_rank_expr=None):
             Offer.id.asc(),
         )
     if match_rank_expr is not None and mode in {"default", "relevance"}:
+        # Sold-out rows sink below every reported-in-stock row; among those the
+        # relevance tier dominates, then confirmed before 库存待确认, then the
+        # query-specific popularity bucket, then the usual price ordering.
         return (
-            stock_rank,
+            case((Offer.stock_status == "in_stock", 0), else_=1),
             match_rank_expr,
+            stock_rank,
+            (popularity_expr if popularity_expr is not None else literal(0)).desc(),
             currency_rank,
             Offer.currency.asc(),
             price_missing_rank,
@@ -786,27 +914,28 @@ def _offer_ordering(sort: str = "default", match_rank_expr=None):
     )
 
 
-def _group_offer_ordering():
+def _group_offer_ordering(stock_cutoff: datetime | None = None):
+    """Shop rows inside one group: confirmed stock, 库存待确认, sold out; then price."""
     return (
+        _stock_rank_sql(stock_cutoff),
         case((Offer.currency == PRICE_CURRENCY, 0), else_=1),
         Offer.currency.asc(),
         case((Offer.price.is_(None), 1), else_=0),
         Offer.price.asc(),
-        case((Offer.stock_status == "in_stock", 0), else_=1),
         Offer.observed_at.desc(),
         Offer.id.asc(),
     )
 
 
-def _offer_sort_key(offer: Offer | Row):
+def _offer_sort_key(offer: Offer | Row, cutoff: datetime | None = None):
     return (
-        offer.stock_status != "in_stock",
+        _stock_rank(offer, cutoff),
         not offer.is_comparable,
         offer.currency != PRICE_CURRENCY,
         offer.currency,
         offer.price is None,
         offer.price if offer.price is not None else Decimal("0"),
-        -offer.observed_at.timestamp(),
+        -_as_utc(offer.observed_at).timestamp(),
         offer.id,
     )
 
@@ -834,6 +963,7 @@ def _offer_public(
     search_term_groups: Sequence[tuple[str, ...]] = (),
     direct_context_extra: str = "",
     raw_meta: dict[str, Any] | None = None,
+    stock_cutoff: datetime | None = None,
 ) -> OfferPublic:
     if raw_meta is not None and not include_description:
         has_text_desc = bool(raw_meta.get("has_text_desc"))
@@ -870,6 +1000,7 @@ def _offer_public(
             title=direct_context,
         )
     warning = _low_price_warning(offer.price, median_price, offer.currency)
+    current_stock_state = stock_state(offer.stock_status, offer.observed_at, stock_cutoff or _stock_cutoff())
     return OfferPublic(
         id=offer.id,
         product_slug=product.slug if product and product.is_visible else "",
@@ -893,6 +1024,8 @@ def _offer_public(
         currency=offer.currency,
         stock_count=offer.stock_count,
         stock_status=offer.stock_status,
+        stock_state=current_stock_state,
+        stock_confirmed=current_stock_state == "in_stock",
         auto_delivery=offer.auto_delivery,
         tags=offer.tags or [],
         risk_flags=offer.risk_flags or [],
@@ -917,12 +1050,18 @@ def _median_key(offer: Offer | Row) -> tuple[int | None, str, str]:
     return offer.product_id, offer.delivery_type or "unknown", offer.currency or PRICE_CURRENCY
 
 
-def _median_prices(offers: Iterable[Offer | Row], *, comparable_only: bool = False) -> dict[tuple[int | None, str, str], Decimal]:
+def _median_prices(
+    offers: Iterable[Offer | Row],
+    *,
+    comparable_only: bool = False,
+    stock_cutoff: datetime | None = None,
+) -> dict[tuple[int | None, str, str], Decimal]:
+    cutoff = stock_cutoff or _stock_cutoff()
     grouped: dict[tuple[int | None, str, str], list[Decimal]] = defaultdict(list)
     for offer in offers:
         if comparable_only and not offer.is_comparable:
             continue
-        if offer.stock_status == "in_stock" and offer.price is not None and offer.price > 0:
+        if _available(offer, cutoff) and offer.price is not None and offer.price > 0:
             grouped[_median_key(offer)].append(offer.price)
     return {
         key: median_price
@@ -931,16 +1070,70 @@ def _median_prices(offers: Iterable[Offer | Row], *, comparable_only: bool = Fal
     }
 
 
-def _is_trusted_offer(offer: Offer | Row, medians: dict[tuple[int | None, str, str], Decimal]) -> bool:
+def _is_trusted_offer(
+    offer: Offer | Row,
+    medians: dict[tuple[int | None, str, str], Decimal],
+    stock_cutoff: datetime | None = None,
+) -> bool:
     return (
-        offer.stock_status == "in_stock"
+        _available(offer, stock_cutoff)
         and bool(offer.is_comparable)
         and is_trusted_price(offer.price, medians.get(_median_key(offer)))
     )
 
 
-def _trusted_offer_sort_key(offer: Offer | Row, medians: dict[tuple[int | None, str, str], Decimal] | None = None):
-    return _offer_sort_key(offer)
+def _match_rank(offer: Any) -> int:
+    return int(getattr(offer, "match_rank", 0) or 0)
+
+
+def _representative_key(offer: Any, *, cutoff: datetime, relevance: bool):
+    """Pick the row that represents a group (and is shown on the group row)."""
+    stock_key = (offer.stock_status != "in_stock", _match_rank(offer), _stock_rank(offer, cutoff)) if relevance else (
+        _stock_rank(offer, cutoff),
+    )
+    return (
+        *stock_key,
+        not offer.is_comparable,
+        offer.currency != PRICE_CURRENCY,
+        offer.currency,
+        offer.price is None,
+        offer.price if offer.price is not None else Decimal("0"),
+        -_as_utc(offer.observed_at).timestamp(),
+        offer.id,
+    )
+
+
+def _group_order_key(
+    rep: Any,
+    group: Sequence[Any],
+    *,
+    mode: str,
+    cutoff: datetime,
+    relevance: bool,
+    popularity_bucket: int = 0,
+):
+    stock = _stock_rank(rep, cutoff)
+    comparable_rank = not rep.is_comparable
+    currency_rank = rep.currency != PRICE_CURRENCY
+    price_missing = rep.price is None
+    price_val = rep.price if rep.price is not None else Decimal("0")
+    rep_ts = _as_utc(rep.observed_at).timestamp()
+    if mode == "price_desc":
+        return (stock, comparable_rank, currency_rank, rep.currency, price_missing, -price_val, -rep_ts, rep.id)
+    if mode == "updated":
+        latest_ts = max(_as_utc(o.observed_at).timestamp() for o in group)
+        return (stock, -latest_ts, price_missing, price_val, rep.id)
+    if mode == "heat":
+        total_clicks = sum(int(getattr(o, "click_count", 0) or 0) for o in group)
+        return (stock, -total_clicks, comparable_rank, currency_rank, price_missing, price_val, -rep_ts, rep.id)
+    if relevance:
+        # Sold out last; then relevance tier; confirmed before 库存待确认; then
+        # query-specific popularity; then the usual price ordering.
+        return (
+            stock == 2, _match_rank(rep), stock, -popularity_bucket,
+            comparable_rank, currency_rank, rep.currency, price_missing, price_val, -rep_ts, rep.id,
+        )
+    return (stock, comparable_rank, currency_rank, rep.currency, price_missing, price_val, -rep_ts, rep.id)
 
 
 def _group_offers(
@@ -949,53 +1142,29 @@ def _group_offers(
     *,
     sort: str = "default",
     use_relevance: bool = False,
+    stock_cutoff: datetime | None = None,
+    popularity: dict[tuple[int, str], float] | None = None,
 ) -> list[tuple[str, list[Offer | Row]]]:
     grouped: dict[str, list[Offer | Row]] = defaultdict(list)
     for offer in offers:
         grouped[offer.item_fingerprint or f"offer-{offer.id}"].append(offer)
     mode = _normalize_sort(sort)
-
-    def _rep_key(offer: Offer | Row):
-        rank = int(getattr(offer, "match_rank", 0) or 0) if use_relevance and mode in {"default", "relevance"} else 0
-        return (
-            offer.stock_status != "in_stock",
-            rank,
-            not offer.is_comparable,
-            offer.currency != PRICE_CURRENCY,
-            offer.currency,
-            offer.price is None,
-            offer.price if offer.price is not None else Decimal("0"),
-            -offer.observed_at.timestamp(),
-            offer.id,
-        )
-
+    relevance = use_relevance and mode in {"default", "relevance"}
+    cutoff = stock_cutoff or _stock_cutoff()
     groups = [
-        (fingerprint, sorted(group, key=_rep_key))
+        (fingerprint, sorted(group, key=lambda offer: _representative_key(offer, cutoff=cutoff, relevance=relevance)))
         for fingerprint, group in grouped.items()
     ]
 
-    def _group_sort_key(item: tuple[str, list[Offer | Row]]):
-        _, group = item
-        rep = group[0]
-        stock_rank = rep.stock_status != "in_stock"
-        comparable_rank = not rep.is_comparable
-        currency_rank = rep.currency != PRICE_CURRENCY
-        price_missing = rep.price is None
-        price_val = rep.price if rep.price is not None else Decimal("0")
-        latest_ts = max(o.observed_at.timestamp() for o in group)
-        total_clicks = sum(int(getattr(o, "click_count", 0) or 0) for o in group)
-        if mode == "price_desc":
-            return (stock_rank, comparable_rank, currency_rank, rep.currency, price_missing, -price_val, -rep.observed_at.timestamp(), rep.id)
-        if mode == "updated":
-            return (stock_rank, -latest_ts, price_missing, price_val, rep.id)
-        if mode == "heat":
-            return (stock_rank, -total_clicks, comparable_rank, currency_rank, price_missing, price_val, -rep.observed_at.timestamp(), rep.id)
-        if use_relevance and mode in {"default", "relevance"}:
-            best_rank = min(int(getattr(o, "match_rank", 0) or 0) for o in group)
-            return (stock_rank, best_rank, comparable_rank, currency_rank, rep.currency, price_missing, price_val, -rep.observed_at.timestamp(), rep.id)
-        return _trusted_offer_sort_key(rep, medians)
+    def _bucket(fingerprint: str, group: list[Offer | Row]) -> int:
+        if not (relevance and popularity):
+            return 0
+        return popularity_bucket(popularity.get((int(group[0].product_id or 0), fingerprint), 0.0))
 
-    groups.sort(key=_group_sort_key)
+    groups.sort(key=lambda item: _group_order_key(
+        item[1][0], item[1], mode=mode, cutoff=cutoff, relevance=relevance,
+        popularity_bucket=_bucket(*item),
+    ))
     return groups
 
 
@@ -1024,11 +1193,12 @@ def get_product_recommendations(
         return []
     snapshot = snapshot or get_current_snapshot(db)
     cutoff = _snapshot_cutoff(db, snapshot)
+    stock_cutoff = _stock_cutoff(db, snapshot)
     stats_stmt = _offer_statistics_query(
         _base_public_offer_query(db, include_details=False, join_raw_product=False, snapshot=snapshot, cutoff=cutoff).where(
             Offer.product_id == product_id,
             Offer.is_comparable.is_(True),
-            Offer.stock_status == "in_stock",
+            _available_sql(stock_cutoff),
             Offer.currency == PRICE_CURRENCY,
             Offer.price.is_not(None),
             Offer.price > 0,
@@ -1037,9 +1207,9 @@ def get_product_recommendations(
     offers = list(db.execute(stats_stmt))
     # Calculate trust before grouping so duplicate quotes retain the same
     # statistical weight as the product page's lowest-price calculation.
-    medians = _median_prices(offers, comparable_only=True)
-    trusted = [offer for offer in offers if _is_trusted_offer(offer, medians)]
-    groups = _group_offers(trusted, medians)[:limit]
+    medians = _median_prices(offers, comparable_only=True, stock_cutoff=stock_cutoff)
+    trusted = [offer for offer in offers if _is_trusted_offer(offer, medians, stock_cutoff)]
+    groups = _group_offers(trusted, medians, stock_cutoff=stock_cutoff)[:limit]
     rep_ids = [group[0].id for _, group in groups]
     loaded = _load_slim_offers_by_ids(db, rep_ids, snapshot=snapshot, cutoff=cutoff, need_description_text=False)
     items: list[OfferPublic] = []
@@ -1048,7 +1218,7 @@ def get_product_recommendations(
         if pair is None:
             continue
         rep, raw_meta = pair
-        items.append(_offer_public(rep, median_price=medians.get(_median_key(rep)), raw_meta=raw_meta))
+        items.append(_offer_public(rep, median_price=medians.get(_median_key(rep)), raw_meta=raw_meta, stock_cutoff=stock_cutoff))
     return items
 
 
@@ -1311,12 +1481,14 @@ def get_product_group_page(
     prefetched_snippet_groups: list[tuple[str, ...]] | None = None,
     prefetched_product: Product | None = None,
     cutoff: datetime | None = None,
+    stock_cutoff: datetime | None = None,
 ) -> tuple[list[OfferGroupPublic], int, int]:
     product = prefetched_product if prefetched_product is not None else db.get(Product, product_id)
     if product is None:
         return [], 0, 0
     snapshot = snapshot or get_current_snapshot(db)
     cutoff = cutoff or _snapshot_cutoff(db, snapshot)
+    stock_cutoff = stock_cutoff or _stock_cutoff(db, snapshot)
     if prefetched_offers is not None:
         offers = prefetched_offers
         snippet_groups = list(prefetched_snippet_groups or ())
@@ -1333,10 +1505,14 @@ def get_product_group_page(
         snippet_groups = []
         if filters.search:
             stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, filters.search, product.slug, db=db)
-        stmt = _apply_offer_filters(stmt, filters, product.slug, apply_search=False)
+        stmt = _apply_offer_filters(stmt, filters, product.slug, apply_search=False, stock_cutoff=stock_cutoff)
         offers = list(db.execute(_offer_statistics_query(stmt, match_rank_expr=match_rank_expr)))
-    medians = _median_prices(offers, comparable_only=True)
-    grouped = _group_offers(offers, medians, sort=filters.sort, use_relevance=bool(filters.search))
+    medians = _median_prices(offers, comparable_only=True, stock_cutoff=stock_cutoff)
+    popularity = _search_popularity(db, filters.search, filters.sort)
+    grouped = _group_offers(
+        offers, medians, sort=filters.sort, use_relevance=bool(filters.search),
+        stock_cutoff=stock_cutoff, popularity=popularity,
+    )
     selected = grouped[offset:offset + limit]
     representative_ids = [group[0].id for _, group in selected]
     representatives = _load_slim_offers_by_ids(
@@ -1352,18 +1528,7 @@ def get_product_group_page(
         if pair is None:
             continue
         representative, raw_meta = pair
-        in_stock = [offer for offer in group if offer.stock_status == "in_stock"]
-        in_stock_prices = [
-            offer.price
-            for offer in in_stock
-            if offer.currency == PRICE_CURRENCY and offer.price is not None
-        ]
-        all_prices = [
-            offer.price
-            for offer in group
-            if offer.currency == PRICE_CURRENCY and offer.price is not None
-        ]
-        prices = in_stock_prices or all_prices
+        in_stock_count, lowest_price, highest_price = _group_stock_summary(group, stock_cutoff)
         items.append(OfferGroupPublic(
             product_slug=product.slug,
             product_name=product.display_name,
@@ -1374,17 +1539,33 @@ def get_product_group_page(
                 search_term_groups=snippet_groups,
                 direct_context_extra=product.display_name,
                 raw_meta=raw_meta,
+                stock_cutoff=stock_cutoff,
             ),
             offer_count=len(group),
             shop_count=len({offer.shop_id for offer in group}),
-            in_stock_count=len(in_stock),
+            in_stock_count=in_stock_count,
             price_currency=PRICE_CURRENCY,
-            lowest_price=min(prices, default=None),
-            highest_price=max(prices, default=None),
+            lowest_price=lowest_price,
+            highest_price=highest_price,
             click_count=sum(int(getattr(offer, "click_count", 0) or 0) for offer in group),
             latest_observed_at=max((offer.observed_at for offer in group), default=None),
+            representative_observed_at=representative.observed_at,
         ))
     return items, len(grouped), len(offers)
+
+
+def _group_stock_summary(group: Sequence[Any], stock_cutoff: datetime) -> tuple[int, Decimal | None, Decimal | None]:
+    """Confirmed in-stock count and CNY price range (confirmed stock first, else all)."""
+    available = [offer for offer in group if _available(offer, stock_cutoff)]
+    available_prices = [o.price for o in available if o.currency == PRICE_CURRENCY and o.price is not None]
+    prices = available_prices or [o.price for o in group if o.currency == PRICE_CURRENCY and o.price is not None]
+    return len(available), min(prices, default=None), max(prices, default=None)
+
+
+def _search_popularity(db: Session, search: str, sort: str) -> dict[tuple[int, str], float]:
+    if not search or _normalize_sort(sort) not in {"default", "relevance"}:
+        return {}
+    return query_popularity(db, normalize_search_key(search))
 
 
 def get_catalog_group_page(
@@ -1437,7 +1618,10 @@ def get_catalog_group_page(
         stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, effective_search, product_slug or platform, db=db)
     if product_slug:
         stmt = stmt.where(Product.slug == canonical_product_slug(product_slug))
-    filtered_stmt = _apply_offer_filters(stmt, filters, product_slug or platform, apply_search=False)
+    stock_cutoff = _stock_cutoff(db, snapshot)
+    filtered_stmt = _apply_offer_filters(
+        stmt, filters, product_slug or platform, apply_search=False, stock_cutoff=stock_cutoff
+    )
     sort_mode = _normalize_sort(filters.sort)
     use_relevance = bool(effective_search) and sort_mode in {"default", "relevance"}
 
@@ -1454,7 +1638,7 @@ def get_catalog_group_page(
         grouped_rows: dict[tuple[int, str], list[Any]] = defaultdict(list)
 
         for row in matched_rows:
-            is_in_stock = row.stock_status == "in_stock"
+            is_in_stock = _available(row, stock_cutoff)
             if is_in_stock:
                 in_stock_total += 1
             if row.is_comparable:
@@ -1466,147 +1650,57 @@ def get_catalog_group_page(
             fp = row.item_fingerprint or f"offer-{row.id}"
             grouped_rows[(int(row.product_id), fp)].append(row)
 
-        def _observed_ts(dt: datetime | None) -> float:
-            if dt is None:
-                return 0.0
-            return dt.replace(tzinfo=timezone.utc).timestamp() if dt.tzinfo is None else dt.timestamp()
-
-        def _rep_sort_key(o: Any):
-            rank = int(getattr(o, "match_rank", 0) or 0) if use_relevance else 0
-            return (
-                o.stock_status != "in_stock",
-                rank,
-                not o.is_comparable,
-                o.currency != PRICE_CURRENCY,
-                o.currency,
-                o.price is None,
-                o.price if o.price is not None else Decimal("0"),
-                -_observed_ts(o.observed_at),
-                o.id,
-            )
-
-        group_summaries: list[dict[str, Any]] = []
+        popularity = _search_popularity(db, effective_search, filters.sort) if use_relevance else {}
+        ordered: list[tuple[tuple, int, str, list[Any]]] = []
         for (pid, fp), group in grouped_rows.items():
-            group.sort(key=_rep_sort_key)
+            group.sort(key=lambda o: _representative_key(o, cutoff=stock_cutoff, relevance=use_relevance))
+            bucket = popularity_bucket(popularity.get((pid, fp), 0.0)) if popularity else 0
+            ordered.append((
+                _group_order_key(
+                    group[0], group, mode=sort_mode, cutoff=stock_cutoff,
+                    relevance=use_relevance, popularity_bucket=bucket,
+                ),
+                pid, fp, group,
+            ))
+        ordered.sort(key=lambda item: item[0])
+        total_groups = len(ordered)
+        selected = []
+        for _, pid, fp, group in ordered[offset : offset + limit]:
             rep = group[0]
-            cny_prices = [o.price for o in group if o.currency == PRICE_CURRENCY and o.price is not None]
-            in_stock_cny = [
-                o.price for o in group
-                if o.stock_status == "in_stock" and o.currency == PRICE_CURRENCY and o.price is not None
-            ]
-            price_pool = in_stock_cny or cny_prices
-            latest_obs = max((o.observed_at for o in group if o.observed_at is not None), default=None)
-            group_summaries.append({
+            group_in_stock, group_lowest, group_highest = _group_stock_summary(group, stock_cutoff)
+            selected.append({
                 "product_id": pid,
                 "fingerprint": fp,
                 "representative_id": int(rep.id),
-                "representative_stock_rank": 0 if rep.stock_status == "in_stock" else 1,
-                "representative_comparable_rank": 0 if rep.is_comparable else 1,
-                "representative_currency_rank": 0 if rep.currency == PRICE_CURRENCY else 1,
-                "representative_currency": rep.currency,
-                "representative_price_missing_rank": 1 if rep.price is None else 0,
-                "representative_price": rep.price,
                 "representative_observed_at": rep.observed_at,
-                "best_match_rank": min(int(getattr(o, "match_rank", 0) or 0) for o in group),
                 "offer_count": len(group),
                 "shop_count": len({o.shop_id for o in group}),
-                "in_stock_count": sum(1 for o in group if o.stock_status == "in_stock"),
-                "lowest_price": min(price_pool) if price_pool else None,
-                "highest_price": max(price_pool) if price_pool else None,
+                "in_stock_count": group_in_stock,
+                "lowest_price": group_lowest,
+                "highest_price": group_highest,
                 "click_count": sum(int(getattr(o, "click_count", 0) or 0) for o in group),
-                "latest_observed_at": latest_obs,
+                "latest_observed_at": max((o.observed_at for o in group if o.observed_at is not None), default=None),
             })
-
-        def _summary_sort_key(item: dict[str, Any]):
-            price_val = item["representative_price"] if item["representative_price"] is not None else Decimal("0")
-            if sort_mode == "price_desc":
-                return (
-                    item["representative_stock_rank"],
-                    item["representative_comparable_rank"],
-                    item["representative_currency_rank"],
-                    item["representative_currency"],
-                    item["representative_price_missing_rank"],
-                    -price_val,
-                    -_observed_ts(item["representative_observed_at"]),
-                    item["representative_id"],
-                )
-            if sort_mode == "updated":
-                return (
-                    item["representative_stock_rank"],
-                    -_observed_ts(item["latest_observed_at"]),
-                    item["representative_price_missing_rank"],
-                    price_val,
-                    item["representative_id"],
-                )
-            if sort_mode == "heat":
-                return (
-                    item["representative_stock_rank"],
-                    -item["click_count"],
-                    item["representative_comparable_rank"],
-                    item["representative_currency_rank"],
-                    item["representative_price_missing_rank"],
-                    price_val,
-                    -_observed_ts(item["representative_observed_at"]),
-                    item["representative_id"],
-                )
-            if use_relevance:
-                return (
-                    item["representative_stock_rank"],
-                    item["best_match_rank"],
-                    item["representative_comparable_rank"],
-                    item["representative_currency_rank"],
-                    item["representative_currency"],
-                    item["representative_price_missing_rank"],
-                    price_val,
-                    -_observed_ts(item["representative_observed_at"]),
-                    item["representative_id"],
-                )
-            return (
-                item["representative_stock_rank"],
-                item["representative_comparable_rank"],
-                item["representative_currency_rank"],
-                item["representative_currency"],
-                item["representative_price_missing_rank"],
-                price_val,
-                -_observed_ts(item["representative_observed_at"]),
-                item["representative_id"],
-            )
-
-        group_summaries.sort(key=_summary_sort_key)
-        total_groups = len(group_summaries)
-        selected = group_summaries[offset : offset + limit]
     else:
+        # Without a search or exclude term relevance never applies, so ranking
+        # and aggregation run entirely in SQL.
         fingerprint = func.coalesce(
             func.nullif(Offer.item_fingerprint, ""),
             literal("offer-") + cast(Offer.id, Text),
         )
-        stock_rank = case((Offer.stock_status == "in_stock", 0), else_=1)
+        stock_rank = _stock_rank_sql(stock_cutoff)
         comparable_rank = case((Offer.is_comparable.is_(True), 0), else_=1)
         currency_rank = case((Offer.currency == PRICE_CURRENCY, 0), else_=1)
         price_missing_rank = case((Offer.price.is_(None), 1), else_=0)
         representative_order = (
-            (
-                stock_rank,
-                match_rank_expr,
-                comparable_rank,
-                currency_rank,
-                Offer.currency.asc(),
-                price_missing_rank,
-                Offer.price.asc(),
-                Offer.observed_at.desc(),
-                Offer.id.asc(),
-            )
-            if use_relevance
-            else (
-                stock_rank,
-                comparable_rank,
-                currency_rank,
-                Offer.currency.asc(),
-                price_missing_rank,
-                Offer.price.asc(),
-                Offer.observed_at.desc(),
-                Offer.id.asc(),
-            )
+            stock_rank,
+            comparable_rank,
+            currency_rank,
+            Offer.currency.asc(),
+            price_missing_rank,
+            Offer.price.asc(),
+            Offer.observed_at.desc(),
+            Offer.id.asc(),
         )
         ranked = filtered_stmt.with_only_columns(
             Offer.id.label("offer_id"),
@@ -1624,7 +1718,6 @@ def get_catalog_group_page(
             comparable_rank.label("comparable_rank"),
             currency_rank.label("currency_rank"),
             price_missing_rank.label("price_missing_rank"),
-            match_rank_expr.label("match_rank"),
             func.row_number().over(
                 partition_by=(Offer.product_id, fingerprint),
                 order_by=representative_order,
@@ -1635,7 +1728,7 @@ def get_catalog_group_page(
         representative_value = lambda column: func.max(
             case((ranked.c.representative_rank == 1, column), else_=None)
         )
-        in_stock = ranked.c.stock_status == "in_stock"
+        in_stock = ranked.c.stock_rank == 0
         cny_price = and_(ranked.c.currency == PRICE_CURRENCY, ranked.c.price.is_not(None))
         in_stock_cny = and_(in_stock, cny_price)
         grouped = select(
@@ -1649,7 +1742,6 @@ def get_catalog_group_page(
             representative_value(ranked.c.price_missing_rank).label("representative_price_missing_rank"),
             representative_value(ranked.c.price).label("representative_price"),
             representative_value(ranked.c.observed_at).label("representative_observed_at"),
-            func.min(ranked.c.match_rank).label("best_match_rank"),
             func.count().label("offer_count"),
             func.count(func.distinct(ranked.c.shop_id)).label("shop_count"),
             func.sum(case((in_stock, 1), else_=0)).label("in_stock_count"),
@@ -1695,18 +1787,6 @@ def get_catalog_group_page(
                 grouped.c.representative_observed_at.desc(),
                 grouped.c.representative_id,
             )
-        elif use_relevance:
-            group_order = (
-                grouped.c.representative_stock_rank,
-                grouped.c.best_match_rank,
-                grouped.c.representative_comparable_rank,
-                grouped.c.representative_currency_rank,
-                grouped.c.representative_currency,
-                grouped.c.representative_price_missing_rank,
-                grouped.c.representative_price,
-                grouped.c.representative_observed_at.desc(),
-                grouped.c.representative_id,
-            )
         else:
             group_order = (
                 grouped.c.representative_stock_rank,
@@ -1743,7 +1823,7 @@ def get_catalog_group_page(
                 Offer.price.label("price"),
                 maintain_column_froms=True,
             ).where(
-                Offer.stock_status == "in_stock",
+                _available_sql(stock_cutoff),
                 Offer.is_comparable.is_(True),
                 Offer.price.is_not(None),
                 Offer.price > 0,
@@ -1753,7 +1833,7 @@ def get_catalog_group_page(
         metrics = db.execute(
             filtered_stmt.with_only_columns(
                 func.count().label("offer_total"),
-                func.sum(case((Offer.stock_status == "in_stock", 1), else_=0)).label("in_stock_count"),
+                func.sum(case((_available_sql(stock_cutoff), 1), else_=0)).label("in_stock_count"),
                 func.sum(case((Offer.is_comparable.is_(True), 1), else_=0)).label("comparable_count"),
                 func.max(Offer.observed_at).label("last_updated_at"),
                 maintain_column_froms=True,
@@ -1809,6 +1889,7 @@ def get_catalog_group_page(
                 search_term_groups=snippet_groups,
                 direct_context_extra=product.display_name,
                 raw_meta=raw_meta,
+                stock_cutoff=stock_cutoff,
             ),
             offer_count=int(row["offer_count"] or 0),
             shop_count=int(row["shop_count"] or 0),
@@ -1818,6 +1899,7 @@ def get_catalog_group_page(
             highest_price=row["highest_price"],
             click_count=int(row["click_count"] or 0),
             latest_observed_at=row["latest_observed_at"],
+            representative_observed_at=representative.observed_at,
         ))
 
     result = (
@@ -1852,7 +1934,9 @@ def _product_card_scope(
         .join(Product, Offer.product_id == Product.id)
         .where(Product.is_visible.is_(True))
     )
-    stmt = _apply_offer_filters(stmt, filters, product_slug or platform, db=db)
+    stmt = _apply_offer_filters(
+        stmt, filters, product_slug or platform, db=db, stock_cutoff=_stock_cutoff(db, snapshot)
+    )
     if platform:
         stmt = stmt.where(Product.platform == platform)
     if product_slug:
@@ -1924,8 +2008,10 @@ def count_product_cards(
     return int(db.scalar(select(func.count()).select_from(product_ids)) or 0)
 
 
-def _product_card_page_ids(db: Session, stmt, *, sort: str, offset: int, limit: int) -> list[int]:
-    in_stock = and_(Offer.stock_status == "in_stock", Offer.price.is_not(None), Offer.price > 0)
+def _product_card_page_ids(
+    db: Session, stmt, *, sort: str, offset: int, limit: int, stock_cutoff: datetime | None = None,
+) -> list[int]:
+    in_stock = and_(_available_sql(stock_cutoff), Offer.price.is_not(None), Offer.price > 0)
     comparable = and_(in_stock, Offer.currency == PRICE_CURRENCY, Offer.is_comparable.is_(True))
     trusted_candidate = and_(comparable, Offer.price >= MIN_TRUSTED_PRICE)
     offer_count = func.count(Offer.id)
@@ -1989,7 +2075,7 @@ def list_product_cards(
     offset: int = 0,
     limit: int | None = None,
 ) -> list[ProductCard]:
-    _, stmt = _product_card_scope(
+    snapshot, stmt = _product_card_scope(
         db,
         q=q,
         platform=platform,
@@ -2000,9 +2086,12 @@ def list_product_cards(
         filters=filters,
         snapshot_id=snapshot_id,
     )
+    stock_cutoff = _stock_cutoff(db, snapshot)
     page_ids: list[int] | None = None
     if limit is not None and not (product_slug or product_slugs):
-        page_ids = _product_card_page_ids(db, stmt, sort=sort, offset=offset, limit=limit)
+        page_ids = _product_card_page_ids(
+            db, stmt, sort=sort, offset=offset, limit=limit, stock_cutoff=stock_cutoff
+        )
         if not page_ids:
             return []
         stmt = stmt.where(Product.id.in_(page_ids))
@@ -2023,11 +2112,11 @@ def list_product_cards(
         if product is None:
             continue
         card_product_ids[product.slug] = product.id
-        in_stock = [x for x in group if x.stock_status == "in_stock" and x.price is not None and x.price > 0]
+        in_stock = [x for x in group if _available(x, stock_cutoff) and x.price is not None and x.price > 0]
         price_scope = [x for x in in_stock if x.currency == PRICE_CURRENCY]
         comparable = [x for x in price_scope if x.is_comparable]
-        medians = _median_prices(comparable, comparable_only=True)
-        trusted = [x for x in comparable if _is_trusted_offer(x, medians)]
+        medians = _median_prices(comparable, comparable_only=True, stock_cutoff=stock_cutoff)
+        trusted = [x for x in comparable if _is_trusted_offer(x, medians, stock_cutoff)]
         median_price = price_median(x.price for x in comparable)
         all_tags = sorted({tag_value for offer in group for tag_value in (offer.tags or [])})
         quality_score, quality_label = _data_quality(group, trusted, comparable)
@@ -2141,6 +2230,7 @@ def get_product_detail(
     if product is None:
         return None
     cutoff = _snapshot_cutoff(db, snapshot)
+    stock_cutoff = _stock_cutoff(db, snapshot)
     needs_raw_join = bool(filters.search or filters.exclude)
     stmt = (
         _base_public_offer_query(
@@ -2153,13 +2243,13 @@ def get_product_detail(
     snippet_groups: list[tuple[str, ...]] = []
     if filters.search:
         stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, filters.search, product.slug, db=db)
-    stmt = _apply_offer_filters(stmt, filters, product.slug, apply_search=False)
+    stmt = _apply_offer_filters(stmt, filters, product.slug, apply_search=False, stock_cutoff=stock_cutoff)
     offers = list(db.execute(_offer_statistics_query(stmt, match_rank_expr=match_rank_expr)))
-    in_stock = [x for x in offers if x.stock_status == "in_stock" and x.price is not None and x.price > 0]
+    in_stock = [x for x in offers if _available(x, stock_cutoff) and x.price is not None and x.price > 0]
     price_scope = [x for x in in_stock if x.currency == PRICE_CURRENCY]
     comparable_in_stock = [x for x in price_scope if x.is_comparable]
-    medians = _median_prices(comparable_in_stock, comparable_only=True)
-    trusted_in_stock = [x for x in comparable_in_stock if _is_trusted_offer(x, medians)]
+    medians = _median_prices(comparable_in_stock, comparable_only=True, stock_cutoff=stock_cutoff)
+    trusted_in_stock = [x for x in comparable_in_stock if _is_trusted_offer(x, medians, stock_cutoff)]
     median_price = price_median(x.price for x in comparable_in_stock)
 
     all_tags = sorted({tag for offer in offers for tag in (offer.tags or [])})
@@ -2169,7 +2259,7 @@ def get_product_detail(
     for offer in offers:
         delivery_groups[offer.delivery_type or "unknown"].append(offer)
     for delivery_type, group in delivery_groups.items():
-        group_stock = [x for x in group if x.stock_status == "in_stock" and x.price is not None and x.price > 0]
+        group_stock = [x for x in group if _available(x, stock_cutoff) and x.price is not None and x.price > 0]
         group_comparable = [x for x in group_stock if x.currency == PRICE_CURRENCY and x.is_comparable]
         group_median = price_median(x.price for x in group_comparable)
         group_trusted = [x for x in group_comparable if is_trusted_price(x.price, group_median)]
@@ -2193,6 +2283,7 @@ def get_product_detail(
         prefetched_snippet_groups=snippet_groups,
         prefetched_product=product,
         cutoff=cutoff,
+        stock_cutoff=stock_cutoff,
     )
     quality_score, quality_label = _data_quality(offers, trusted_in_stock, comparable_in_stock)
     detail = ProductDetail(
@@ -2267,6 +2358,7 @@ def get_product_offer_page(
         return None
     product_id = product.id
     snapshot = _snapshot_for_query(db, snapshot_id)
+    stock_cutoff = _stock_cutoff(db, snapshot)
     dialect_name = db.get_bind().dialect.name
     needs_raw_join = bool(filters.search or filters.exclude)
     scope = (
@@ -2278,15 +2370,22 @@ def get_product_offer_page(
     snippet_groups: list[tuple[str, ...]] = []
     if filters.search:
         scope, match_rank_expr, snippet_groups = _prepare_search(scope, filters.search, slug, db=db)
-    scope = _apply_offer_filters(scope, filters, slug, apply_search=False)
+    scope = _apply_offer_filters(scope, filters, slug, apply_search=False, stock_cutoff=stock_cutoff)
+    popularity = {
+        key: weight for key, weight in _search_popularity(db, filters.search, filters.sort).items()
+        if key[0] == product_id
+    }
+    ordering = _offer_ordering(
+        filters.sort, match_rank_expr, stock_cutoff=stock_cutoff, popularity_expr=_popularity_sql(popularity),
+    )
     # One SQL statement keeps prices and details in the same read view even
     # when publication moves offers to a new snapshot. Only page rows join
     # lightweight scalar metadata; large raw_json blobs are deferred.
     ranked = scope.with_only_columns(
         Offer.id.label("quote_id"),
         Offer.product_id, Offer.delivery_type, Offer.currency,
-        Offer.stock_status, Offer.price, Offer.is_comparable,
-        func.row_number().over(order_by=_offer_ordering(filters.sort, match_rank_expr)).label("position"),
+        Offer.stock_status, Offer.observed_at, Offer.price, Offer.is_comparable,
+        func.row_number().over(order_by=ordering).label("position"),
         maintain_column_froms=True,
     ).subquery("ranked_offer_prices")
     page = (
@@ -2298,7 +2397,7 @@ def get_product_offer_page(
         .order_by(ranked.c.position)
     )
     rows = list(db.execute(page).unique())
-    medians = _median_prices(rows, comparable_only=True)
+    medians = _median_prices(rows, comparable_only=True, stock_cutoff=stock_cutoff)
     return [
         _offer_public(
             row.Offer,
@@ -2306,9 +2405,28 @@ def get_product_offer_page(
             search_term_groups=snippet_groups,
             direct_context_extra=product.display_name,
             raw_meta=_extract_raw_meta(row),
+            stock_cutoff=stock_cutoff,
         )
         for row in rows if row.Offer is not None
     ]
+
+
+def _popularity_sql(popularity: dict[tuple[int, str], float]):
+    """CASE expression mapping (product, fingerprint) to its popularity bucket."""
+    buckets: dict[int, list[tuple[int, str]]] = defaultdict(list)
+    for key, weight in popularity.items():
+        if (bucket := popularity_bucket(weight)) > 0:
+            buckets[bucket].append(key)
+    if not buckets:
+        return None
+    fingerprint = func.coalesce(func.nullif(Offer.item_fingerprint, ""), literal("offer-") + cast(Offer.id, Text))
+    return case(
+        *(
+            (or_(*(and_(Offer.product_id == pid, fingerprint == fp) for pid, fp in pairs)), bucket)
+            for bucket, pairs in sorted(buckets.items(), reverse=True)
+        ),
+        else_=0,
+    )
 
 
 def get_group_offers(
@@ -2325,6 +2443,7 @@ def get_group_offers(
         return None
     product_id = product.id
     snapshot = _snapshot_for_query(db, snapshot_id) if snapshot_id is not None else None
+    stock_cutoff = _stock_cutoff(db, snapshot)
     fingerprint_condition = Offer.item_fingerprint == fingerprint
     if fingerprint.startswith("offer-") and fingerprint[6:].isdigit():
         fingerprint_condition = or_(
@@ -2342,6 +2461,7 @@ def get_group_offers(
         ),
         filters, slug,
         db=db,
+        stock_cutoff=stock_cutoff,
     )
     if currency:
         stmt = stmt.where(Offer.currency == currency.upper())
@@ -2349,10 +2469,10 @@ def get_group_offers(
         stmt
         .options(contains_eager(Offer.shop), _slim_raw_product_option(need_description_text=bool(snippet_groups)))
         .add_columns(*_raw_meta_columns(dialect_name))
-        .order_by(*_group_offer_ordering())
+        .order_by(*_group_offer_ordering(stock_cutoff))
     ).unique())
     offers = [row.Offer for row in rows]
-    medians = _median_prices(offers, comparable_only=True)
+    medians = _median_prices(offers, comparable_only=True, stock_cutoff=stock_cutoff)
     return [
         _offer_public(
             row.Offer,
@@ -2360,6 +2480,7 @@ def get_group_offers(
             search_term_groups=snippet_groups,
             direct_context_extra=product.display_name,
             raw_meta=_extract_raw_meta(row),
+            stock_cutoff=stock_cutoff,
         )
         for row in rows
     ]
@@ -2379,7 +2500,7 @@ def get_offer_detail(db: Session, offer_id: int) -> OfferPublic | None:
         .where(
             Shop.status != "closed",
             Offer.is_comparable.is_(True),
-            Offer.stock_status == "in_stock",
+            _available_sql(),
             Offer.price > 0,
         )
         .with_only_columns(
@@ -2478,12 +2599,13 @@ def get_shop_detail(
             selectinload(Offer.product),
         )
         .add_columns(*_raw_meta_columns(dialect_name))
-        .order_by(*_offer_ordering())
+        .order_by(*_offer_ordering(stock_cutoff=_stock_cutoff()))
         .offset(offer_offset)
         .limit(offer_limit)
     ).unique())
     offers = [row.Offer for row in offer_rows]
-    medians = _median_prices(offers, comparable_only=True)
+    shop_stock_cutoff = _stock_cutoff()
+    medians = _median_prices(offers, comparable_only=True, stock_cutoff=shop_stock_cutoff)
     product_conditions = [
         Offer.shop_id == shop.id,
         Offer.active.is_(True),
@@ -2502,7 +2624,7 @@ def get_shop_detail(
             Product.display_name,
             func.count(Offer.id).label("offer_count"),
             func.sum(
-                case((or_(Offer.stock_count > 0, Offer.stock_status == "in_stock"), 1), else_=0)
+                case((_available_sql(), 1), else_=0)
             ).label("in_stock_count"),
         )
         .join(Offer, Offer.product_id == Product.id)
@@ -2641,7 +2763,7 @@ def list_public_shops(
             Shop,
             sqlfunc.count(Offer.id.distinct()).label("offer_count"),
             sqlfunc.sum(
-                case((or_(Offer.stock_count > 0, Offer.stock_status == "in_stock"), 1), else_=0)
+                case((_available_sql(), 1), else_=0)
             ).label("in_stock_count"),
             sqlfunc.count(Offer.product_id.distinct()).label("product_count"),
         )

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Fire, Storefront, X } from "@phosphor-icons/react";
 import { SITE_ID } from "@/lib/brands";
-import { quoteBrand, quoteCategory, quoteDelivery, quoteInventory, quotePeriod, quoteProductHref } from "@/lib/brand-quotes";
+import { offerClickInit, quoteAvailable, quoteBrand, quoteCategory, quoteDelivery, quoteInventory, quotePeriod, quoteProductHref, searchClickContext, type SearchClickContext } from "@/lib/brand-quotes";
 import { money, exactTime, relativeTime } from "@/lib/format";
 import { WARRANTY_LABELS } from "@/lib/catalog";
 import { fetchGroupShopOffers } from "@/lib/group-offers";
@@ -14,7 +14,7 @@ import { highlightMatchSegments } from "@/lib/search";
 import type { ContextualAds, Offer, OfferGroup } from "@/lib/types";
 import { SponsorGroup } from "@/components/sponsor-group";
 
-type Quote = { offer: Offer; slug: string; name?: string; group?: OfferGroup };
+type Quote = { offer: Offer; slug: string; name?: string; group?: OfferGroup; position?: number };
 type Activity = { window_days: number; end_at: string; items: { offer_id: number; click_count: number }[] };
 type QuoteActivity = { count: number; endAt: string } | null;
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
@@ -32,10 +32,10 @@ function ResponsiveLabel({ full, short }: { full: string; short: string }) {
   );
 }
 
-function Visit({ offer, compact = false }: { offer: Offer; compact?: boolean }) {
+function Visit({ offer, compact = false, clickContext }: { offer: Offer; compact?: boolean; clickContext?: SearchClickContext }) {
   if (!offer.source_url) return <span className="quote-no-link">暂无原站链接</span>;
   const recordClick = () => {
-    void fetch(`${apiBase}/api/v1/offers/${offer.id}/click`, { method: "POST", credentials: "include", keepalive: true }).catch(() => {});
+    void fetch(`${apiBase}/api/v1/offers/${offer.id}/click`, offerClickInit(clickContext)).catch(() => {});
   };
   const visitTarget = {
     url: offer.source_url,
@@ -112,11 +112,12 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
     else if (quote.offer.description_available && !descriptionLoaded) descriptionFallback = "正在读取原文…";
   }
   const Subheading = standalone ? "h2" : "h3";
+  const clickContext = quote.position ? searchClickContext(filterQuery, quote.position) : undefined;
   const shopSection = <section aria-label="店铺报价">
       <Subheading className="quote-detail-section-title">店铺报价</Subheading>
       {refreshed && <p role="status">报价已更新，下方为最新店铺数据；页面上的报价仍为打开时记录。</p>}
       {failed && <p role="alert">其他店铺暂时无法加载，先显示当前店铺。<button onClick={() => setAttempt((value) => value + 1)}>重试</button></p>}
-      {displayedShops ? displayedShops.length ? <ul className="quote-shop-list">{displayedShops.map((offer) => <li key={offer.id}><div className="quote-shop-summary"><Link prefetch={false} href={`/shops/${encodeURIComponent(offer.shop_token)}`}>{offer.shop_name}</Link><div className="quote-shop-meta"><span>{quoteInventory(offer)}</span><span>{offer.source_platform_label}</span><time dateTime={offer.observed_at} title={exactTime(offer.observed_at)} suppressHydrationWarning>{relativeTime(offer.observed_at)}更新</time></div></div><strong>{money(offer.price, offer.currency)}</strong><Visit offer={offer} /></li>)}</ul> : <p role="status">当前条件下没有店铺报价。</p> : <p role="status">正在读取店铺报价…</p>}
+      {displayedShops ? displayedShops.length ? <ul className="quote-shop-list">{displayedShops.map((offer) => <li key={offer.id}><div className="quote-shop-summary"><Link prefetch={false} href={`/shops/${encodeURIComponent(offer.shop_token)}`}>{offer.shop_name}</Link><div className="quote-shop-meta"><span>{quoteInventory(offer)}</span><span>{offer.source_platform_label}</span><time dateTime={offer.observed_at} title={exactTime(offer.observed_at)} suppressHydrationWarning>{relativeTime(offer.observed_at)}确认</time></div></div><strong>{money(offer.price, offer.currency)}</strong><Visit offer={offer} clickContext={clickContext} /></li>)}</ul> : <p role="status">当前条件下没有店铺报价。</p> : <p role="status">正在读取店铺报价…</p>}
   </section>;
   const descriptionSection = <section aria-label="商品详情">
       <Subheading className="quote-detail-section-title">商品原文</Subheading>
@@ -147,7 +148,7 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
 }
 
 export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filterQuery = "", footer, contextAds }: { groups?: OfferGroup[]; offers?: Offer[]; productSlug?: string; snapshotId?: number | null; filterQuery?: string; footer: ReactNode; contextAds?: ContextualAds }) {
-  const quotes: Quote[] = groups ? groups.map((group) => ({ offer: group.representative, slug: group.product_slug || productSlug, name: group.product_name, group })) : (offers || []).map((offer) => ({ offer, slug: offer.product_slug || productSlug, name: offer.product_name }));
+  const quotes: Quote[] = groups ? groups.map((group, index) => ({ offer: group.representative, slug: group.product_slug || productSlug, name: group.product_name, group, position: index + 1 })) : (offers || []).map((offer, index) => ({ offer, slug: offer.product_slug || productSlug, name: offer.product_name, position: index + 1 }));
   const [selected, setSelected] = useState<{ quote: Quote; view: "shops" | "description" } | null>(null);
   const [activity, setActivity] = useState<Record<number, QuoteActivity>>({});
   const activityCache = useRef<Record<number, QuoteActivity>>({});
@@ -208,16 +209,17 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
   const shop = (quote: Quote) => <Link prefetch={false} className="quote-shop" href={`/shops/${encodeURIComponent(quote.offer.shop_token)}`}>{quote.offer.shop_name}</Link>;
   const stock = (quote: Quote) => {
     const label = quoteInventory(quote.offer);
-    if (isPrimaryMarket && quote.offer.stock_status === "in_stock" && quote.offer.stock_count === null) {
+    const available = quoteAvailable(quote.offer);
+    if (isPrimaryMarket && available && quote.offer.stock_count === null) {
       return <span className="quote-stock is-available">有货<span className="quote-stock-unknown"> · 数量未提供</span></span>;
     }
-    return <span className={`quote-stock ${quote.offer.stock_status === "in_stock" ? "is-available" : ""}`}>{label.split(/(\d+)/).map((part, index) => index % 2 ? <b className="quote-stock-count" key={index}>{part}</b> : part)}</span>;
+    return <span className={`quote-stock ${available ? "is-available" : ""}`}>{label.split(/(\d+)/).map((part, index) => index % 2 ? <b className="quote-stock-count" key={index}>{part}</b> : part)}</span>;
   };
   const heat = (quote: Quote) => <Heat activity={activity[quote.offer.id]} grouped={grouped} failed={heatFailed} />;
   const price = (quote: Quote) => <strong className="quote-price">{money(quote.offer.price, quote.offer.currency)}</strong>;
   const purchase = (quote: Quote) => quote.group && quote.group.shop_count > 1
     ? <button type="button" className="quote-visit" onClick={() => setSelected({ quote, view: "shops" })} aria-haspopup="dialog" aria-label={`去原站下单：选择 ${quote.offer.original_name} 的店铺`}><ResponsiveLabel full="去原站下单" short="下单" /><Storefront size={14} aria-hidden /></button>
-    : <Visit offer={quote.offer} compact />;
+    : <Visit offer={quote.offer} compact clickContext={quote.position ? searchClickContext(filterQuery, quote.position) : undefined} />;
   const more = (quote: Quote) => <button type="button" className={`quote-more${isMarketTable ? " quote-compare" : ""}`} onClick={() => setSelected({ quote, view: "shops" })} aria-label={`查看 ${quote.offer.original_name} 的同款店铺报价`}>{quote.group && quote.group.shop_count > 1 ? <>同款 <b className="quote-shop-count">{quote.group.shop_count}</b> 家</> : "商品详情"}</button>;
   const details = (quote: Quote) => <button type="button" className="quote-more quote-details" onClick={() => setSelected({ quote, view: "description" })} aria-label={`查看 ${quote.offer.original_name} 的商品详情`}><ResponsiveLabel full="商品详情" short="详情" /></button>;
   const updated = (quote: Quote) => <time className="quote-updated" dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}更新</time>;

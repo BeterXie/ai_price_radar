@@ -70,6 +70,9 @@ export type Offer = {
   currency: string;
   stock_count: number | null;
   stock_status: string;
+  /** "in_stock" only when confirmed recently; "unconfirmed" = reported in stock but stale (待确认). */
+  stock_state?: string;
+  stock_confirmed?: boolean;
   auto_delivery: boolean | null;
   tags: string[];
   risk_flags: string[];
@@ -127,6 +130,7 @@ export type OfferGroup = {
   highest_price: string | null;
   click_count?: number;
   latest_observed_at: string | null;
+  representative_observed_at?: string | null;
 };
 
 export type OfferPage = {

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .catalog_vocabulary import BRAND_ALIASES, normalize_search
+from .stock_state import is_stock_available, stock_rank, stock_state, stock_confirm_hours_from_env
 
 
 class SnapshotUnavailable(ValueError):
@@ -43,15 +44,19 @@ def timestamp(value: str) -> datetime:
     return result.replace(tzinfo=timezone.utc) if result.tzinfo is None else result
 
 
-def quote_order(row: tuple[dict, dict]) -> tuple:
+def quote_order(row: tuple[dict, dict], stock_cutoff: datetime | None = None) -> tuple:
     offer = row[1]
     price = Decimal(str(offer["price"])) if offer.get("price") is not None else None
     currency = offer.get("currency", "CNY")
+    observed = timestamp(offer["observed_at"])
+    stock = stock_rank(offer.get("stock_status"), observed, stock_cutoff) if stock_cutoff else (
+        0 if offer.get("stock_status") == "in_stock" else 2
+    )
     return (
-        offer.get("stock_status") != "in_stock", not offer.get("is_comparable"),
+        stock, not offer.get("is_comparable"),
         currency != "CNY", currency, price is None, price is not None and price < 1,
         price if price is not None else Decimal("Infinity"),
-        -timestamp(offer["observed_at"]).timestamp(), offer["id"],
+        -observed.timestamp(), offer["id"],
     )
 
 
@@ -65,6 +70,12 @@ class SnapshotCatalog:
         if not 1 <= max_age <= 24 * 30:
             raise SnapshotUnavailable("报价快照包含无效有效期，请等待下一次价格同步。")
         self.max_age = timedelta(hours=max_age)
+        # Snapshots published before stock_confirm_hours existed fall back to
+        # the shared STOCK_CONFIRM_HOURS setting.
+        confirm_hours = data.get("stock_confirm_hours")
+        if isinstance(confirm_hours, bool) or not isinstance(confirm_hours, (int, float)) or not 0 < confirm_hours <= 24 * 30:
+            confirm_hours = stock_confirm_hours_from_env()
+        self.stock_confirm = timedelta(hours=float(confirm_hours))
         self.products = {p["slug"]: p for p in data["products"]}
         if len(self.products) != len(data["products"]):
             raise SnapshotUnavailable("报价快照包含重复分类，请等待下一次价格同步。")
@@ -120,21 +131,32 @@ class SnapshotCatalog:
         for row in self.rows:
             self.by_product[row[0]["slug"]].append(row)
 
+    def stock_cutoff(self, now: datetime | None = None) -> datetime:
+        return (now or datetime.now(timezone.utc)) - self.stock_confirm
+
+    def stock_state(self, offer: dict, *, now: datetime | None = None) -> str:
+        """"in_stock" only while the observation is fresh; older in-stock rows are "unconfirmed"."""
+        return stock_state(offer.get("stock_status"), timestamp(offer["observed_at"]), self.stock_cutoff(now))
+
     def matching_rows(self, query: QuoteQuery, *, now: datetime | None = None) -> list[tuple[dict, dict]]:
         """Apply public quote filters before choosing representatives or computing statistics."""
-        cutoff = (now or datetime.now(timezone.utc)) - self.max_age
+        now = now or datetime.now(timezone.utc)
+        cutoff = now - self.max_age
+        stock_cutoff = self.stock_cutoff(now)
         rows = self.by_product.get(query.product, []) if query.product else self.rows
         found = []
         for product, offer in rows:
-            if timestamp(offer["observed_at"]) < cutoff:
+            observed = timestamp(offer["observed_at"])
+            if observed < cutoff:
                 continue
+            available = is_stock_available(offer.get("stock_status"), observed, stock_cutoff)
             if query.brand and product["brand"] != query.brand:
                 continue
             if any(term not in offer["search_text"] for term in query.terms):
                 continue
             if not query.includes_related and not (
                 offer.get("is_comparable") and offer.get("is_trusted_price")
-                and offer.get("stock_status") == "in_stock" and offer.get("currency") == "CNY"
+                and available and offer.get("currency") == "CNY"
             ):
                 continue
             if query.delivery == "account":
@@ -142,9 +164,12 @@ class SnapshotCatalog:
                     continue
             elif query.delivery and offer["delivery_type"] != query.delivery:
                 continue
+            if query.stock == "in_stock" and not available:
+                continue
             if any(wanted and offer.get(field) != wanted for field, wanted in (
                 ("account_access", query.access),
-                ("service_period", query.period), ("stock_status", query.stock), ("currency", query.currency),
+                ("service_period", query.period), ("currency", query.currency),
+                ("stock_status", query.stock if query.stock != "in_stock" else ""),
             )):
                 continue
             if query.warranty == "covered" and offer.get("warranty", "unknown") in ("none", "unknown"):
@@ -162,7 +187,8 @@ class SnapshotCatalog:
     def search(self, query: QuoteQuery, *, now: datetime | None = None) -> list[tuple[dict, dict]]:
         # Keep every quote in the file, and group only after applying the user's filters.
         grouped = {}
-        for row in sorted(self.matching_rows(query, now=now), key=quote_order):
+        stock_cutoff = self.stock_cutoff(now)
+        for row in sorted(self.matching_rows(query, now=now), key=lambda item: quote_order(item, stock_cutoff)):
             offer = row[1]
             key = (row[0]["slug"], offer.get("item_fingerprint") or str(offer["id"]), offer["currency"])
             grouped.setdefault(key, row)
