@@ -2,6 +2,13 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.134] - 2026-12-10
+
+- Introduce a freshness-aware stock confirmation window (`STOCK_CONFIRM_HOURS`, default 3 hours) shared across the API, static snapshot exporter, `SnapshotCatalog`, alerts, and web UI: stale `in_stock` observations now surface as `stock_state="unconfirmed"` (`待确认`, `stock_confirmed=false`) without mutating raw `stock_status`, are excluded from `in_stock_count`, `in_stock=true` filtering, and main/related lowest prices, and sort between fresh stock and sold-out rows.
+- Order expanded same-item shop lists (`_group_offer_ordering`) by confirmed stock -> unconfirmed -> sold out before price, and display each shop's own confirmation timestamp while using the representative offer's `observed_at` (`representative_observed_at`) on group rows.
+- Upgrade search ranking (`catalog.py`, `search_popularity.py`, `public.py`) with 5-tier relevance scoring, negation/upsell title exclusions (`不含X` / `可升级X` / `可充X` / `送X`), automatic demotion of auxiliary products (`verification-*`, `email-*`, cards) for non-auxiliary brand queries, schema-free search click attribution (`q`, `position`) in `UserActionLog.extra_data`, and position-debiased per-query popularity tie-breaking within the same relevance tier.
+- Separate Oracle LDXP browser refreshes onto a dedicated `ldxp` collector lane (`collector-ldxp` service + `ai-price-radar-collector-inventory.timer`) running concurrently beside the HTTP `catalog`/`discovery` worker while keeping KMDian on the main host, add opt-in multi-proxy parallel browser lanes (`--workers`, `--proxy-file`, `collector/compose.ldxp-lanes.yml`, bounded slot profiles, proxy switch budget, and strict `collector_firewall.py --ldxp-proxy-file` egress allowlisting), redact worker keys from `collector-gateway.Caddyfile` logs, and include `-f docker-compose.collector-control.yml` in `docs/QUICK_DEPLOY.md` so API rebuilds never detach from `ai-price-radar_collector_gateway`.
+
 ## [3.9.133] - 2026-12-10
 
 - Expand the mobile App bottom navigation bar to 5 tabs (`报价` / `中转站` / `实验室` / `工具` / `我的`, degrading cleanly to 4 when relay hub is disabled), add the dedicated `/tools` hub page (实用工具 / 行情与动态 / 参考与指南, gated safely for sub-brand sites, indexed in `sitemap.xml`), and hide the redundant top-bar `≡` hamburger button on portrait mobile (`<= 960px` and `min-height: 461px`) while preserving full drawer and login restoration on short landscape viewports (`max-height: 460px`).

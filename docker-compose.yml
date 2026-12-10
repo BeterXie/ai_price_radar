@@ -37,6 +37,7 @@ services:
       BOT_SECRET_ENCRYPTION_KEY: ${BOT_SECRET_ENCRYPTION_KEY:-}
       BOT_SECRET_ENCRYPTION_PREVIOUS_KEYS: ${BOT_SECRET_ENCRYPTION_PREVIOUS_KEYS:-}
       PRIVACY_LOG_RETENTION_DAYS: ${PRIVACY_LOG_RETENTION_DAYS:-90}
+      STOCK_CONFIRM_HOURS: ${STOCK_CONFIRM_HOURS:-3}
       # 价格历史趋势缓存 TTL（秒）；0 关闭缓存。趋势数据只在快照发布时变化。
       PRICE_TREND_CACHE_TTL_SECONDS: ${PRICE_TREND_CACHE_TTL_SECONDS:-3600}
       # 生产必须为 false（preflight 硬性要求）；本地开发可在 .env 中显式开启。
@@ -217,6 +218,7 @@ services:
       INTAKE_WORKER_KEY: ${INTAKE_WORKER_KEY:?INTAKE_WORKER_KEY must be set in .env}
       KMDIAN_API_KEY: ${KMDIAN_API_KEY:-}
       KMDIAN_DETAIL_CACHE_DIR: /data/kmdian-details
+      STOCK_CONFIRM_HOURS: ${STOCK_CONFIRM_HOURS:-3}
     volumes:
       # 只挂载 importer 需要读写的目录，避免整个仓库（含 .env）进入容器。
       - ./pipeline:/workspace/pipeline

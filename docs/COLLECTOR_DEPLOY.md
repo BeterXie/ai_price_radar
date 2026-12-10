@@ -73,3 +73,9 @@
 7. 切换前验证配置、认证拒绝、内网/元数据/跨来源拒绝，以及多个真实店铺 API。
    自动换节点用受控 520 测试验证，不制造上游故障。保留旧配置、systemd drop-in 与 Worker 镜像，
    回滚时恢复原配置、主站版本 pin 和无代理防火墙，再启动原服务。
+
+## LDXP 独立通道与多代理并行刷新（v3.9.134+）
+
+- Oracle `collector/compose.yml` 拆出 `collector-ldxp`（`COLLECTOR_LANES=ldxp`）与 `collector`（`COLLECTOR_LANES=catalog,discovery`），共享 `/data` 与 `/rates`（SQLite 启用 WAL）。非 LDXP 的 16688/HTTP 扫描不再阻塞 LDXP 库存刷新；卡密小店（`kmdian`）仍在主站发布阶段调用官方 API，密钥不进入 Oracle。
+- 主站启用 `COLLECTOR_LDXP_ENABLED=true` 并安装 `ai-price-radar-collector-inventory.timer`（每 5 分钟幂等入队 `ldxp` 通道），同时停用主站旧 `ai-price-radar-inventory.timer`、`ai-price-radar-refresh.timer` 与 `ai-price-radar-discover.timer`。
+- 启用多代理并行刷新时，在 Oracle 写入 `secrets/ldxp-proxies.txt`（root:10001、0640，每行一个已加白 Oracle 出口 IP 的公网 `ip:port`），在防火墙 `ExecStart` / `ExecStartPre` 追加 `--ldxp-proxy-file /opt/pricememo-collector/secrets/ldxp-proxies.txt`，并在 Compose 命令中叠加 `-f compose.ldxp-lanes.yml`。每个代理通道复用固定 `slot-N` 浏览器目录，单通道代理失败最多切换 3 次备用代理后自动降级为直连完成，站点 429 触发全通道立即停机。
