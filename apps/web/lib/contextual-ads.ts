@@ -6,7 +6,8 @@ const SIDRUNE_CLAUDE_DESCRIPTION = "Claude Code · 13 条自营线路 · 开票/
 
 function catalogSponsor(items: AdSlotPublic[], brand: string): AdSlotPublic | undefined {
   const isSidrune = (item: AdSlotPublic) => item.sponsor_name.trim().toLowerCase() === "sidrune ai";
-  const item = items.find((candidate) => brand === "Claude" || !isSidrune(candidate));
+  const allowSidrune = !brand || brand === "Claude";
+  const item = items.find((candidate) => allowSidrune || !isSidrune(candidate));
   if (!item || !isSidrune(item)) return item;
   return {
     ...item,

@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.138] - 2026-12-12
+
+- Allow top sponsor Sidrune AI to render first in the uncategorized `/products` quote directory (`apps/web/lib/contextual-ads.ts`) while keeping Claude pages exclusive to Sidrune AI and preventing Sidrune AI from leaking into other specific brand catalogs (`OpenAI`, `Gemini`, `Grok`, `Cursor`).
+- Add a dedicated full-width VIP strip layout (`apps/web/app/directory.css`, `apps/web/app/globals.css`, `apps/web/app/brand-quotes.css`) for single-card directory sponsors (e.g., `/brands/claude`) and the lead `#1` sponsor in 3+ sponsor groups (e.g., `/products` with Sidrune AI above LLMPort and DStar), preventing orphan grid holes and eliminating toolbar layout shifts when switching brand tabs.
+
 ## [3.9.137] - 2026-12-12
 
 - Upgrade quote directory sponsor prominence (`apps/web/app/directory.css`, `apps/web/app/globals.css`) by removing the monochrome override on `.directory-sponsor .sponsor-compact` so LLMPort, DStar, and Sidrune AI retain their branded backgrounds, accent left bars, and solid CTAs on desktop and mobile quote directories, switching `.directory-sponsor .sponsor-compact` to a full-width stacked headline layout with balanced padding and hover elevation, and adding cohesive dark-mode palettes for LLMPort and DStar disclosure contrast.

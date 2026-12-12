@@ -1304,6 +1304,7 @@ table { font-variant-numeric: tabular-nums; }
 
 .sponsor-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
 .sponsor-group[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.sponsor-group:not([data-count="1"]):not([data-count="2"]) > :first-child { grid-column: 1 / -1; }
 .sponsor-group > div { min-width: 0; container-type: inline-size; }
 .sponsor-group .sponsor-card { height: 100%; }
 .sponsor-group .sponsor-copy p { white-space: normal; }
