@@ -50,13 +50,23 @@ def accepts_source(url: str) -> bool:
     return DETECTOR_SCOPE == 'all' or is_16688(url) == (DETECTOR_SCOPE == '16688')
 
 
-def report_result(path, payload, **kwargs):
+def report_result(path, payload, *, fallback_payload=None, **kwargs):
     try:
         _request(path, payload, **kwargs)
         return True
     except urllib.error.HTTPError as exc:
         if exc.code not in (404, 409, 422):
             raise
+        if exc.code == 422 and fallback_payload is not None and fallback_payload != payload:
+            try:
+                _request(path, fallback_payload, **kwargs)
+                print(f'Detector result downgraded after 422: path={path}', flush=True)
+                return True
+            except urllib.error.HTTPError as fallback_exc:
+                if fallback_exc.code not in (404, 409, 422):
+                    raise
+                print(f'Detector result deferred: path={path} status={fallback_exc.code}', flush=True)
+                return False
         # One stale/rejected result must not abandon the rest of the claim.
         print(f'Detector result deferred: path={path} status={exc.code}', flush=True)
         return False
@@ -166,18 +176,26 @@ def run_once() -> int:
                     task["platform_hint"],
                     **qualification_options,
                 )
+                source_key = str(result.detected_source_key or "")
+                status = result.status
+                failure_reason = str(result.failure_reason or "")[:500]
+                if len(source_key) > 300:
+                    if status == "detected":
+                        status = "validation_failed"
+                        failure_reason = "detected source key exceeds 300 characters"
+                    source_key = ""
                 payload = {
-                    "status": result.status,
+                    "status": status,
                     "attempt_count": task["attempt_count"],
                     "detected_platform": result.detected_platform,
-                    "detected_source_key": result.detected_source_key,
-                    "detected_source_url": result.detected_source_url,
-                    "total_product_count": result.total_product_count,
-                    "ai_product_count": result.ai_product_count,
-                    "sample_products": result.sample_products,
-                    "fingerprints": result.fingerprints,
-                    "confidence_score": result.confidence_score,
-                    "failure_reason": result.failure_reason,
+                    "detected_source_key": source_key,
+                    "detected_source_url": str(result.detected_source_url or "")[:2000],
+                    "total_product_count": result.total_product_count if status == "detected" else 0,
+                    "ai_product_count": result.ai_product_count if status == "detected" else 0,
+                    "sample_products": result.sample_products if status == "detected" else [],
+                    "fingerprints": result.fingerprints if status == "detected" else [],
+                    "confidence_score": result.confidence_score if status == "detected" else 0,
+                    "failure_reason": failure_reason,
                 }
             except OriginCoolingDown as exc:
                 print(f"Candidate lease deferred: {exc}", flush=True)
@@ -196,9 +214,23 @@ def run_once() -> int:
                     "confidence_score": 0,
                     "failure_reason": "candidate qualification failed",
                 }
+            fallback = {
+                "status": "validation_failed",
+                "attempt_count": task["attempt_count"],
+                "detected_platform": "unknown",
+                "detected_source_key": "",
+                "detected_source_url": "",
+                "total_product_count": 0,
+                "ai_product_count": 0,
+                "sample_products": [],
+                "fingerprints": [],
+                "confidence_score": 0,
+                "failure_reason": "candidate result rejected (422)",
+            }
             reported = report_result(
                 f"/api/v1/internal/source-candidates/{task['candidate_id']}/result",
                 payload,
+                fallback_payload=fallback,
                 worker_key=DISCOVERY_WORKER_KEY,
                 header_name="X-Discovery-Worker-Key",
             )

@@ -40,9 +40,18 @@ if [ "$(id -u)" = "0" ]; then
 fi
 chmod 700 "$DATA_DIR" "$DATA_DIR/output" "$DATA_DIR/backups"
 exec 9>"$DATA_DIR/.refresh.lock"
-if ! flock -n 9; then
-  echo "another crawler refresh is already running; this schedule was skipped"
-  exit 0
+if [[ "$MODE" == "inventory" ]]; then
+  if ! flock -n 9; then
+    echo "another crawler refresh is already running; this schedule was skipped"
+    exit 0
+  fi
+else
+  # Scheduled scan/ldxp-only/discover jobs wait for the active inventory batch
+  # so a tight inventory cadence cannot starve newly submitted shops.
+  if ! flock -w "${REFRESH_LOCK_WAIT_SECONDS:-3600}" 9; then
+    echo "crawler refresh lock busy after wait; this schedule was skipped"
+    exit 0
+  fi
 fi
 
 check_background_memory() {

@@ -150,3 +150,48 @@ def test_rejected_result_does_not_abandon_other_claims(monkeypatch):
     assert worker.run_once()==1
     assert calls[-1][0].endswith('/2/result')
     assert len(calls[-1][1]['shop_name'])==120
+
+
+def test_oversized_candidate_key_is_sanitized_and_422_falls_back_to_validation_failed(monkeypatch):
+    from urllib.error import HTTPError
+    calls = []
+    monkeypatch.setattr(worker, "DETECTOR_SCOPE", "other")
+    monkeypatch.setattr(worker, "WORKER_KEY", "")
+    monkeypatch.setattr(worker, "DISCOVERY_WORKER_KEY", "disc-test")
+
+    def request(path, payload, **kwargs):
+        calls.append((path, payload))
+        if path.endswith("/source-candidates/claim"):
+            return [
+                {"candidate_id": 5035, "canonical_url": "https://long.example/" + ("x" * 350), "platform_hint": "unknown", "attempt_count": 3},
+                {"candidate_id": 5036, "canonical_url": "https://poison.example/", "platform_hint": "unknown", "attempt_count": 4},
+            ]
+        if "/5036/result" in path and payload["status"] != "validation_failed":
+            raise HTTPError(path, 422, "unprocessable", None, None)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(worker, "_request", request)
+    monkeypatch.setattr(
+        worker,
+        "qualify_candidate",
+        lambda url, hint: QualificationResult(
+            status="no_match",
+            detected_platform="other",
+            detected_source_key=url,
+            detected_source_url=url,
+            total_product_count=0,
+            ai_product_count=0,
+            sample_products=[],
+            fingerprints=[],
+            confidence_score=0,
+            failure_reason="unsupported",
+        ),
+    )
+    assert worker.run_once() == 2
+    sent_5035 = [p for path, p in calls if path.endswith("/5035/result")]
+    assert len(sent_5035) == 1
+    assert sent_5035[0]["detected_source_key"] == ""
+    sent_5036 = [p for path, p in calls if path.endswith("/5036/result")]
+    assert len(sent_5036) == 2
+    assert sent_5036[1]["status"] == "validation_failed"
+    assert sent_5036[1]["detected_source_key"] == ""

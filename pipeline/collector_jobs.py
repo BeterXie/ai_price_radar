@@ -6,11 +6,11 @@ import json
 import os
 import shutil
 import tempfile
-from datetime import timedelta
+from datetime import timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from common import session_for, utcnow
@@ -22,7 +22,7 @@ from connectors import kmdian
 from publish_catalog import (
     PreparedSource, SourceSpec, _current_snapshot_id, _eligible_publish_sources, _prepare_sources,
     _publish_prepared_sources, approved_dujiao_sources, approved_intake_sources, merge_sources,
-    resolve_intake_shop,
+    publish_sources, resolve_intake_shop,
     load_merchant_sources,
 )
 
@@ -116,6 +116,82 @@ def enqueue(db, kind: str, release: str):
     return {"job_id": job.id, "created": True, "status": job.status, "sources": len(specs)}
 
 
+def _utc_ts(value) -> float:
+    if value is None:
+        return 0.0
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.timestamp()
+
+
+def _maybe_publish_standalone_kmdian(db, result_dir: Path) -> dict | None:
+    """Keep main-host KMDian sync and intake reconciliation moving even when Oracle is offline."""
+    if not os.getenv(kmdian.API_KEY_ENV, "").strip():
+        return None
+    now = utcnow()
+    now_ts = _utc_ts(now)
+    marker = result_dir / ".kmdian_standalone_at"
+    marker_ts = 0.0
+    if marker.is_file():
+        try:
+            marker_ts = float(marker.read_text(encoding="utf-8").strip())
+        except (ValueError, OSError):
+            marker_ts = 0.0
+
+    last_scan_at = db.scalar(
+        select(func.max(CollectorJob.updated_at)).where(
+            CollectorJob.kind == "scan",
+            CollectorJob.status == "published",
+        )
+    )
+    last_sync_ts = max(marker_ts, _utc_ts(last_scan_at))
+
+    pending_intake_ts = 0.0
+    if inspect(db.connection()).has_table("source_intakes"):
+        latest_pending = db.scalar(
+            select(func.max(SourceIntake.updated_at)).where(
+                SourceIntake.source_type == "kmdian",
+                SourceIntake.status.in_(("submitted", "approved")),
+            )
+        )
+        pending_intake_ts = _utc_ts(latest_pending)
+    db.rollback()
+
+    interval_seconds = max(60, int(os.getenv("KMDIAN_STANDALONE_INTERVAL_SECONDS", "3600")))
+    cooldown_seconds = max(30, int(os.getenv("KMDIAN_STANDALONE_COOLDOWN_SECONDS", "120")))
+    due_by_intake = pending_intake_ts > last_sync_ts and (now_ts - marker_ts) >= cooldown_seconds
+    due_by_age = last_sync_ts > 0 and (now_ts - last_sync_ts) >= interval_seconds
+    if not (due_by_intake or due_by_age):
+        return None
+
+    from common import ImportLockUnavailable
+    record_attempt = True
+    try:
+        result = publish_sources(
+            db,
+            [SourceSpec("kmdian", kmdian.API_URL)],
+            source_label="kmdian",
+            carry_forward_current=True,
+            dry_run=False,
+        )
+        return {
+            "published": True,
+            "standalone_kmdian": True,
+            "snapshot_id": result.snapshot_id,
+            "imports": [item.to_dict() for item in result.imports],
+        }
+    except ImportLockUnavailable:
+        record_attempt = False
+        raise
+    finally:
+        if record_attempt:
+            try:
+                result_dir.mkdir(parents=True, exist_ok=True)
+                marker.write_text(f"{_utc_ts(utcnow()):.3f}\n", encoding="utf-8")
+            except OSError:
+                pass
+
+
 def publish_ready(db, result_dir: Path, *, release: str | None = None):
     if not release:
         raise ValueError("collector release is required for publication")
@@ -123,6 +199,9 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                     .order_by(CollectorJob.created_at).with_for_update(skip_locked=True).limit(1))
     if job is None:
         db.rollback()
+        standalone = _maybe_publish_standalone_kmdian(db, result_dir)
+        if standalone is not None:
+            return standalone
         return {"published": False, "reason": "no collected job"}
     identity = job.id
     if release and job.release != release and job.published_snapshot_id is None:

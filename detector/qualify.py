@@ -571,6 +571,15 @@ def _schema_qualify(entry: str, client: PinnedHTTPSClient) -> QualificationResul
     return _schema_result(entry, 0, 0, [], fingerprints)
 
 
+MAX_SOURCE_KEY_LENGTH = 300
+MAX_SOURCE_URL_LENGTH = 2000
+
+
+def _bounded_key(value: str) -> str:
+    text = str(value or "").strip()
+    return text if len(text) <= MAX_SOURCE_KEY_LENGTH else ""
+
+
 def _schema_result(
     entry: str,
     total: int,
@@ -578,6 +587,8 @@ def _schema_result(
     samples: list[dict[str, str]],
     fingerprints: list[str],
 ) -> QualificationResult:
+    if len(entry) > MAX_SOURCE_KEY_LENGTH:
+        return _schema_failure(entry, "detected source key exceeds 300 characters")
     return QualificationResult(
         status="detected",
         detected_platform="schema_org",
@@ -595,8 +606,8 @@ def _schema_failure(entry: str, reason: str) -> QualificationResult:
     return QualificationResult(
         status="validation_failed",
         detected_platform="schema_org",
-        detected_source_key=entry,
-        detected_source_url=entry,
+        detected_source_key="",
+        detected_source_url=str(entry or "")[:MAX_SOURCE_URL_LENGTH],
         total_product_count=0,
         ai_product_count=0,
         sample_products=[],
@@ -624,6 +635,19 @@ def _merchant_qualify(entry: str, client: PinnedHTTPSClient) -> QualificationRes
             continue
         ai_count += 1
         _append_sample(samples, name, url, str(item.get("id") or ""))
+    if len(entry) > MAX_SOURCE_KEY_LENGTH:
+        return QualificationResult(
+            status="validation_failed",
+            detected_platform="merchant_json",
+            detected_source_key="",
+            detected_source_url=str(entry or "")[:MAX_SOURCE_URL_LENGTH],
+            total_product_count=0,
+            ai_product_count=0,
+            sample_products=[],
+            fingerprints=[],
+            confidence_score=0,
+            failure_reason="detected source key exceeds 300 characters",
+        )
     return QualificationResult(
         status="detected",
         detected_platform="merchant_json",
@@ -664,8 +688,8 @@ def qualify_candidate(
             return QualificationResult(
                 status="no_match",
                 detected_platform=platform,
-                detected_source_key=source_key,
-                detected_source_url=source_url,
+                detected_source_key=_bounded_key(source_key),
+                detected_source_url=str(source_url or "")[:MAX_SOURCE_URL_LENGTH],
                 total_product_count=0,
                 ai_product_count=0,
                 sample_products=[],
@@ -677,8 +701,8 @@ def qualify_candidate(
             return QualificationResult(
                 status="no_match",
                 detected_platform="ldxp",
-                detected_source_key=source_key,
-                detected_source_url=source_url,
+                detected_source_key=_bounded_key(source_key),
+                detected_source_url=str(source_url or "")[:MAX_SOURCE_URL_LENGTH],
                 total_product_count=0,
                 ai_product_count=0,
                 sample_products=[],
@@ -699,8 +723,8 @@ def qualify_candidate(
         return QualificationResult(
             status="no_match",
             detected_platform=platform,
-            detected_source_key=source_key,
-            detected_source_url=source_url,
+            detected_source_key=_bounded_key(source_key),
+            detected_source_url=str(source_url or "")[:MAX_SOURCE_URL_LENGTH],
             total_product_count=0,
             ai_product_count=0,
             sample_products=[],
