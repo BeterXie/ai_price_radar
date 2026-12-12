@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.139] - 2026-12-12
+
+- Unify row heights across multi-row quote directory sponsor groups (`apps/web/app/directory.css`) by using the same stacked card structure across rows and enabling `grid-auto-rows: 1fr` on desktop (`>= 640px`) so the lead full-width Sidrune AI card and the LLMPort / DStar cards below match heights exactly across desktop viewport widths.
+- Fix the admin ad-slot edit button appearing unresponsive when scrolled down the 22-row list (`apps/web/components/promo-admin-panel.tsx`) by scrolling the ad editor form into view (`adFormRef.current?.scrollIntoView` + `scroll-mt-24`), focusing the title field (`adTitleRef`), highlighting the active editing row, and updating the `catalog_top` placement hint.
+
 ## [3.9.138] - 2026-12-12
 
 - Allow top sponsor Sidrune AI to render first in the uncategorized `/products` quote directory (`apps/web/lib/contextual-ads.ts`) while keeping Claude pages exclusive to Sidrune AI and preventing Sidrune AI from leaking into other specific brand catalogs (`OpenAI`, `Gemini`, `Grok`, `Cursor`).

@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.139 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，统一桌面端报价目录多行赞助卡片高度（移除首位细条覆盖并启用 `grid-auto-rows: 1fr`，确保首位 Sidrune AI 与下方 LLMPort / DStar 卡片等高对齐），并修复后台「广告栏位」滚动长表后点击编辑按钮表单在顶部视口外展开看似无响应的问题（补齐 `adFormRef` 自动滚入视口、聚焦标题输入及当前行高亮）。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 且命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/products` 上下两行等高对齐及 `/admin` 广告编辑滚动聚焦，确认无异常后再恢复全部既有 systemd timer。
+
 v3.9.138 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，放开不选分类的 `/products` 报价目录将首位赞助商 Sidrune AI 排在第一展示（同时保持 `/brands/claude` 专属 Sidrune AI 且不串入 OpenAI/Gemini 等其他品牌分类），并为单卡目录赞助与三卡组首位赞助新增全宽横条 VIP 排版避免切换品牌抖动与三卡缺口。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 且命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/products`（Sidrune AI 首位 + LLMPort/DStar）、`/brands/claude`（Sidrune AI 专属）、`/brands/openai` 及移动端与深色模式后再恢复全部既有 systemd timer。
 
 v3.9.137 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，仅包含前端报价目录赞助卡视觉强化（移除 `.directory-sponsor .sponsor-compact` 灰白覆盖以保留 LLMPort / DStar / Sidrune AI 品牌色背景、3px 左侧色条与实色 CTA、升级堆叠宽标题排版、补齐 LLMPort 与 DStar 深色模式对比度）。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 不变且部署命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/health`、首页 `application-version`、百度验证文件、`/products`、`/brands/openai`、`/brands/claude`、`/products/chatgpt-plus` 与 `/relays` 的桌面/移动端/深色模式展示后再恢复全部既有 systemd timer。

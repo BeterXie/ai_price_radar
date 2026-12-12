@@ -201,14 +201,18 @@ test("Claude card additions preserve later campaign edits and disabled ad slots"
   assert.deepEqual(await getContextualAds("Claude", "catalog_top"), { feed: undefined, detail: undefined, toolbar: undefined });
 });
 
-test("directory sponsors keep branded themes, stacked full-width headlines, VIP #1 layout, and dark-mode contrast", () => {
+test("directory sponsors keep branded themes, equal row heights, VIP #1 layout, and admin editor scroll reveal", () => {
   const directoryCss = readFileSync(new URL("../app/directory.css", import.meta.url), "utf8");
   const globalsCss = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const promoAdmin = readFileSync(new URL("../components/promo-admin-panel.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(directoryCss, /\.directory-sponsor\s+\.sponsor-compact\s*\{[^}]*background:\s*var\(--subtle\);\s*border:\s*0;/);
   assert.match(directoryCss, /\.directory-sponsor\s+\.sponsor-compact\s+\.sponsor-copy\s+h3\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
   assert.match(directoryCss, /\.directory-sponsor\s+\.sponsor-compact:not\(\[data-sponsor="llmport"\]\):not\(\[data-sponsor="dstar"\]\):not\(\[data-sponsor="sidrune ai"\]\)/);
-  assert.match(directoryCss, /@container\s*\(min-width:\s*680px\)/);
+  assert.match(directoryCss, /\.directory-sponsor\.sponsor-group\s*\{\s*grid-auto-rows:\s*1fr;\s*\}/);
   assert.match(globalsCss, /\.sponsor-group:not\(\[data-count="1"\]\):not\(\[data-count="2"\]\)\s*>\s*:first-child\s*\{\s*grid-column:\s*1\s*\/\s*-1;\s*\}/);
   assert.match(globalsCss, /\[data-theme="dark"\]\s+\.sponsor-card\[data-sponsor="llmport"\]:not\(\.sponsor-banner\)/);
   assert.match(globalsCss, /\[data-theme="dark"\]\s+\.sponsor-card\[data-sponsor="dstar"\]\s+\.sponsor-disclosure/);
+  assert.match(promoAdmin, /adFormRef\.current\?\.scrollIntoView/);
+  assert.match(promoAdmin, /adTitleRef\.current\?\.focus/);
+  assert.match(promoAdmin, /setAdFormOpenCount\(\(count\) => count \+ 1\)/);
 });
