@@ -218,3 +218,8 @@ def test_sync_recovers_unclassified_plus_without_duplicates_or_unhiding_manual_d
         assert db.query(Offer).count() == db.query(OfferHistory).count() == 4
     finally:
         db.close()
+
+
+def test_16688_connector_response_budget_accommodates_large_storefronts():
+    assert platform_16688.MAX_RESPONSE_BYTES == 10 * 1024 * 1024
+    assert platform_16688.MAX_TOTAL_BYTES == 24 * 1024 * 1024

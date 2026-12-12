@@ -84,3 +84,9 @@
 
 - 当使用已加白 Oracle 出口 IP 的公网 IPv4 HTTP 代理池时，将代理列表写入 Oracle `secrets/16688-proxies.txt`（root:10001、0640，每行一个 `ip:port`），在防火墙 `ExecStart` / `ExecStartPre` 使用 `--http-proxy-file /opt/pricememo-collector/secrets/16688-proxies.txt`（私有网段与宿主地址拦截仍在前面生效），并在 Compose 中叠加 `-f compose.16688-pool.yml`。
 - `COLLECTOR_16688_PROXY_POOL_FILE` 仅对官方 16688 域名生效，保持固定数字 IP `CONNECT` 与完整 TLS 证书校验，不发送凭据头；按代理 IP 独立限速（默认 1.0 秒），代理连接失败或 520 仅隔离该代理 30 分钟并切备用代理，403/429 立刻触发全进程共享 15 分钟冷却。配合 `COLLECTOR_HTTP_WORKERS=10`、`COLLECTOR_16688_CACHE=false` 与 30 分钟 `ai-price-radar-collector-scan.timer`，全部 ~564 家 16688 与其余 HTTP 来源约 5 分钟完成一轮实时刷新。
+
+## 主站本机 HTTP 采集回切（v3.9.142+）
+
+- 当独立甲骨文采集节点不可用或希望全部非 LDXP 采集回到主站运行时，可在主站 Compose 命令中追加 `-f docker-compose.collector-local.yml` 启动轻量纯 Python `collector-http` 容器（`collector/Dockerfile.http`，不安装 Playwright，不连接数据库默认网络，仅连接 `detector_control` 与受 `ai-price-radar-detector-egress` 保护的 `detector_egress`）。
+- 预建 `/opt/ai-price-radar-v3/data/collector-http` 与 `/opt/ai-price-radar-v3/data/collector-rates`（属主 `10002:10002`、权限 `0700`），使 `source-detector` 与 `collector-http` 共享 `/rates`（`COLLECTOR_RATE_DIR=/rates`）执行统一 16688 限速与 15 分钟 403/429 冷却。
+- 主站 `.env` 设置 `DETECTOR_16688_ON_ORACLE=false`、`DETECTOR_SCOPE=all`，清空 `COLLECTOR_RELEASE`（跟随仓库 `VERSION`），保持 `COLLECTOR_ENABLED=true`、`COLLECTOR_LDXP_ENABLED=false`，停用 `ai-price-radar-collector-tunnel.service`；既有的 `collector-scan.timer`、`collector-discover.timer`、`collector-publish.timer` 与主站 LDXP 刷新定时器继续无缝工作。

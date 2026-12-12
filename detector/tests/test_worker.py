@@ -107,8 +107,8 @@ def test_oracle_candidate_qualification_receives_full_network_budget(monkeypatch
     monkeypatch.setattr(worker,'_request',request)
     def qualify(url,hint,*,client):
         assert 59 < client.deadline-time.monotonic() <= 60 and client.request_timeout==20
-        assert client.max_response_bytes == 5 * 1024 * 1024
-        assert client.remaining_bytes == 20 * 1024 * 1024
+        assert client.max_response_bytes == 10 * 1024 * 1024
+        assert client.remaining_bytes == 24 * 1024 * 1024
         return QualificationResult('no_match','16688',url,url,0,0,[],[],90)
     monkeypatch.setattr(worker,'qualify_candidate',qualify)
     assert worker.run_once()==1
@@ -121,10 +121,10 @@ def test_official_large_shop_budget_does_not_expand_untrusted_source_limits(monk
         calls.append(kwargs)
         if 'client' in kwargs:
             client=kwargs['client']
-            # The observed AISO listing is 4,446,090 bytes; qualification may
-            # read it again after resolving the merchant identity.
-            assert 4_446_090 < client.max_response_bytes <= 5 * 1024 * 1024
-            assert client.remaining_bytes == 20 * 1024 * 1024
+            # Large 16688 storefronts (e.g. S531753 at 6.18 MiB) need up to 10 MiB;
+            # untrusted non-16688 sources must keep the default 1 MiB limit.
+            assert 6_479_189 < client.max_response_bytes <= 10 * 1024 * 1024
+            assert client.remaining_bytes == 24 * 1024 * 1024
         return 'checked'
     monkeypatch.setattr(worker,'probe_source',probe)
     assert worker._probe_with_timeout('https://www.16688.store/shop/S440585') == 'checked'

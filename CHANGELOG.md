@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.142] - 2026-12-12
+
+- Add a lightweight, isolated main-host HTTP collector option (`collector/Dockerfile.http`, `docker-compose.collector-local.yml`, `collector/worker.py`, `crawler/ldxp/ldxp_gpt_crawler.py`) so `16688` and all non-LDXP sources (`acg_faka`, `dujiao_next`, `schema_org`, `woocommerce`, `merchant_json`) plus HTTP discovery can run directly on the main production host without Playwright, PostgreSQL network access, or `.refresh.lock` contention with LDXP browser scans, while sharing `/rates` (`COLLECTOR_RATE_DIR`) with `source-detector` for unified 2-second direct-IP pacing and 15-minute 403/429 cooldowns.
+- Raise the official `16688` per-response size budget from `5 MiB` to `10 MiB` (`24 MiB` task budget) in `detector/worker.py` and `pipeline/connectors/platform_16688.py` so large `16688` storefronts (such as `S531753` at `6.18 MiB`) pass safety detection and collection while untrusted non-16688 sources retain the strict `1 MiB` default.
+- Allow partial non-LDXP collector publications (`pipeline/publish_catalog.py`) to cross intervening standalone `kmdian` carry-forward snapshots whenever `kmdian` is freshly included in the publishing batch, preventing hourly main-host KMDian syncs from fencing long single-IP `16688` batches.
+
 ## [3.9.141] - 2026-12-12
 
 - Fix infinite HTTP 422 retry loop in `source-detector` (`detector/qualify.py`, `detector/worker.py`) when discovery candidates have canonical URLs longer than 300 characters: never emit oversized `detected_source_key` on `no_match`/`validation_failed`, cap URL/reason fields, and downgrade any remaining 422 candidate rejection once to `validation_failed` instead of looping indefinitely.
