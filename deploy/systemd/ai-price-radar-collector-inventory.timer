@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the Oracle LDXP stock-refresh lane busy
+# Enqueue is idempotent: while an LDXP batch is queued, collecting or publishing,
+# this returns the active batch instead of creating another.
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+Persistent=true
+Unit=ai-price-radar-collector-inventory.service
+
+[Install]
+WantedBy=timers.target

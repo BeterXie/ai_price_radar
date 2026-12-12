@@ -2,6 +2,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.services.catalog import clear_current_snapshot_cache, clear_price_trend_cache
+from app.services.search_popularity import clear_search_popularity_cache
 
 _TEST_BOT_ENCRYPTION_KEY = "test-bot-encryption-key-32-bytes-min"
 
@@ -16,9 +17,11 @@ def _isolated_catalog_caches():
     """
     clear_price_trend_cache()
     clear_current_snapshot_cache()
+    clear_search_popularity_cache()
     yield
     clear_price_trend_cache()
     clear_current_snapshot_cache()
+    clear_search_popularity_cache()
 
 
 @pytest.fixture(autouse=True)

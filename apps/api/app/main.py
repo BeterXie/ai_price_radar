@@ -20,7 +20,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.133"
+VERSION = "3.9.139"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 

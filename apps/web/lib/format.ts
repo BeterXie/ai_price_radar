@@ -47,6 +47,7 @@ export function relativeTime(value: string | null, now = Date.now()) {
 export function stockLabel(status: string) {
   return ({
     in_stock: "有货",
+    unconfirmed: "待确认",
     out_of_stock: "缺货",
     unavailable: "不可用",
     unknown: "库存未知",

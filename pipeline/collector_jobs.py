@@ -67,6 +67,14 @@ def enqueue(db, kind: str, release: str):
         CollectorJob.status.in_(("queued", "collected", "running", "receiving", "retry")),
         CollectorJob.published_snapshot_id.is_(None)).values(status="failed", active_lane=None, lease_token="", error="collector release retired"))
     lane = "discovery" if kind == "discover" else "catalog"
+    ldxp_enabled = os.getenv('COLLECTOR_LDXP_ENABLED', 'true').casefold() in {'1','true','yes','on'}
+    if kind == "inventory":
+        # LDXP browser refreshes run on their own lane beside the slow HTTP catalog
+        # scan; catalog scans then leave LDXP to this lane (never an older export).
+        if not ldxp_enabled:
+            db.commit()
+            return {'created': False, 'status': 'empty', 'reason': 'LDXP collection is disabled'}
+        lane = "ldxp"
     if kind == 'scan':
         db.execute(update(CollectorJob).where(CollectorJob.status.in_(("published", "failed")),
             CollectorJob.followup_kind == 'scan').values(followup_kind=''))
@@ -77,16 +85,14 @@ def enqueue(db, kind: str, release: str):
         db.commit()
         return {"job_id": active.id, "created": False, "status": active.status}
     specs = []
-    if kind != "discover":
-        if os.getenv('COLLECTOR_LDXP_ENABLED', 'true').casefold() in {'1','true','yes','on'}:
-            specs.append(SourceSpec("ldxp", "/data/ldxp_crawler.db"))
-        if kind == "scan":
-            specs += approved_intake_sources(db, now=now)
-        specs = merge_sources(specs)
-        specs = _eligible_publish_sources(db, specs, now=now)[0]
-        if not specs and kind == 'inventory':
+    if kind == "inventory":
+        specs = _eligible_publish_sources(db, [SourceSpec("ldxp", "/data/ldxp_crawler.db")], now=now)[0]
+        if not specs:
             db.commit()
             return {'created':False, 'status':'empty', 'reason':'no approved sources'}
+    elif kind == "scan":
+        specs = merge_sources(approved_intake_sources(db, now=now))
+        specs = _eligible_publish_sources(db, specs, now=now)[0]
     manifest = []
     for spec in specs:
         row = {"connector": spec.connector, "source": spec.source, "intake_ids": list(spec.intake_ids)}
@@ -166,6 +172,12 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
     kind, raw_sources = job.kind, job.sources
     preserve_local_ldxp = kind == 'scan' and not any(spec.connector == 'ldxp' for spec in specs)
     expected_snapshot = job.baseline_snapshot_id
+    ldxp_refresh = kind == 'inventory' and bool(specs) and all(spec.connector == 'ldxp' for spec in specs)
+    if ldxp_refresh:
+        # The LDXP lane is serial and catalog scans carry LDXP forward unchanged, so
+        # this export is newer than any LDXP data in the current snapshot: rebase on it
+        # and label it like the independent LDXP publication catalog scans may cross.
+        expected_snapshot = _current_snapshot_id(db)
     if any(spec.connector != 'ldxp' and not spec.intake_ids for spec in specs):
         job.status, job.active_lane, job.error = "failed", None, "source has no authoritative intake approval"
         db.commit()
@@ -200,7 +212,7 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                         [SourceSpec("kmdian", kmdian.API_URL)], platform_directory,
                     ))
             result = _publish_prepared_sources(db, prepared, [], expected_snapshot_id=expected_snapshot,
-                expected_intakes=selected, source_label="collector:" + identity,
+                expected_intakes=selected, source_label="ldxp" if ldxp_refresh else "collector:" + identity,
                 carry_forward_current=kind == "inventory", dry_run=False, started_at=utcnow(), collector_job_id=identity,
                 preserve_local_ldxp=preserve_local_ldxp,
                 before_import=lambda active_prepared: validate_batch_identity(db, active_prepared))

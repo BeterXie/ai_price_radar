@@ -1,0 +1,18 @@
+# Optional 16688-only IP-whitelisted HTTP proxy pool + concurrent HTTP collection.
+# Requires secrets/16688-proxies.txt (root:10001, 0640, one public ip:port per line) and
+# collector_firewall.py --http-proxy-file /opt/pricememo-collector/secrets/16688-proxies.txt.
+services:
+  collector:
+    environment:
+      COLLECTOR_16688_PROXY_POOL_FILE: /secrets/16688-proxies.txt
+      COLLECTOR_16688_CACHE: "false"
+      COLLECTOR_HTTP_WORKERS: ${COLLECTOR_HTTP_WORKERS:-10}
+      COLLECTOR_16688_POOL_INTERVAL: ${COLLECTOR_16688_POOL_INTERVAL:-1.0}
+    volumes:
+      - ./secrets/16688-proxies.txt:/secrets/16688-proxies.txt:ro
+  detector:
+    environment:
+      COLLECTOR_16688_PROXY_POOL_FILE: /secrets/16688-proxies.txt
+      COLLECTOR_16688_POOL_INTERVAL: ${COLLECTOR_16688_POOL_INTERVAL:-1.0}
+    volumes:
+      - ./secrets/16688-proxies.txt:/secrets/16688-proxies.txt:ro

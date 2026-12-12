@@ -26,13 +26,28 @@ def runtime(tmp_path, monkeypatch):
     db.close()
 
 
-def test_scheduler_deduplicates_active_catalog_but_allows_discovery(runtime):
+def test_scheduler_deduplicates_each_lane_and_runs_ldxp_beside_catalog(runtime):
     db, _ = runtime
-    first = enqueue(db, 'inventory', 'test')
-    second = enqueue(db, 'scan', 'test')
+    scan = enqueue(db, 'scan', 'test')
+    duplicate_scan = enqueue(db, 'scan', 'test')
+    inventory = enqueue(db, 'inventory', 'test')
+    duplicate_inventory = enqueue(db, 'inventory', 'test')
     discovery = enqueue(db, 'discover', 'test')
-    assert first['created'] and not second['created'] and first['job_id'] == second['job_id']
-    assert discovery['created'] and discovery['job_id'] != first['job_id']
+    assert scan['created'] and not duplicate_scan['created'] and scan['job_id'] == duplicate_scan['job_id']
+    assert inventory['created'] and not duplicate_inventory['created'] and inventory['job_id'] == duplicate_inventory['job_id']
+    assert len({scan['job_id'], inventory['job_id'], discovery['job_id']}) == 3
+    lanes = {db.get(CollectorJob, item['job_id']).active_lane for item in (scan, inventory, discovery)}
+    assert lanes == {'catalog', 'ldxp', 'discovery'}
+    assert [s['connector'] for s in db.get(CollectorJob, inventory['job_id']).sources] == ['ldxp']
+    assert all(s['connector'] != 'ldxp' for s in db.get(CollectorJob, scan['job_id']).sources)
+
+
+def test_ldxp_lane_is_not_created_when_ldxp_collection_is_disabled(runtime, monkeypatch):
+    db, _ = runtime
+    monkeypatch.setenv('COLLECTOR_LDXP_ENABLED', 'false')
+    result = enqueue(db, 'inventory', 'test')
+    assert result['created'] is False and result['status'] == 'empty'
+    assert not list(db.scalars(select(CollectorJob)))
 
 
 def test_partial_migration_omits_ldxp_from_oracle_manifest(runtime, monkeypatch):
@@ -281,8 +296,9 @@ def test_new_release_retires_queued_old_release_and_scan_is_not_starved(runtime)
     old=enqueue(db,'inventory','old')
     new=enqueue(db,'inventory','new')
     assert new['created'] and old['job_id'] != new['job_id']
-    enqueue(db,'scan','new')
-    assert db.get(CollectorJob,new['job_id']).followup_kind=='scan'
+    assert db.get(CollectorJob,old['job_id']).status=='failed'
+    scan=enqueue(db,'scan','new')
+    assert scan['created'] and scan['job_id'] != new['job_id']
 
 
 def test_baseline_is_saved_before_any_remote_collection(runtime):
@@ -334,12 +350,30 @@ def test_snapshot_advanced_during_collection_rejects_stale_batch(runtime):
     db.add(first)
     db.commit()
     job = write_job_bundle(db, directory, ldxp_record())
+    # A batch that does not rebase (a catalog-lane batch carrying LDXP from an older
+    # release) must not overwrite a newer catalog.
+    job.kind, job.active_lane = 'scan', 'catalog'
     db.add(CatalogSnapshot(published_at=datetime.now(timezone.utc)))
     db.commit()
     with pytest.raises(RuntimeError, match='catalog changed'):
         publish_ready(db, directory, release='test')
     assert db.get(CollectorJob, job.id).status == 'failed'
     assert len(list(db.scalars(select(CatalogSnapshot)))) == 2
+
+
+def test_ldxp_lane_refresh_rebases_over_a_catalog_publication(runtime):
+    db, directory = runtime
+    db.add(CatalogSnapshot(published_at=datetime.now(timezone.utc)))
+    db.commit()
+    job = write_job_bundle(db, directory, ldxp_record())
+    intervening = CatalogSnapshot(published_at=datetime.now(timezone.utc), source='collector:other')
+    db.add(intervening)
+    db.commit()
+    result = publish_ready(db, directory, release='test')
+    assert result['published'] is True
+    snapshot = db.get(CatalogSnapshot, result['snapshot_id'])
+    assert snapshot.id > intervening.id and snapshot.source == 'ldxp'
+    assert db.get(CollectorJob, job.id).status == 'published'
 
 
 def test_cross_platform_collision_in_same_batch_is_rejected(runtime, tmp_path):
@@ -371,7 +405,7 @@ def test_legacy_approval_migration_is_idempotent_and_preserves_disabled_sources(
     assert import_legacy_approvals(db, legacy, config)['imported_approvals'] == 0
     result = enqueue(db, 'scan', 'test')
     job = db.get(CollectorJob, result['job_id'])
-    assert len(job.sources) == 3
+    assert len(job.sources) == 2 and all(source['connector'] != 'ldxp' for source in job.sources)
     assert all(spec['intake_ids'] for spec in job.sources if spec['connector'] != 'ldxp')
     assert not any('disabled.example' in spec['source'] for spec in job.sources)
 

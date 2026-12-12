@@ -61,8 +61,10 @@ def build_alert_report(snapshot: dict, events: list[Any], *, previous_prices: di
     team = []
     for product in snapshot["products"]:
         for offer in product["offers"]:
+            # stock_state (snapshots since STOCK_CONFIRM_HOURS) excludes stale
+            # in-stock observations (库存待确认) from alerts.
             if (offer["price"] is None or Decimal(str(offer["price"])) <= 0
-                    or offer["stock_status"] != "in_stock"
+                    or offer.get("stock_state", offer["stock_status"]) != "in_stock"
                     or (offer.get("stock_count") is not None and offer["stock_count"] <= 0)):
                 continue
             price = Decimal(str(offer["price"]))

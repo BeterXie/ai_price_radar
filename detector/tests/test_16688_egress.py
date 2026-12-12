@@ -133,3 +133,69 @@ def test_slow_connect_headers_are_cut_off_at_absolute_deadline(proxy):
         assert time.monotonic()-start<.8
     finally:
         done.set();client.close();thread.join(timeout=1)
+
+
+def test_proxy_pool_uses_pinned_ip_connect_rotates_and_isolates_non_16688(tmp_path, monkeypatch):
+    egress.reset_pool_state()
+    pacing.reset_lane_pacing()
+    pool_file = tmp_path / 'proxies.txt'
+    pool_file.write_text('# comment\n93.184.216.34:8800\n93.184.216.35:8800\n', encoding='utf-8')
+    monkeypatch.delenv('COLLECTOR_16688_PROXY_KEY_FILE', raising=False)
+    monkeypatch.setenv('COLLECTOR_16688_PROXY_POOL_FILE', str(pool_file))
+    monkeypatch.setenv('COLLECTOR_RATE_DIR', str(tmp_path))
+    try:
+        assert egress.settings_for('www.kmdian.com') is None
+        first = egress.settings_for('www.16688.com.cn')
+        second = egress.settings_for('www.16688.store')
+        assert first is not None and second is not None
+        assert (first.host, first.port) == ('93.184.216.34', 8800)
+        assert (second.host, second.port) == ('93.184.216.35', 8800)
+        assert first.authorization == ''
+
+        # Verify CONNECT targets pinned numeric IP without Proxy-Authorization and verifies original TLS name.
+        calls, sent, tls_names = [], [], []
+        responses = iter([b'HTTP/1.1 200 Connection established\r\n\r\n',
+                          b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}'])
+        class Socket:
+            def settimeout(self, *_): pass
+            def sendall(self, data): sent.append(data)
+            def makefile(self, *_, **__): return io.BytesIO(next(responses))
+            def close(self): pass
+        class TLS:
+            def wrap_socket(self, raw, server_hostname): tls_names.append(server_hostname); return raw
+        client = PinnedHTTPSClient(
+            resolver=lambda *_, **__: [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('43.159.98.84', 443))],
+            connector=lambda address, **_: calls.append(address) or Socket(),
+            ssl_context=TLS(),
+        )
+        res = client.get('https://www.16688.com.cn/shopApi/shop/detail', accept='application/json')
+        assert res.status == 200
+        assert calls == [('93.184.216.34', 8800)]
+        assert sent[0].startswith(b'CONNECT 43.159.98.84:443 HTTP/1.1\r\n')
+        assert b'Proxy-Authorization' not in sent[0]
+        assert tls_names == ['www.16688.com.cn']
+
+        # Quarantine first proxy via rotate() -> subsequent selection skips quarantined IP.
+        assert egress.rotate(first, time.monotonic() + 5, allow_switch=True) is True
+        picked = egress.settings_for('www.16688.com.cn')
+        assert picked is not None and picked.pool_entry == '93.184.216.35:8800'
+        # Quarantine last remaining proxy -> rotate returns False and next selection marks exhausted.
+        assert egress.rotate(picked, time.monotonic() + 5, allow_switch=True) is False
+        exhausted = egress.settings_for('www.16688.com.cn')
+        assert exhausted is not None and exhausted.host == ''
+    finally:
+        egress.reset_pool_state()
+        pacing.reset_lane_pacing()
+
+
+def test_proxy_pool_rejects_private_or_malformed_entries(tmp_path, monkeypatch):
+    egress.reset_pool_state()
+    monkeypatch.setenv('COLLECTOR_RATE_DIR', str(tmp_path))
+    for bad in ('127.0.0.1:8800\n', '169.254.169.254:80\n', 'not-a-proxy\n', ''):
+        bad_file = tmp_path / 'bad.txt'
+        bad_file.write_text(bad, encoding='utf-8')
+        monkeypatch.setenv('COLLECTOR_16688_PROXY_POOL_FILE', str(bad_file))
+        egress.reset_pool_state()
+        with pytest.raises(ValueError):
+            egress.settings_for('www.16688.com.cn')
+    egress.reset_pool_state()

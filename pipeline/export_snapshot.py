@@ -19,6 +19,9 @@ from app.services.catalog_vocabulary import (
     BRAND_GROUPS, account_access, normalize_search, product_search_aliases,
 )
 from app.services.source_platform import public_source_platform
+from app.services.stock_state import (
+    is_stock_available, stock_confirm_cutoff, stock_confirm_hours_from_env, stock_rank, stock_state,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +263,10 @@ def _export_public_snapshot(
     now_utc = datetime.now(timezone.utc)
     published_dt = _as_utc(snapshot.published_at or snapshot.created_at) or now_utc
     fresh_cutoff = _fresh_cutoff(published_dt)
+    # In-stock observations older than STOCK_CONFIRM_HOURS at publication are
+    # 库存待确认: listed, but excluded from stock counts and lowest prices.
+    stock_confirm_hours = stock_confirm_hours_from_env()
+    stock_cutoff = stock_confirm_cutoff(stock_confirm_hours, published_dt)
     age_hours = (now_utc - published_dt).total_seconds() / 3600.0
     is_stale = age_hours > 2.0
 
@@ -301,7 +308,8 @@ def _export_public_snapshot(
 
         in_stock_rows = [
             r for r in rows
-            if r[0].stock_status == "in_stock" and r[0].price is not None and r[0].price > 0
+            if is_stock_available(r[0].stock_status, _as_utc(r[0].observed_at), stock_cutoff)
+            and r[0].price is not None and r[0].price > 0
         ]
         in_stock_count = len(in_stock_rows)
         total_in_stock_count += in_stock_count
@@ -367,11 +375,11 @@ def _export_public_snapshot(
 
         def offer_sort_key(item):
             offer, shop, _ = item
-            is_stock = 0 if offer.stock_status == "in_stock" else 1
+            observed = _as_utc(offer.observed_at) or published_dt
+            is_stock = stock_rank(offer.stock_status, observed, stock_cutoff)
             is_comp = 0 if offer.is_comparable else 1
             price_val = float(offer.price) if offer.price is not None else 999999.0
             currency = (offer.currency or "CNY").upper()
-            observed = _as_utc(offer.observed_at) or published_dt
             return (is_stock, is_comp, currency != "CNY", currency, offer.price is None,
                     price_val, -observed.timestamp(), offer.id)
 
@@ -381,6 +389,7 @@ def _export_public_snapshot(
             # Reuse the same trusted set the aggregate metrics were computed from
             # so summary and detail can never disagree.
             is_trusted = offer.id in trusted_offer_ids
+            offer_stock_state = stock_state(offer.stock_status, _as_utc(offer.observed_at) or published_dt, stock_cutoff)
             public_offers.append({
                 "id": offer.id,
                 "shop_token": shop.token,
@@ -391,6 +400,8 @@ def _export_public_snapshot(
                 "price": float(offer.price) if offer.price is not None else None,
                 "currency": (offer.currency or "CNY").upper(),
                 "stock_status": offer.stock_status,
+                "stock_state": offer_stock_state,
+                "stock_confirmed": offer_stock_state == "in_stock",
                 "stock_count": offer.stock_count,
                 "click_count": int(offer.click_count or 0),
                 "delivery_type": offer.delivery_type,
@@ -446,6 +457,7 @@ def _export_public_snapshot(
         "schema_version": "price-radar.v1",
         "search_schema_version": 1,
         "stale_offer_hours": (published_dt - fresh_cutoff).total_seconds() / 3600,
+        "stock_confirm_hours": stock_confirm_hours,
         "snapshot_id": str(snapshot_id),
         "generated_at": (_as_utc(snapshot.created_at) or now_utc).isoformat(),
         "published_at": published_dt.isoformat(),

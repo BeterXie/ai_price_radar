@@ -30,9 +30,12 @@ from ..schemas import (
 from .catalog import (
     PRICE_CURRENCY,
     _as_utc,
+    _available,
+    _available_sql,
     _base_public_offer_query,
     _engine_cache_key,
     _shop_signals_cache,
+    _stock_cutoff,
     get_current_snapshot,
 )
 from .pricing import low_price_warning
@@ -137,6 +140,7 @@ def _current_offers(db: Session, shop: Shop, snapshot: CatalogSnapshot | None) -
             Offer.currency,
             Offer.price,
             Offer.stock_status,
+            Offer.observed_at,
             Offer.is_comparable,
             Offer.warranty,
             Offer.auto_delivery,
@@ -167,7 +171,7 @@ def _market_medians(db: Session, snapshot: CatalogSnapshot | None, product_ids: 
             Offer.product_id.in_(sorted(product_ids)),
             Shop.status != "closed",
             Offer.is_comparable.is_(True),
-            Offer.stock_status == "in_stock",
+            _available_sql(_stock_cutoff(db, snapshot)),
             Offer.price > 0,
         )
         .with_only_columns(
@@ -330,9 +334,10 @@ def compute_shop_trust_signals(
         offer_sample_size=offer_total,
     )
 
+    stock_cutoff = _stock_cutoff(db, snapshot)
     comparable = [
         row for row in current
-        if row.is_comparable and row.stock_status == "in_stock" and row.price is not None and row.price > 0
+        if row.is_comparable and _available(row, stock_cutoff) and row.price is not None and row.price > 0
     ]
     medians = _market_medians(db, snapshot, {int(row.product_id) for row in comparable})
     flagged = sum(

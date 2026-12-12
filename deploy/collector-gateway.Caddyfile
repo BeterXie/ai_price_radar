@@ -1,3 +1,20 @@
+{
+    # Proxy error entries include request headers; never write worker keys to logs.
+    log default {
+        output stderr
+        format filter {
+            wrap json
+            fields {
+                request>headers>X-Collector-Worker-Key delete
+                request>headers>X-Detector-Worker-Key delete
+                request>headers>X-Intake-Worker-Key delete
+                request>headers>X-Discovery-Worker-Key delete
+                request>headers>Authorization delete
+            }
+        }
+    }
+}
+
 :8080 {
     @result {
         method PUT

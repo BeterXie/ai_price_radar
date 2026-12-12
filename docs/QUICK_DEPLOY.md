@@ -1,5 +1,17 @@
 # 生产快速部署
 
+v3.9.139 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，统一桌面端报价目录多行赞助卡片高度（移除首位细条覆盖并启用 `grid-auto-rows: 1fr`，确保首位 Sidrune AI 与下方 LLMPort / DStar 卡片等高对齐），并修复后台「广告栏位」滚动长表后点击编辑按钮表单在顶部视口外展开看似无响应的问题（补齐 `adFormRef` 自动滚入视口、聚焦标题输入及当前行高亮）。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 且命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/products` 上下两行等高对齐及 `/admin` 广告编辑滚动聚焦，确认无异常后再恢复全部既有 systemd timer。
+
+v3.9.138 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，放开不选分类的 `/products` 报价目录将首位赞助商 Sidrune AI 排在第一展示（同时保持 `/brands/claude` 专属 Sidrune AI 且不串入 OpenAI/Gemini 等其他品牌分类），并为单卡目录赞助与三卡组首位赞助新增全宽横条 VIP 排版避免切换品牌抖动与三卡缺口。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 且命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/products`（Sidrune AI 首位 + LLMPort/DStar）、`/brands/claude`（Sidrune AI 专属）、`/brands/openai` 及移动端与深色模式后再恢复全部既有 systemd timer。
+
+v3.9.137 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，仅包含前端报价目录赞助卡视觉强化（移除 `.directory-sponsor .sponsor-compact` 灰白覆盖以保留 LLMPort / DStar / Sidrune AI 品牌色背景、3px 左侧色条与实色 CTA、升级堆叠宽标题排版、补齐 LLMPort 与 DStar 深色模式对比度）。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 不变且部署命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/health`、首页 `application-version`、百度验证文件、`/products`、`/brands/openai`、`/brands/claude`、`/products/chatgpt-plus` 与 `/relays` 的桌面/移动端/深色模式展示后再恢复全部既有 systemd timer。
+
+v3.9.136 无数据库结构迁移，包含两项采集频率提速改动（含 v3.9.135）：（1）主站大陆 IP 零滑块 LDXP 刷新将 `inventory` 默认批次由 25 提到 150、`ai-price-radar-inventory.timer` 改为 `OnUnitInactiveSec=2m`（~70 分钟完成全部 ~442 家有命中店铺全量刷新），`ai-price-radar-refresh.timer` 调至每 6 小时；（2）Oracle 16688 与非 LDXP 采集新增 `COLLECTOR_16688_PROXY_POOL_FILE`（已加白公开 IPv4 代理池，保持固定 IP CONNECT、完整 TLS 校验证书与官方域名隔离）、分代理 IP 限速与全局 403/429 冷却、`COLLECTOR_HTTP_WORKERS` 并发 HTTP 采集、`COLLECTOR_16688_CACHE_SECONDS` 可配置缓存、`collector/compose.16688-pool.yml`、`collector_firewall.py --http-proxy-file` 与 30 分钟 `ai-price-radar-collector-scan.timer`。主站按标准流程重建 `api`、`source-detector`、`web`、`importer`、`crawler`（因 `shared_http/` 有变更），安装更新后的 systemd timer，并等当前 Oracle 批次发布后同步切换 Oracle 至 `COLLECTOR_RELEASE=3.9.136`（启用 `compose.16688-pool.yml` 与 `--http-proxy-file`）。
+
+v3.9.135 无数据库结构迁移及 `crawler/`、`pipeline/`、`collector/` 逻辑变更，优化主站大陆 IP 零滑块 LDXP 库存刷新节奏：`scripts/refresh_remote.sh` 的 `inventory` 批次上限从固定 25 家改为 `${INVENTORY_SCAN_LIMIT:-150}`，`ai-price-radar-inventory.timer` 改为 `OnUnitInactiveSec=2m` 连续轮询（`TimeoutStartSec=90m`，~70 分钟完成全部 ~442 家有命中店铺全量刷新），`ai-price-radar-refresh.timer` 调整为每 6 小时扫描未命中/新候选（`00/6:15:00`）以消除刷新锁争抢。主站按标准流程部署并安装更新后的 `ai-price-radar-inventory.{service,timer}` 与 `ai-price-radar-refresh.timer`；Oracle 非 LDXP 采集节点继续保持 `COLLECTOR_RELEASE=3.9.134` 与 `COLLECTOR_LDXP_ENABLED=false`（仅启动 `collector`、`detector`、`egress`、`egress-gateway`）。
+
+v3.9.134 无数据库结构迁移，包含两块同步上线内容：（1）公开目录与前端：引入 `STOCK_CONFIRM_HOURS`（默认 3 小时）库存确认窗口将超时未确认现货标为 `待确认`（不计入有货数与主最低价）、同款展开店铺列表按有货优先再按价格排序并展示单店确认时间、搜索 5 层相关度排序（过滤否定/附赠语境、品牌词降权辅助商品）以及按搜索词+位置纠偏的同层点击权重；（2）采集与网关：`collector-gateway.Caddyfile` 过滤 Worker 密钥日志、发布命令统一包含 `-f docker-compose.collector-control.yml`、拆分 Oracle `ldxp` 独立采集通道（`collector-ldxp` 与 `ai-price-radar-collector-inventory.timer`）并支持多代理并行刷新（`collector/compose.ldxp-lanes.yml` 与 `collector_firewall.py --ldxp-proxy-file`），卡密小店仍留主站。主站按标准流程重建 `api`、`source-detector`、`web`、`importer`、`collector-gateway` 并确认 `api` 位于 `ai-price-radar_collector_gateway`；Oracle 同步更新至 `COLLECTOR_RELEASE=3.9.134`、迁入 `ldxp_crawler.db` 并在完成人机验证后启用 `COLLECTOR_LDXP_ENABLED=true` 与 `ai-price-radar-collector-inventory.timer`、停用主站旧 `inventory`/`refresh`/`discover` 定时器。
+
 v3.9.133 无数据库结构迁移及 `crawler/`、`shared_http/` 变更，上线移动端底部 5 Tab（新增「工具」与 `/tools` 聚合页）、竖屏隐藏顶栏 `≡` 折叠菜单、移动端 3 行紧凑报价卡片重构、公开目录与快照过滤 `price <= 0` 报价，以及商品分类规则修复与 `reclassify_account_offers.py --include-manual` 选项。按标准流程暂停定时器、备份回滚点并重建 `api`、`source-detector`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变）；切换服务并核验 `/health` 与首页 `application-version` 后，使用新 `api` 镜像运行 `scripts/reclassify_account_offers.py --published-only` 预览并按核对结果重分类在售商品、同步刷新公开快照，确认公网无 `¥0.00` 报价且移动端 5 Tab、`/tools` 与 3 行报价卡正常渲染后恢复全部既有 systemd timer。
 
 v3.9.132 无数据库迁移、`pipeline/`、`crawler/` 或 `shared_http/` 变更，隐藏移动端 `/relays` 顶部冗余的 6 行商品品牌切换区（桌面端保留不变），让中转站内容首屏直出。按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db`、保持既有 `COLLECTOR_RELEASE` 不变），切换后验证 `/health`、首页 `application-version`、百度验证文件及移动端与桌面端 `/relays` 渲染，确认无异常后恢复全部既有 systemd timer。
@@ -237,7 +249,8 @@ sha256sum "$STAGING/apps/web/public/$BAIDU_FILE"
 
 ```bash
 cd /opt/ai-price-radar-v3
-COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml"
+# collector-control 必须保留：缺少它重建 API 时会把 API 移出采集网关网络，Oracle 领取全部 502（2026-12-09 事故）。
+COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml -f docker-compose.collector-control.yml"
 
 $COMPOSE build api source-detector web
 $COMPOSE build importer
@@ -442,6 +455,9 @@ docker run --rm \
 
 $COMPOSE up -d --no-deps api
 # 等待 ai-price-radar-api-1 healthy，确认 /health 返回目标版本
+# 确认 API 仍在采集网关网络，且网关一分钟内没有新的 "no such host"：
+docker inspect -f '{{json .NetworkSettings.Networks}}' ai-price-radar-api-1 | grep -q ai-price-radar_collector_gateway
+docker logs --since 1m ai-price-radar-collector-gateway-1 2>&1 | grep -c 'no such host' # 应为 0
 
 $COMPOSE up -d --no-deps source-detector
 # 确认 Worker 仅连接 detector_control/detector_egress，日志无持续领取或回报错误
@@ -512,7 +528,7 @@ systemctl start \
 
 ```bash
 cd /opt/ai-price-radar-v3
-COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml"
+COMPOSE="docker compose -f docker-compose.yml -f docker-compose.pricememo.yml -f docker-compose.collector-control.yml"
 
 docker image tag ai-price-radar-api:rollback-STAMP ai-price-radar-api:latest
 docker image tag ai-price-radar-web:rollback-STAMP ai-price-radar-web:latest

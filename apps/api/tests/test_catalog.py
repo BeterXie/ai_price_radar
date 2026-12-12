@@ -728,7 +728,7 @@ def test_in_stock_low_price_offers_sorted_at_front_before_higher_prices():
         assert detail.offer_groups[2].representative.price == Decimal("100.00")
 
 
-def test_group_lowest_price_matches_lowest_in_stock_and_group_offers_sorted_by_price_asc():
+def test_group_lowest_price_matches_lowest_in_stock_and_group_offers_list_in_stock_first():
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     now = datetime.now(timezone.utc)
@@ -789,12 +789,14 @@ def test_group_lowest_price_matches_lowest_in_stock_and_group_offers_sorted_by_p
         assert group.representative.price == Decimal("20.00")
         assert group.representative.shop_name == "Hug AI"
 
-        # Inside group offers: ordered strictly by price ascending
+        # Inside group offers: confirmed in-stock shops first, each block by price
+        # ascending, so the top row is never a sold-out shop.
         group_offers = get_group_offers(db, product.slug, group_fp)
         assert group_offers is not None
         assert len(group_offers) == 5
         prices = [o.price for o in group_offers]
-        assert prices == [Decimal("20.00"), Decimal("22.00"), Decimal("23.00"), Decimal("23.50"), Decimal("30.00")]
+        assert prices == [Decimal("20.00"), Decimal("30.00"), Decimal("22.00"), Decimal("23.00"), Decimal("23.50")]
+        assert [o.stock_state for o in group_offers] == ["in_stock", "in_stock", "out_of_stock", "out_of_stock", "out_of_stock"]
 
         # An explicit historical snapshot is an immutable point in time. An
         # empty snapshot stays empty instead of silently returning current data.

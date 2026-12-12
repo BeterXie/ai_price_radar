@@ -1071,6 +1071,12 @@ table { font-variant-numeric: tabular-nums; }
 .sponsor-card[data-sponsor="llmport"] .sponsor-copy p { color: #426184; }
 .sponsor-card[data-sponsor="llmport"] .sponsor-cta { background: #1464db; border-color: #1464db; color: #fff; }
 .sponsor-card[data-sponsor="llmport"] .sponsor-cta:hover { background: #104ea9; }
+[data-theme="dark"] .sponsor-card[data-sponsor="llmport"]:not(.sponsor-banner) { background: #11253d; border-color: #254f82; border-left-color: #4d94ff; color: #dbeafe; }
+[data-theme="dark"] .sponsor-card[data-sponsor="llmport"]:not(.sponsor-banner) :is(.sponsor-name, h3, .sponsor-rate) { color: #eff6ff; }
+[data-theme="dark"] .sponsor-card[data-sponsor="llmport"]:not(.sponsor-banner) .sponsor-copy p { color: #9fc0e6; }
+[data-theme="dark"] .sponsor-card[data-sponsor="llmport"]:not(.sponsor-banner) .sponsor-disclosure { color: #93c5fd; border-color: #2f629c; }
+[data-theme="dark"] .sponsor-card[data-sponsor="llmport"]:not(.sponsor-banner) .sponsor-cta { background: #2563eb; border-color: #2563eb; color: #fff; }
+[data-theme="dark"] .sponsor-card[data-sponsor="llmport"]:not(.sponsor-banner) .sponsor-cta:hover { background: #3b82f6; border-color: #3b82f6; }
 
 .sponsor-compact { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px 10px; align-items: center; padding: 8px 10px; border-radius: 7px; background: var(--paper); }
 .sponsor-compact .sponsor-identity { grid-column: 1; grid-row: 1; gap: 5px; }
@@ -1298,6 +1304,7 @@ table { font-variant-numeric: tabular-nums; }
 
 .sponsor-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
 .sponsor-group[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.sponsor-group:not([data-count="1"]):not([data-count="2"]) > :first-child { grid-column: 1 / -1; }
 .sponsor-group > div { min-width: 0; container-type: inline-size; }
 .sponsor-group .sponsor-card { height: 100%; }
 .sponsor-group .sponsor-copy p { white-space: normal; }
@@ -1308,8 +1315,10 @@ table { font-variant-numeric: tabular-nums; }
 .sponsor-card[data-sponsor="dstar"] .sponsor-cta:hover { background: #155e75; }
 .sponsor-card[data-sponsor="dstar"] .sponsor-logo { background: #fff; border-color: #b4dfe1; }
 .sponsor-card[data-sponsor="dstar"] .sponsor-disclosure { color: #356971; border-color: #9acdd1; }
-[data-theme="dark"] .sponsor-card[data-sponsor="dstar"] { --dstar-ink: #d1faf4; background: #102c33; border-color: #22606a; }
+[data-theme="dark"] .sponsor-card[data-sponsor="dstar"] { --dstar-ink: #d1faf4; background: #102c33; border-color: #22606a; border-left-color: #22b8cf; }
 [data-theme="dark"] .sponsor-card[data-sponsor="dstar"] .sponsor-copy p { color: #acd4d7; }
+[data-theme="dark"] .sponsor-card[data-sponsor="dstar"] .sponsor-disclosure { color: #8ad8de; border-color: #2d737f; }
+[data-theme="dark"] .sponsor-card[data-sponsor="dstar"] .sponsor-cta:hover { background: #1286a3; border-color: #1286a3; }
 @media (max-width: 639px) { .sponsor-group { grid-template-columns: minmax(0, 1fr); } }
 
 .shop-risk-dialog {

@@ -18,6 +18,16 @@ MAX_TOTAL_BYTES=512*1024*1024
 WORKSPACE_RESERVE=MAX_EXPANDED+MAX_COMPRESSED+64*1024*1024
 
 
+def refresh_seconds() -> int:
+    raw = os.getenv('COLLECTOR_16688_CACHE_SECONDS', '').strip()
+    if not raw:
+        return REFRESH_SECONDS
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return REFRESH_SECONDS
+
+
 def _path(root,spec):
     if spec.get('connector')!='16688':return None
     parsed=urlsplit(spec['source'])
@@ -28,6 +38,9 @@ def _path(root,spec):
 
 
 def load(root,spec):
+    ttl = refresh_seconds()
+    if ttl <= 0:
+        return None
     path=_path(root,spec)
     if path is None:return None
     try:
@@ -39,7 +52,7 @@ def load(root,spec):
             if (not isinstance(meta,dict) or not isinstance(meta.get('source'),str)
                     or canonical_url(meta['source'])!=canonical_url(spec['source'])):
                 return None
-            if not 0<=time.time()-meta['collected_at']<REFRESH_SECONDS:return None
+            if not 0<=time.time()-meta['collected_at']<ttl:return None
             rows=[]
             while line:=stream.readline(MAX_LINE+1):
                 if len(line)>MAX_LINE:return None
@@ -50,13 +63,14 @@ def load(root,spec):
 
 
 def cleanup(root):
+    ttl = refresh_seconds()
     folder=root/'source-cache/16688'
     now=time.time();files=[]
     for path in folder.glob('cache-*.tmp'):
         if now-path.stat().st_mtime>3600:path.unlink()
     for path in folder.glob('*.cache'):
         stat=path.stat()
-        if now-stat.st_mtime>=REFRESH_SECONDS:path.unlink()
+        if ttl <= 0 or now-stat.st_mtime>=ttl:path.unlink()
         else:files.append((stat.st_mtime,stat.st_size,path))
     total=sum(size for _,size,_ in files)
     for _,size,path in sorted(files):

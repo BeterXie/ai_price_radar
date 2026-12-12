@@ -162,7 +162,7 @@ case "$MODE" in
       --keywords "${KEYWORDS[@]}" \
       --browser-profile /data/browser_profile \
       --storage-state /data/browser_state.json \
-      --limit 25 \
+      --limit "${INVENTORY_SCAN_LIMIT:-150}" \
       --shop-timeout 120 \
       --request-interval 2.0 \
       --manual-challenge-seconds 0 \

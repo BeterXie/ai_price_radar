@@ -14,7 +14,7 @@ Nice=10
 IOSchedulingClass=idle
 CPUQuota=85%
 MemoryMax=1000M
-TimeoutStartSec=1h
+TimeoutStartSec=90m
 
 # 可选降权：见 docs/QUICK_DEPLOY.md「systemd 降权」一节。
 #User=pricememo

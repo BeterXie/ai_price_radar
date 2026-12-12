@@ -17,6 +17,45 @@ services:
       DISCOVERY_API_URL: http://172.30.93.1:18081
       COLLECTOR_RELEASE: ${COLLECTOR_RELEASE}
       COLLECTOR_LDXP_ENABLED: ${COLLECTOR_LDXP_ENABLED:-true}
+      COLLECTOR_WORKER_ID: oracle-1
+      COLLECTOR_LANES: catalog,discovery
+      COLLECTOR_KEY_FILE: /secrets/collector.key
+      INTAKE_WORKER_KEY_FILE: /secrets/intake.key
+      DISCOVERY_WORKER_KEY_FILE: /secrets/discovery.key
+      COLLECTOR_RATE_DIR: /rates
+    volumes:
+      - ./data:/data
+      - ./rates:/rates
+      - ./secrets/collector.key:/secrets/collector.key:ro
+      - ./secrets/intake.key:/secrets/intake.key:ro
+      - ./secrets/discovery.key:/secrets/discovery.key:ro
+      - ./config:/config:ro
+    networks: [collection]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  # LDXP browser lane runs beside the HTTP catalog/discovery worker so a long catalog
+  # batch never delays stock refreshes (the crawler SQLite uses WAL + busy_timeout).
+  collector-ldxp:
+    image: pricememo-collector:${COLLECTOR_RELEASE:?release required}
+    restart: "no"
+    init: true
+    user: "10001:10001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1800m
+    cpus: 1.5
+    shm_size: 256m
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    environment:
+      COLLECTOR_API_URL: http://172.30.93.1:18081
+      INTAKE_API_URL: http://172.30.93.1:18081
+      DISCOVERY_API_URL: http://172.30.93.1:18081
+      COLLECTOR_RELEASE: ${COLLECTOR_RELEASE}
+      COLLECTOR_LDXP_ENABLED: ${COLLECTOR_LDXP_ENABLED:-true}
+      COLLECTOR_WORKER_ID: oracle-ldxp
+      COLLECTOR_LANES: ldxp
       COLLECTOR_KEY_FILE: /secrets/collector.key
       INTAKE_WORKER_KEY_FILE: /secrets/intake.key
       DISCOVERY_WORKER_KEY_FILE: /secrets/discovery.key

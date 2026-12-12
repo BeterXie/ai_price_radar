@@ -70,6 +70,7 @@ class BrowserScanSupervisor:
         shop_timeout: float,
         logger: logging.Logger,
         verbose: bool = False,
+        proxy_server: str = "",
         startup_timeout: float = 45.0,
         shutdown_timeout: float = 5.0,
         _worker_target: WorkerTarget = _browser_worker_main,
@@ -93,6 +94,7 @@ class BrowserScanSupervisor:
             "page_size": page_size,
             "fetch_mode": fetch_mode,
             "request_interval": request_interval,
+            "proxy_server": proxy_server,
         }
         self.context = multiprocessing.get_context("spawn")
         self.process: Any = None

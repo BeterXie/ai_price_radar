@@ -20,6 +20,7 @@ from ldxp_crawler.dujiao_discovery import (
 )
 from ldxp_crawler.exporter import export_results
 from ldxp_crawler.intake_bridge import IntakeBridge, IntakeBridgeError
+from ldxp_crawler.parallel_scan import BLOCK_STATUSES, Lane, build_lanes, load_proxy_pool, run_lanes, seed_lane_state
 from ldxp_crawler.source_discovery import (
     DiscoveryBridge,
     DiscoveryBridgeError,
@@ -57,7 +58,6 @@ DEFAULT_KEYWORDS = [
     "apple id",
     "vps",
 ]
-BLOCK_STATUSES = {"blocked", "challenge_required", "rate_limited"}
 PUBLIC_VALIDATION_FAILURE_REASONS = {
     "network_error": "来源暂时无法访问",
     "rate_limited": "来源请求受到限流，请稍后重试",
@@ -175,6 +175,8 @@ def add_scan_args(parser: argparse.ArgumentParser) -> None:
         help="立即重新尝试 blocked/challenge_required，忽略退避时间",
     )
     parser.add_argument("--circuit-breaker", type=int, default=3, help="连续站点级阻断多少次后停止；0 关闭")
+    parser.add_argument("--workers", type=int, default=1, help="并行浏览器出口数（含直连）；超过 1 时需要 --proxy-file")
+    parser.add_argument("--proxy-file", type=Path, default=None, help="每行一个 ip:port 的 HTTP 代理（已按出口 IP 授权）")
     parser.add_argument("--intake-api-url", default=os.getenv("INTAKE_API_URL", ""), help="收录状态机 API 地址")
     parser.add_argument("--intake-worker-key", default=os.getenv("INTAKE_WORKER_KEY", ""), help="收录 Worker Key")
     parser.add_argument("--intake-claim-limit", type=int, default=20, help="每次扫描前领取的人工申请数量")
@@ -489,6 +491,10 @@ def run_scan(args: argparse.Namespace, db: StateDB, logger: logging.Logger) -> d
         "matched_only": args.matched_only,
         "circuit_breaker": args.circuit_breaker,
     }
+    # Validate the egress configuration before a run is recorded.
+    proxies = load_proxy_pool(args.proxy_file)
+    config["workers"] = max(1, args.workers)
+    config["proxy_pool"] = len(proxies)
     run_id = db.start_run(args.command, keywords, "browser", config)
     attempted = successful = failed = blocked = match_count = 0
     consecutive_blocks = 0
@@ -510,16 +516,20 @@ def run_scan(args: argparse.Namespace, db: StateDB, logger: logging.Logger) -> d
         logger.info(note)
         return {"attempted": 0, "successful": 0, "failed": 0, "blocked": 0, "matches": 0}
 
-    logger.info(
-        "准备扫描 %s 家；关键词=%s；模式=%s。首次运行如出现验证，请在浏览器窗口正常完成。",
-        len(candidates), "、".join(keywords), "无头" if args.headless else "有头",
+    lanes, spares = build_lanes(
+        args.browser_profile, args.storage_state, proxies, max(1, args.workers), offset=run_id,
     )
+    logger.info(
+        "准备扫描 %s 家；出口 %s 条（代理备用 %s 条）；关键词=%s；模式=%s。首次运行如出现验证，请在浏览器窗口正常完成。",
+        len(candidates), len(lanes), len(spares), "、".join(keywords), "无头" if args.headless else "有头",
+    )
+    shop_timeout = max(30.0, args.shop_timeout, args.manual_challenge_seconds + args.timeout + 10.0)
 
-    try:
-        shop_timeout = max(30.0, args.shop_timeout, args.manual_challenge_seconds + args.timeout + 10.0)
-        with BrowserScanSupervisor(
-            profile_dir=args.browser_profile,
-            storage_state_path=args.storage_state,
+    def scanner_for(lane: Lane):
+        seed_lane_state(lane, args.storage_state)
+        return BrowserScanSupervisor(
+            profile_dir=lane.profile_dir,
+            storage_state_path=lane.storage_state,
             executable_path=args.executable_path,
             headless=args.headless,
             timeout=args.timeout,
@@ -532,66 +542,82 @@ def run_scan(args: argparse.Namespace, db: StateDB, logger: logging.Logger) -> d
             shop_timeout=shop_timeout,
             logger=logger,
             verbose=args.verbose,
-        ) as scanner:
-            for index, candidate in enumerate(candidates, start=1):
-                result = scanner.scan_shop(candidate, keywords)
-                attempted += 1
-                db.save_scan_result(result, run_id)
-                intake_id = candidate["intake_id"]
-                intake_attempt = int(candidate["intake_attempt_count"] or 0)
-                reported_attempt = int(candidate["intake_reported_attempt_count"] or 0)
-                if (
-                    intake_bridge.enabled
-                    and intake_id is not None
-                    and intake_attempt > 0
-                    and reported_attempt != intake_attempt
-                ):
-                    intake_status, product_count, failure_reason = intake_result_payload(result)
-                    try:
-                        intake_bridge.report_result(
-                            intake_id=int(intake_id),
-                            attempt_count=intake_attempt,
-                            status=intake_status,
-                            product_count=product_count,
-                            failure_reason=failure_reason,
-                        )
-                        db.mark_intake_result_reported(
-                            token=str(candidate["token"]),
-                            intake_id=int(intake_id),
-                            attempt_count=intake_attempt,
-                        )
-                    except IntakeBridgeError as exc:
-                        logger.error("收录申请结果回报失败：%s", str(exc))
-                if result.is_successful_scan:
-                    successful += 1
-                    match_count += len(result.matches)
-                    consecutive_blocks = 0
-                    logger.info(
-                        "[%s/%s] %s | %s | 商品=%s 命中=%s%s",
-                        index, len(candidates), result.token, result.status,
-                        result.scanned_item_count, len(result.matches),
-                        f" | {result.error}" if result.error else "",
-                    )
-                else:
-                    failed += 1
-                    if result.status in BLOCK_STATUSES:
-                        blocked += 1
-                        consecutive_blocks += 1
-                    else:
-                        consecutive_blocks = 0
-                    logger.warning(
-                        "[%s/%s] %s | %s | %s",
-                        index, len(candidates), result.token, result.status, result.error,
-                    )
+            proxy_server=lane.proxy,
+        )
 
-                if args.circuit_breaker > 0 and consecutive_blocks >= args.circuit_breaker:
-                    circuit_broken = True
-                    note = (
-                        f"连续 {consecutive_blocks} 家出现站点级阻断/验证/限流，已熔断；"
-                        "剩余候选保持原状态，未继续请求。"
-                    )
-                    logger.error(note)
-                    break
+    def handle_result(candidate: Any, result: Any, lane_name: str) -> bool:
+        nonlocal attempted, successful, failed, blocked, match_count, consecutive_blocks, note
+        attempted += 1
+        db.save_scan_result(result, run_id)
+        intake_id = candidate["intake_id"]
+        intake_attempt = int(candidate["intake_attempt_count"] or 0)
+        reported_attempt = int(candidate["intake_reported_attempt_count"] or 0)
+        if (
+            intake_bridge.enabled
+            and intake_id is not None
+            and intake_attempt > 0
+            and reported_attempt != intake_attempt
+        ):
+            intake_status, product_count, failure_reason = intake_result_payload(result)
+            try:
+                intake_bridge.report_result(
+                    intake_id=int(intake_id),
+                    attempt_count=intake_attempt,
+                    status=intake_status,
+                    product_count=product_count,
+                    failure_reason=failure_reason,
+                )
+                db.mark_intake_result_reported(
+                    token=str(candidate["token"]),
+                    intake_id=int(intake_id),
+                    attempt_count=intake_attempt,
+                )
+            except IntakeBridgeError as exc:
+                logger.error("收录申请结果回报失败：%s", str(exc))
+        lane_label = f" | {lane_name}" if len(lanes) > 1 else ""
+        if result.is_successful_scan:
+            successful += 1
+            match_count += len(result.matches)
+            consecutive_blocks = 0
+            logger.info(
+                "[%s/%s] %s | %s | 商品=%s 命中=%s%s%s",
+                attempted, len(candidates), result.token, result.status,
+                result.scanned_item_count, len(result.matches),
+                f" | {result.error}" if result.error else "", lane_label,
+            )
+        else:
+            failed += 1
+            if result.status in BLOCK_STATUSES:
+                blocked += 1
+                consecutive_blocks += 1
+            else:
+                consecutive_blocks = 0
+            logger.warning(
+                "[%s/%s] %s | %s | %s%s",
+                attempted, len(candidates), result.token, result.status, result.error, lane_label,
+            )
+        if result.status == "rate_limited":
+            note = "来源返回限流，所有出口已停止；剩余候选保持原状态，未继续请求。"
+            logger.error(note)
+            return True
+        if args.circuit_breaker > 0 and consecutive_blocks >= args.circuit_breaker:
+            note = (
+                f"连续 {consecutive_blocks} 家出现站点级阻断/验证/限流，已熔断；"
+                "剩余候选保持原状态，未继续请求。"
+            )
+            logger.error(note)
+            return True
+        return False
+
+    try:
+        summary = run_lanes(
+            candidates, lanes, spares, scanner_for, keywords, handle_result,
+            lane_block_limit=args.circuit_breaker, logger=logger,
+        )
+        circuit_broken = summary.circuit_broken
+        if circuit_broken and not note:
+            note = "所有出口均被阻断或代理不可用；剩余候选保持原状态，未继续请求。"
+            logger.error(note)
     except Exception as exc:
         failed += 1
         note = f"浏览器初始化或扫描器异常：{type(exc).__name__}: {exc}"

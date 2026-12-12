@@ -9,6 +9,7 @@ import zlib
 from datetime import datetime, timedelta, timezone
 from hmac import compare_digest
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -38,6 +39,8 @@ router = APIRouter(prefix="/api/v1/internal/collectors", dependencies=[Depends(r
 class Claim(BaseModel):
     worker_id: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_.-]+$")
     release: str = Field(min_length=1, max_length=30)
+    # Optional lane filter; omitted means any lane (workers before v3.9.134).
+    lanes: list[Literal["catalog", "discovery", "ldxp"]] | None = Field(default=None, min_length=1, max_length=3)
 
 
 class Lease(BaseModel):
@@ -64,11 +67,15 @@ def _active(job, token):
 @router.post("/claim")
 def claim(payload: Claim, db: Session = Depends(get_db)):
     now = utcnow()
-    job = db.scalar(select(CollectorJob).where(
+    conditions = [
         CollectorJob.release == payload.release,
         or_(CollectorJob.status == "queued", and_(CollectorJob.status.in_(("running", "receiving", "retry")), CollectorJob.lease_expires_at <= now)),
         CollectorJob.attempts < 5,
-    ).order_by(CollectorJob.created_at).with_for_update(skip_locked=True).limit(1))
+    ]
+    if payload.lanes:
+        conditions.append(CollectorJob.active_lane.in_(payload.lanes))
+    job = db.scalar(select(CollectorJob).where(*conditions)
+                    .order_by(CollectorJob.created_at).with_for_update(skip_locked=True).limit(1))
     if job is None:
         return None
     job.status = "running"

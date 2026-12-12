@@ -1,13 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { quoteInventory, quoteProductHref } from "../lib/brand-quotes.ts";
+import { offerClickInit, quoteAvailable, quoteInventory, quoteProductHref, quoteStockState, searchClickContext } from "../lib/brand-quotes.ts";
 
-test("quote inventory distinguishes unavailable, unknown and numeric stock", () => {
+test("quote inventory distinguishes unavailable, unconfirmed, unknown and numeric stock", () => {
   assert.equal(quoteInventory({ stock_status: "out_of_stock", stock_count: 0 }), "缺货");
+  assert.equal(quoteInventory({ stock_status: "in_stock", stock_state: "unconfirmed", stock_count: 5 }), "待确认");
+  assert.equal(quoteStockState({ stock_status: "in_stock", stock_state: "unconfirmed" }), "unconfirmed");
+  assert.equal(quoteAvailable({ stock_status: "in_stock", stock_state: "unconfirmed" }), false);
+  assert.equal(quoteAvailable({ stock_status: "in_stock", stock_state: "in_stock" }), true);
   assert.equal(quoteInventory({ stock_status: "in_stock", stock_count: null }), "有货 · 数量未提供");
   assert.equal(quoteInventory({ stock_status: "in_stock", stock_count: 7 }), "有货 · 7");
   assert.equal(quoteInventory({ stock_status: "unknown", stock_count: null }), "库存未知");
+});
+
+test("searchClickContext and offerClickInit validate query/position attribution", () => {
+  assert.deepEqual(searchClickContext("q=gemini+pro&in_stock=true", 3), { q: "gemini pro", position: 3 });
+  assert.equal(searchClickContext("in_stock=true", 1), undefined);
+  assert.equal(searchClickContext("q=   ", 1), undefined);
+  assert.equal(searchClickContext("q=gemini", 0), undefined);
+  assert.equal(searchClickContext("q=gemini", 501), undefined);
+  assert.equal(searchClickContext("q=" + "a".repeat(101), 1), undefined);
+  assert.equal(offerClickInit(undefined).body, undefined);
+  assert.equal(offerClickInit({ q: "gemini", position: 2 }).body, JSON.stringify({ q: "gemini", position: 2 }));
+  assert.equal(offerClickInit({ q: "gemini", position: 2 }).headers, undefined);
 });
 
 test("product navigation preserves offer filters without carrying pagination or another product", () => {

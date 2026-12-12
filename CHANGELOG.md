@@ -2,6 +2,35 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.139] - 2026-12-12
+
+- Unify row heights across multi-row quote directory sponsor groups (`apps/web/app/directory.css`) by using the same stacked card structure across rows and enabling `grid-auto-rows: 1fr` on desktop (`>= 640px`) so the lead full-width Sidrune AI card and the LLMPort / DStar cards below match heights exactly across desktop viewport widths.
+- Fix the admin ad-slot edit button appearing unresponsive when scrolled down the 22-row list (`apps/web/components/promo-admin-panel.tsx`) by scrolling the ad editor form into view (`adFormRef.current?.scrollIntoView` + `scroll-mt-24`), focusing the title field (`adTitleRef`), highlighting the active editing row, and updating the `catalog_top` placement hint.
+
+## [3.9.138] - 2026-12-12
+
+- Allow top sponsor Sidrune AI to render first in the uncategorized `/products` quote directory (`apps/web/lib/contextual-ads.ts`) while keeping Claude pages exclusive to Sidrune AI and preventing Sidrune AI from leaking into other specific brand catalogs (`OpenAI`, `Gemini`, `Grok`, `Cursor`).
+- Add a dedicated full-width VIP strip layout (`apps/web/app/directory.css`, `apps/web/app/globals.css`, `apps/web/app/brand-quotes.css`) for single-card directory sponsors (e.g., `/brands/claude`) and the lead `#1` sponsor in 3+ sponsor groups (e.g., `/products` with Sidrune AI above LLMPort and DStar), preventing orphan grid holes and eliminating toolbar layout shifts when switching brand tabs.
+
+## [3.9.137] - 2026-12-12
+
+- Upgrade quote directory sponsor prominence (`apps/web/app/directory.css`, `apps/web/app/globals.css`) by removing the monochrome override on `.directory-sponsor .sponsor-compact` so LLMPort, DStar, and Sidrune AI retain their branded backgrounds, accent left bars, and solid CTAs on desktop and mobile quote directories, switching `.directory-sponsor .sponsor-compact` to a full-width stacked headline layout with balanced padding and hover elevation, and adding cohesive dark-mode palettes for LLMPort and DStar disclosure contrast.
+
+## [3.9.136] - 2026-12-10
+
+- Accelerate 16688 and non-LDXP collection on Oracle by adding IP-whitelisted HTTP proxy pool support (`COLLECTOR_16688_PROXY_POOL_FILE`) in `shared_http/price_radar_http/egress.py` (preserving pinned numeric-IP CONNECT, full TLS certificate verification, official 16688 domain isolation, per-proxy 30-minute quarantine on connection/520 failures, and non-rotating global cooldown on 403/429), per-proxy-IP pacing in `shared_http/price_radar_http/pacing.py` (`COLLECTOR_16688_POOL_INTERVAL`), configurable `COLLECTOR_16688_CACHE_SECONDS` in `collector/source_cache.py`, bounded concurrent HTTP collection (`COLLECTOR_HTTP_WORKERS`) in `collector/worker.py`, `scripts/collector_firewall.py --http-proxy-file`, `collector/compose.16688-pool.yml`, and 30-minute `ai-price-radar-collector-scan.timer` cadence (`TimeoutStartSec=45m`).
+
+## [3.9.135] - 2026-12-10
+
+- Speed up mainland-IP LDXP inventory refreshes on `pricememo-prod` by raising the default `inventory` batch size in `scripts/refresh_remote.sh` from `25` to `${INVENTORY_SCAN_LIMIT:-150}` (eliminating excessive full-catalog re-imports per 25 shops), switching `ai-price-radar-inventory.timer` to continuous `OnUnitInactiveSec=2m` cadence with `TimeoutStartSec=90m` (refreshing all ~442 matched LDXP shops in ~70 minutes instead of 5–6 hours while staying inside the 800m browser container budget and 0-slider mainland egress), and spacing general unmatched candidate scans (`ai-price-radar-refresh.timer`) to every 6 hours (`00/6:15:00`) to stop `.refresh.lock` contention.
+
+## [3.9.134] - 2026-12-10
+
+- Introduce a freshness-aware stock confirmation window (`STOCK_CONFIRM_HOURS`, default 3 hours) shared across the API, static snapshot exporter, `SnapshotCatalog`, alerts, and web UI: stale `in_stock` observations now surface as `stock_state="unconfirmed"` (`待确认`, `stock_confirmed=false`) without mutating raw `stock_status`, are excluded from `in_stock_count`, `in_stock=true` filtering, and main/related lowest prices, and sort between fresh stock and sold-out rows.
+- Order expanded same-item shop lists (`_group_offer_ordering`) by confirmed stock -> unconfirmed -> sold out before price, and display each shop's own confirmation timestamp while using the representative offer's `observed_at` (`representative_observed_at`) on group rows.
+- Upgrade search ranking (`catalog.py`, `search_popularity.py`, `public.py`) with 5-tier relevance scoring, negation/upsell title exclusions (`不含X` / `可升级X` / `可充X` / `送X`), automatic demotion of auxiliary products (`verification-*`, `email-*`, cards) for non-auxiliary brand queries, schema-free search click attribution (`q`, `position`) in `UserActionLog.extra_data`, and position-debiased per-query popularity tie-breaking within the same relevance tier.
+- Separate Oracle LDXP browser refreshes onto a dedicated `ldxp` collector lane (`collector-ldxp` service + `ai-price-radar-collector-inventory.timer`) running concurrently beside the HTTP `catalog`/`discovery` worker while keeping KMDian on the main host, add opt-in multi-proxy parallel browser lanes (`--workers`, `--proxy-file`, `collector/compose.ldxp-lanes.yml`, bounded slot profiles, proxy switch budget, and strict `collector_firewall.py --ldxp-proxy-file` egress allowlisting), redact worker keys from `collector-gateway.Caddyfile` logs, and include `-f docker-compose.collector-control.yml` in `docs/QUICK_DEPLOY.md` so API rebuilds never detach from `ai-price-radar_collector_gateway`.
+
 ## [3.9.133] - 2026-12-10
 
 - Expand the mobile App bottom navigation bar to 5 tabs (`报价` / `中转站` / `实验室` / `工具` / `我的`, degrading cleanly to 4 when relay hub is disabled), add the dedicated `/tools` hub page (实用工具 / 行情与动态 / 参考与指南, gated safely for sub-brand sites, indexed in `sitemap.xml`), and hide the redundant top-bar `≡` hamburger button on portrait mobile (`<= 960px` and `min-height: 461px`) while preserving full drawer and login restoration on short landscape viewports (`max-height: 460px`).

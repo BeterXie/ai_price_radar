@@ -184,3 +184,95 @@ def test_disabled_browser_rejects_old_ldxp_manifest_before_any_io(worker, monkey
     job={'id':str(uuid4()),'release':'test','kind':'scan','token':'x','sources':[{'connector':'ldxp','source':'/data/ldxp_crawler.db'}]}
     with pytest.raises(worker.TaskPolicyError):worker.collect(job,threading.Event())
     assert not (worker.DATA/'jobs'/job['id']).exists()
+
+
+def test_inventory_scans_every_matched_shop_and_enables_lanes_only_with_a_proxy_pool(worker, monkeypatch):
+    for name in ('COLLECTOR_LDXP_PROXY_FILE', 'COLLECTOR_LDXP_WORKERS', 'COLLECTOR_LDXP_INVENTORY_LIMIT', 'COLLECTOR_LDXP_EXTRA_SCAN'):
+        monkeypatch.delenv(name, raising=False)
+    assert worker.ldxp_scan_passes('inventory') == [['--matched-only', '--limit', '0'], ['--limit', '60']]
+    assert worker.ldxp_scan_passes('scan') == [['--limit', '100']]
+    monkeypatch.setenv('COLLECTOR_LDXP_WORKERS', '4')
+    assert worker.ldxp_scan_passes('scan') == [['--limit', '100']]
+    monkeypatch.setenv('COLLECTOR_LDXP_PROXY_FILE', '/secrets/ldxp-proxies.txt')
+    lanes = ['--workers', '4', '--proxy-file', '/secrets/ldxp-proxies.txt']
+    assert worker.ldxp_scan_passes('inventory') == [['--matched-only', '--limit', '0', *lanes], ['--limit', '60', *lanes]]
+    monkeypatch.setenv('COLLECTOR_LDXP_WORKERS', '50')
+    assert worker.ldxp_scan_passes('scan')[0][2:4] == ['--workers', '8']
+    monkeypatch.setenv('COLLECTOR_LDXP_INVENTORY_LIMIT', '120')
+    monkeypatch.setenv('COLLECTOR_LDXP_EXTRA_SCAN', '0')
+    passes = worker.ldxp_scan_passes('inventory')
+    assert len(passes) == 1 and passes[0][:3] == ['--matched-only', '--limit', '120']
+
+
+@pytest.mark.parametrize('runs,ok', [
+    ([(10, 9, 0), (5, 5, 0)], True),
+    ([(10, 9, 0), (0, 0, 0)], True),     # nothing left for the bounded extra pass
+    ([(10, 0, 0)], False),               # matched pass produced nothing
+    ([(10, 9, 0), (5, 0, 0)], False),    # extra pass attempted shops but none succeeded
+    ([(10, 9, 1)], False),               # circuit breaker
+])
+def test_scan_requires_successful_passes(worker, monkeypatch, tmp_path, runs, ok):
+    import sqlite3
+    monkeypatch.setattr(worker, 'DATA', tmp_path)
+    monkeypatch.setenv('COLLECTOR_LDXP_EXTRA_SCAN', '60')
+    with sqlite3.connect(str(tmp_path / 'ldxp_crawler.db')) as db:
+        db.execute('CREATE TABLE scan_runs (id INTEGER PRIMARY KEY, attempted INT, successful INT, circuit_broken INT)')
+    pending = list(runs)
+
+    def fake_run(_args, _lost):
+        attempted, successful, broken = pending.pop(0)
+        with sqlite3.connect(str(tmp_path / 'ldxp_crawler.db')) as db:
+            db.execute('INSERT INTO scan_runs (attempted, successful, circuit_broken) VALUES (?, ?, ?)',
+                       (attempted, successful, broken))
+
+    monkeypatch.setattr(worker, 'run_command', fake_run)
+    if ok:
+        worker.scan('inventory', threading.Event())
+    else:
+        with pytest.raises(RuntimeError):
+            worker.scan('inventory', threading.Event())
+
+
+def test_concurrent_http_workers_preserve_bundle_order_and_abort_on_capacity_error(worker, monkeypatch):
+    import gzip
+    import time
+    from uuid import uuid4
+    from collector_protocol import parse_bundle
+    monkeypatch.setenv('COLLECTOR_HTTP_WORKERS', '4')
+    sources = [{'connector': '16688', 'source': f'https://www.16688.store/shop/S{i}'} for i in range(6)]
+    active = {'cur': 0, 'peak': 0}
+    lock = threading.Lock()
+
+    def load(source):
+        code = source.rsplit('/', 1)[-1]
+        with lock:
+            active['cur'] += 1
+            active['peak'] = max(active['peak'], active['cur'])
+        try:
+            time.sleep(0.03)
+            yield {'token': f'16688-{code}', 'shop_url': source, 'source_platform': '16688',
+                   'product_name': f'Plan {code}', 'product_url': f'https://www.16688.store/goods/{code}G1',
+                   'product_key': f'16688:{code}G1'}
+        finally:
+            with lock:
+                active['cur'] -= 1
+
+    monkeypatch.setattr(worker, 'get_connector', lambda _: load)
+    delivered = []
+    monkeypatch.setattr(worker, 'deliver_bundle', lambda job, bundle, lost: delivered.append(bundle))
+    job_id = str(uuid4())
+    worker.collect({'id': job_id, 'release': 'test', 'kind': 'scan', 'token': 'x', 'sources': sources}, threading.Event())
+    assert active['peak'] >= 2
+    assert len(delivered) == 1
+    parsed = parse_bundle(delivered[0], job_id, sources, worker.DATA / 'decoded')
+    assert len(parsed) == len(sources)
+    assert all(item['status'] == 'ok' and item['count'] == 1 for item in parsed)
+    rows = [json.loads(line) for line in gzip.open(delivered[0], 'rt')]
+    source_rows = [row for row in rows if row['type'] == 'source']
+    assert [row['index'] for row in source_rows] == list(range(len(sources)))
+    assert [row['source'] for row in source_rows] == [spec['source'] for spec in sources]
+
+    # Capacity overflow in any worker aborts the concurrent batch instead of delivering.
+    monkeypatch.setattr(worker, 'MAX_LINE', 64)
+    with pytest.raises(worker.CollectionCapacityError):
+        worker.collect({'id': str(uuid4()), 'release': 'test', 'kind': 'scan', 'token': 'x', 'sources': sources[:2]}, threading.Event())

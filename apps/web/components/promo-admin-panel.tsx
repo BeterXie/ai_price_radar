@@ -27,7 +27,7 @@ import {
 
 export const AD_PLACEMENT_LABELS: Record<AdPlacement, { label: string; hint: string }> = {
   home_hero: { label: "首页 · 赞助伙伴", hint: "当前报价下方，支持多个赞助；排序值越小越靠前，首位为主赞助卡。图片请使用方形品牌 Logo。" },
-  catalog_top: { label: "报价目录 · 筛选区右侧", hint: "通用目录广告；Claude、OpenAI、Gemini 优先展示各自专属广告。Sidrune 仅在 Claude 报价区展示。" },
+  catalog_top: { label: "报价目录 · 筛选区右侧", hint: "全部商品（不选分类）及未设专属广告的分类展示，按排序展示；Claude、OpenAI、Gemini 优先展示各自专属广告。" },
   product_offers: { label: "商品页 · 筛选区右侧", hint: "标准商品工作区的紧凑广告；Claude、OpenAI、Gemini 优先使用各自专属广告。Sidrune 仅在 Claude 商品页展示。" },
   relay_hub: { label: "中转站专区 · 顶部", hint: "/relays 品牌导航下方的独立横幅；图片请使用方形品牌 Logo。" },
   claude_feed: { label: "Claude · 筛选区右侧", hint: "Claude 分类和商品页的紧凑卡片，手机端顺排。详情广告未配置时也用于商品弹窗。图片使用品牌 Logo。" },
@@ -161,8 +161,17 @@ export function PromoAdminPanel({
   const [adDraft, setAdDraft] = useState<AdSlotInput>(EMPTY_AD);
   const [editingAdId, setEditingAdId] = useState<number | null>(null);
   const [adFormOpen, setAdFormOpen] = useState(false);
+  const [adFormOpenCount, setAdFormOpenCount] = useState(0);
+  const adFormRef = useRef<HTMLFormElement>(null);
+  const adTitleRef = useRef<HTMLInputElement>(null);
   const [savingAd, setSavingAd] = useState(false);
   const [adError, setAdError] = useState("");
+
+  useEffect(() => {
+    if (!adFormOpen) return;
+    adTitleRef.current?.focus({ preventScroll: true });
+    adFormRef.current?.scrollIntoView({ behavior: "instant", block: "start" });
+  }, [adFormOpen, adFormOpenCount]);
 
   const loadAds = useCallback(async () => {
     setLoadingAds(true);
@@ -201,6 +210,8 @@ export function PromoAdminPanel({
       setAdDraft(EMPTY_AD);
     }
     setAdFormOpen(true);
+    // Reveal the form even when scrolled down the list or reopening the same slot.
+    setAdFormOpenCount((count) => count + 1);
   };
 
   const submitAd = async (event: React.FormEvent) => {
@@ -232,6 +243,7 @@ export function PromoAdminPanel({
       }
       showToast(isEdit ? "广告栏位已更新" : "广告栏位已创建");
       setAdFormOpen(false);
+      setEditingAdId(null);
       await loadAds();
     } catch (e) {
       setAdError(e instanceof Error ? e.message : "保存失败");
@@ -537,10 +549,10 @@ export function PromoAdminPanel({
           </div>
 
           {adFormOpen ? (
-            <form onSubmit={submitAd} className="space-y-4 border-b border-[color:var(--line)] bg-[color:var(--subtle)]/40 p-5">
+            <form ref={adFormRef} aria-labelledby="ad-form-title" onSubmit={submitAd} className="scroll-mt-24 space-y-4 border-b border-[color:var(--line)] bg-[color:var(--subtle)]/40 p-5">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold">{editingAdId !== null ? `编辑广告 #${editingAdId}` : "新增广告"}</h3>
-                <button type="button" onClick={() => setAdFormOpen(false)} className="text-xs text-[color:var(--muted)] hover:text-[color:var(--ink)]"><X size={16} /></button>
+                <h3 id="ad-form-title" className="text-sm font-semibold">{editingAdId !== null ? `编辑广告 #${editingAdId}` : "新增广告"}</h3>
+                <button type="button" aria-label="关闭广告表单" onClick={() => { setAdFormOpen(false); setEditingAdId(null); }} className="text-xs text-[color:var(--muted)] hover:text-[color:var(--ink)]"><X size={16} /></button>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <label className="text-xs font-medium text-black/70">投放栏位
@@ -550,7 +562,7 @@ export function PromoAdminPanel({
                   <span className="mt-1 block text-[11px] font-normal text-[color:var(--muted)]">{AD_PLACEMENT_LABELS[adDraft.placement].hint}</span>
                 </label>
                 <label className="text-xs font-medium text-black/70">标题 *
-                  <input type="text" required maxLength={120} value={adDraft.title} onChange={(e) => setAdDraft((d) => ({ ...d, title: e.target.value }))} placeholder="例如：XX 中转站 · 新用户送 $5 额度" className="field mt-1 text-sm" />
+                  <input ref={adTitleRef} type="text" required maxLength={120} value={adDraft.title} onChange={(e) => setAdDraft((d) => ({ ...d, title: e.target.value }))} placeholder="例如：XX 中转站 · 新用户送 $5 额度" className="field mt-1 text-sm" />
                 </label>
                 <label className="text-xs font-medium text-black/70">赞助方名称
                   <input type="text" maxLength={100} value={adDraft.sponsor_name} onChange={(e) => setAdDraft((d) => ({ ...d, sponsor_name: e.target.value }))} placeholder="展示在角标旁" className="field mt-1 text-sm" />
@@ -588,7 +600,7 @@ export function PromoAdminPanel({
               {adError ? <p role="alert" className="text-sm text-[color:var(--danger)]">{adError}</p> : null}
               <div className="flex flex-wrap gap-2">
                 <button type="submit" disabled={savingAd} className="button-primary tactile !min-h-9 !px-4 text-xs disabled:opacity-50">{savingAd ? "正在保存…" : "保存"}</button>
-                <button type="button" onClick={() => setAdFormOpen(false)} className="button-secondary tactile !min-h-9 !px-4 text-xs">取消</button>
+                <button type="button" onClick={() => { setAdFormOpen(false); setEditingAdId(null); }} className="button-secondary tactile !min-h-9 !px-4 text-xs">取消</button>
               </div>
             </form>
           ) : null}
@@ -611,7 +623,7 @@ export function PromoAdminPanel({
                   const status = adStatus(slot);
                   const placement = AD_PLACEMENT_LABELS[slot.placement as AdPlacement];
                   return (
-                    <tr key={slot.id} className={slot.is_enabled ? "" : "opacity-60"}>
+                    <tr key={slot.id} className={`${slot.is_enabled ? "" : "opacity-60"} ${adFormOpen && editingAdId === slot.id ? "bg-[color:var(--subtle)]/70" : ""}`.trim()}>
                       <td className="px-4 py-3 align-top text-xs">{placement?.label || slot.placement}</td>
                       <td className="px-4 py-3 align-top">
                         <p className="font-semibold">{slot.title}</p>
@@ -636,7 +648,7 @@ export function PromoAdminPanel({
                       </td>
                       <td className="px-4 py-3 align-top">
                         <div className="flex justify-end gap-1.5">
-                          <button type="button" onClick={() => openAdForm(slot)} title="编辑" className="button-secondary tactile !min-h-8 !px-2.5 text-xs"><PencilSimple size={14} /></button>
+                          <button type="button" onClick={() => openAdForm(slot)} title="编辑" aria-label={`编辑广告 ${slot.title}`} className="button-secondary tactile !min-h-8 !px-2.5 text-xs"><PencilSimple size={14} /></button>
                           <button type="button" onClick={() => toggleAd(slot)} title={slot.is_enabled ? "停用" : "启用"} className="button-secondary tactile !min-h-8 !px-2.5 text-xs">{slot.is_enabled ? <EyeSlash size={14} /> : <Eye size={14} />}</button>
                           <button type="button" onClick={() => deleteAd(slot)} title="删除" className="button-danger tactile !min-h-8 !px-2.5 text-xs"><Trash size={14} /></button>
                         </div>
