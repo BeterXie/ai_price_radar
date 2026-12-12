@@ -47,6 +47,7 @@ from ..schemas import (
     QuoteActivityResponse,
     PromoClickResponse,
     RelayHistoryOut,
+    RelayPelicanArtworkOut,
     RelayStationListOut,
     CatalogResponse,
     CatalogSnapshotPublic,
@@ -1728,6 +1729,48 @@ def public_relay_icon(station_id: int, db: Session = Depends(get_db)) -> Respons
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "Cross-Origin-Resource-Policy": "same-origin",
     })
+
+
+def _pelican_artwork_response(db: Session, station: RelayStation, artwork_id: int) -> Response:
+    from ..services.relay_pelican import get_visible_pelican_artwork
+
+    artwork = get_visible_pelican_artwork(db, station, artwork_id)
+    if artwork is None:
+        raise HTTPException(status_code=404, detail="pelican artwork not found")
+    checked_at = artwork.checked_at if artwork.checked_at.tzinfo else artwork.checked_at.replace(tzinfo=timezone.utc)
+    payload = RelayPelicanArtworkOut(
+        id=artwork.id,
+        station_id=artwork.station_id,
+        checked_at=checked_at,
+        latency_ms=artwork.latency_ms,
+        first_token_ms=artwork.first_token_ms,
+        probe_model=artwork.probe_model or station.probe_model,
+        prompt=artwork.prompt or "",
+        response_html=artwork.response_html or "",
+    )
+    return Response(
+        content=payload.model_dump_json(),
+        media_type="application/json",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        },
+    )
+
+
+@router.get("/relays/{station_id}/pelican/{artwork_id}", response_model=RelayPelicanArtworkOut)
+def public_relay_pelican_artwork(station_id: int, artwork_id: int, db: Session = Depends(get_db)) -> Response:
+    if not (0 < station_id <= 2**63 - 1 and 0 < artwork_id <= 2**63 - 1):
+        raise HTTPException(status_code=404, detail="pelican artwork not found")
+    station = db.get(RelayStation, station_id)
+    if (
+        station is None or not station.is_enabled or station.review_status != "approved"
+        or not setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True)
+    ):
+        raise HTTPException(status_code=404, detail="relay station not found")
+    return _pelican_artwork_response(db, station, artwork_id)
 
 
 @router.post("/relays/{station_id}/click", response_model=PromoClickResponse)

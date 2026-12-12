@@ -267,40 +267,47 @@ export default async function WeeklyReportDetailPage({ params }: Props) {
             title="中转站周度探活统计"
             description="仅统计该周在 30 天探活保留窗口内的公开中转站。"
           />
-          <div id="weekly-relays" className="mt-4 overflow-x-auto rounded-[9px] border border-[color:var(--line-strong)] bg-[color:var(--panel)]">
-            <table className="w-full min-w-[480px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[color:var(--line-strong)] text-xs text-[color:var(--muted)]">
-                  <th className="px-4 py-3 font-semibold">中转站</th>
-                  <th className="px-4 py-3 text-right font-semibold">有效探活</th>
-                  <th className="px-4 py-3 text-right font-semibold">可用率</th>
-                  <th className="px-4 py-3 text-right font-semibold">糖果题通过率</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[color:var(--line)]">
-                {report.relays.map((station) => (
-                  <tr key={station.id}>
-                    <td className="px-4 py-3 font-medium">
-                      <Link prefetch={false} href={`/relays#relay-${station.id}`} className="hover:underline underline-offset-4">
-                        {station.name}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-[color:var(--muted)]">
-                      {station.sample_count} 次
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums font-medium">
-                      {formatRate(station.success_rate)}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-[color:var(--muted)]">
-                      {station.candy_sample_count > 0
-                        ? `${formatRate(station.candy_pass_rate)}（${station.candy_sample_count}）`
-                        : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {(() => {
+            const showLegacyCandy = report.relays.some((station) => station.candy_sample_count > 0);
+            return (
+              <div id="weekly-relays" className="mt-4 overflow-x-auto rounded-[9px] border border-[color:var(--line-strong)] bg-[color:var(--panel)]">
+                <table className="w-full min-w-[480px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[color:var(--line-strong)] text-xs text-[color:var(--muted)]">
+                      <th className="px-4 py-3 font-semibold">中转站</th>
+                      <th className="px-4 py-3 text-right font-semibold">有效探活</th>
+                      <th className="px-4 py-3 text-right font-semibold">可用率</th>
+                      {showLegacyCandy ? <th className="px-4 py-3 text-right font-semibold">糖果题通过率</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[color:var(--line)]">
+                    {report.relays.map((station) => (
+                      <tr key={station.id}>
+                        <td className="px-4 py-3 font-medium">
+                          <Link prefetch={false} href={`/relays#relay-${station.id}`} className="hover:underline underline-offset-4">
+                            {station.name}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums text-[color:var(--muted)]">
+                          {station.sample_count} 次
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums font-medium">
+                          {formatRate(station.success_rate)}
+                        </td>
+                        {showLegacyCandy ? (
+                          <td className="px-4 py-3 text-right tabular-nums text-[color:var(--muted)]">
+                            {station.candy_sample_count > 0
+                              ? `${formatRate(station.candy_pass_rate)}（${station.candy_sample_count}）`
+                              : "—"}
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
         </section>
       )}
 

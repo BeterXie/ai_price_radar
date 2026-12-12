@@ -36,7 +36,7 @@ from .catalog import (
     put_cached_weekly_report,
 )
 from .promo import RELAY_HUB_ENABLED_KEY, setting_enabled
-from .relay_benchmark import BENCHMARK_VERSION
+from .relay_benchmark import CACHE_BENCHMARK_VERSIONS
 from .relay_monitor import DIAGNOSTIC_STATUSES
 from .source_platform import get_disabled_source_platforms
 
@@ -213,7 +213,7 @@ def _relay_block(db: Session, week: ReportWeek, now: datetime) -> list[WeeklyRep
     if week.starts_at < now - RELAY_RETENTION or not setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True):
         return None
     valid = RelayProbeResult.status.notin_(DIAGNOSTIC_STATUSES)
-    candy_sample = (RelayProbeResult.benchmark_version == BENCHMARK_VERSION) & RelayProbeResult.candy_verdict.in_(("passed", "failed"))
+    candy_sample = RelayProbeResult.benchmark_version.in_(CACHE_BENCHMARK_VERSIONS) & RelayProbeResult.candy_verdict.in_(("passed", "failed"))
     rows = db.execute(
         select(
             RelayStation.id,

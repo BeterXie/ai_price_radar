@@ -739,6 +739,7 @@ class RelayStation(Base):
     monitor_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     monitor_revision: Mapped[int] = mapped_column(Integer, default=1)
     next_probe_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_pelican_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_status: Mapped[str] = mapped_column(String(20), default="approved", index=True)
     submitted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     contact_email: Mapped[str] = mapped_column(String(200), default="")
@@ -786,3 +787,23 @@ class RelayProbeResult(Base):
     candy_verdict: Mapped[str | None] = mapped_column(String(20), nullable=True)
     candy_answer: Mapped[str | None] = mapped_column(String(6), nullable=True)
     cache_probe_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
+
+class RelayPelicanResult(Base):
+    """Periodic 2D SVG/HTML drawing benchmark snapshot for a relay station."""
+
+    __tablename__ = "relay_pelican_results"
+    __table_args__ = (Index("ix_relay_pelican_station_time", "station_id", "checked_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("relay_stations.id", ondelete="CASCADE"), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    status: Mapped[str] = mapped_column(String(30))
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int] = mapped_column(Integer)
+    first_token_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    probe_model: Mapped[str] = mapped_column(String(120), default="")
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    response_html: Mapped[str] = mapped_column(Text, default="")
+    error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)

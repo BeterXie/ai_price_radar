@@ -18,8 +18,9 @@ from sqlalchemy.orm.attributes import flag_modified
 from ..models import RelayProbeResult, RelayStation
 from ..schemas import RelayHealthOut, RelayProbeSampleOut, RelayStationOut
 from .credential_crypto import decrypt_secret, encrypt_secret
-from .relay_benchmark import BENCHMARK_PROMPT, BENCHMARK_VERSION, MIN_CACHE_INPUT_TOKENS, candy_answer
+from .relay_benchmark import BENCHMARK_PROMPT, BENCHMARK_VERSION, CACHE_BENCHMARK_VERSIONS, MIN_CACHE_INPUT_TOKENS
 from .relay_key_usage import probe_usage, read_key_usage
+from .relay_pelican import relay_pelican_summary
 from .relay_probe_metrics import ProbeStream, completion_text, input_usage, output_truncated
 
 logger = logging.getLogger(__name__)
@@ -71,9 +72,16 @@ def configure_relay(db: Session, station: RelayStation, values: dict, api_key=No
         else:
             station.monitor_revision = (station.monitor_revision or 1) + 1
         station.next_probe_at = None
+        station.next_pelican_at = None
         if inspect(station).persistent:
             db.flush()
-            db.refresh(station, attribute_names=["monitor_revision"])
+            # Force NULL even when this session read NULL before a concurrent claim wrote a timestamp.
+            db.execute(
+                update(RelayStation)
+                .where(RelayStation.id == station.id)
+                .values(next_probe_at=None, next_pelican_at=None)
+            )
+            db.refresh(station, attribute_names=["monitor_revision", "next_probe_at", "next_pelican_at"])
 
 
 def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
@@ -103,10 +111,8 @@ def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
         status = "stale"
     if not station.monitor_enabled:
         status = "disabled"
-    benchmarks = [row for row in rows_24h if row.benchmark_version == BENCHMARK_VERSION]
+    benchmarks = [row for row in rows_24h if row.benchmark_version in CACHE_BENCHMARK_VERSIONS]
     benchmark_successes = [row for row in benchmarks if row.status == "healthy"]
-    candy_samples = [row for row in benchmarks if row.candy_verdict in ("passed", "failed")]
-    candy_passed = sum(row.candy_verdict == "passed" for row in candy_samples)
     latencies = sorted(row.latency_ms for row in benchmark_successes)
     first_tokens = [row.first_token_ms for row in benchmark_successes if row.first_token_ms is not None]
     cache_samples = [row for row in benchmark_successes if (
@@ -118,6 +124,7 @@ def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
     # Keep all raw samples and average the remaining rates with equal weight.
     cache_rates = sorted(row.cached_input_tokens / row.input_tokens for row in cache_samples)
     trimmed_cache_rates = cache_rates[1:-1]
+    pelican = relay_pelican_summary(db, station, now)
     return RelayHealthOut(
         status=status,
         checked_at=checked,
@@ -132,12 +139,6 @@ def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
         cache_sample_count_24h=len(cache_samples),
         cache_attempt_count_24h=sum(row.cache_probe_status not in (None, "skipped") for row in benchmarks),
         cache_probe_status=latest.cache_probe_status if latest else None,
-        candy_pass_rate_24h=round(candy_passed / len(candy_samples) * 100, 2) if candy_samples else None,
-        candy_sample_count_24h=len(candy_samples),
-        candy_passed_count_24h=candy_passed,
-        candy_inconclusive_count_24h=len(benchmarks) - len(candy_samples),
-        candy_verdict=latest.candy_verdict if latest else None,
-        candy_answer=latest.candy_answer if latest else None,
         first_token_p50_ms=round(median(first_tokens)) if first_tokens else None,
         first_token_sample_count_24h=len(first_tokens),
         success_rate_24h=round(len(successes) / len(valid) * 100, 2) if valid else None,
@@ -149,6 +150,7 @@ def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
             status=row.status,
             latency_ms=row.latency_ms,
         ) for row in reversed(rows[:60])],
+        **pelican,
     )
 
 
@@ -277,7 +279,7 @@ def _measure_completion(station: RelayStation | ProbeTarget, key: str, *, client
 
 
 def probe_relay(db: Session, station: RelayStation | ProbeTarget, *, client=None, usage_client=None) -> RelayProbeResult | None:
-    """Score only the warmup, then measure an identical input's cache reads."""
+    """Measure availability/TTFT with a fixed prefix, then repeat for prompt cache."""
     if isinstance(station, ProbeTarget):
         if db.scalar(select(RelayStation.id).where(
             RelayStation.id == station.id, RelayStation.monitor_revision == station.monitor_revision,
@@ -294,11 +296,8 @@ def probe_relay(db: Session, station: RelayStation | ProbeTarget, *, client=None
         first = _measure_completion(station, key, client=client, usage_client=usage_client, settle_usage=True)
     except RuntimeError:
         first = CompletionMeasurement("credential_error")
-    verdict, answer = candy_answer(first.answer, truncated=first.answer_truncated) if first.status == "healthy" else ("inconclusive", None)
     repeat = CompletionMeasurement("skipped")
     if first.status == "healthy":
-        # No previous assistant answer is appended. A wrong first answer is
-        # retained, even when the second request happens to answer correctly.
         # Identical input sizes make a delayed warmup charge indistinguishable
         # from the repeat's charge. Only use counter deltas after proving the
         # warmup was accounted for; direct response usage remains usable.
@@ -315,7 +314,7 @@ def probe_relay(db: Session, station: RelayStation | ProbeTarget, *, client=None
         connect_latency_ms=first.connect_latency_ms, first_token_ms=first.first_token_ms,
         # For this benchmark these counts belong exclusively to the repeat.
         input_tokens=repeat.input_tokens, cached_input_tokens=repeat.cached_input_tokens,
-        benchmark_version=BENCHMARK_VERSION, candy_verdict=verdict, candy_answer=answer,
+        benchmark_version=BENCHMARK_VERSION, candy_verdict=None, candy_answer=None,
         cache_probe_status=repeat.status,
     )
     db.add(result)

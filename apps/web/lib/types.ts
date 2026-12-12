@@ -305,6 +305,20 @@ export type AdSlotInput = {
   ends_at: string | null;
 };
 
+export type RelayPelicanArtworkSummary = {
+  id: number;
+  checked_at: string;
+  latency_ms: number;
+  first_token_ms: number | null;
+  probe_model: string;
+};
+
+export type RelayPelicanArtworkDetail = RelayPelicanArtworkSummary & {
+  station_id: number;
+  prompt: string;
+  response_html: string;
+};
+
 export type RelayHealth = {
   status: string;
   checked_at: string | null;
@@ -319,12 +333,6 @@ export type RelayHealth = {
   cache_sample_count_24h: number;
   cache_attempt_count_24h: number;
   cache_probe_status: string | null;
-  candy_pass_rate_24h: number | null;
-  candy_sample_count_24h: number;
-  candy_passed_count_24h: number;
-  candy_inconclusive_count_24h: number;
-  candy_verdict: string | null;
-  candy_answer: string | null;
   first_token_p50_ms: number | null;
   first_token_sample_count_24h: number;
   success_rate_24h: number | null;
@@ -332,6 +340,11 @@ export type RelayHealth = {
   diagnostic_count_24h: number;
   p95_latency_ms: number | null;
   recent_samples?: { checked_at: string; status: string; latency_ms: number }[];
+  pelican_artworks?: RelayPelicanArtworkSummary[];
+  pelican_latest_status?: string | null;
+  pelican_latest_error?: string | null;
+  pelican_latest_at?: string | null;
+  pelican_sample_count?: number;
 };
 
 export type RelayHistoryDay = {

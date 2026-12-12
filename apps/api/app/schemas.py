@@ -1936,6 +1936,20 @@ class RelayProbeSampleOut(BaseModel):
     latency_ms: int
 
 
+class RelayPelicanArtworkSummary(BaseModel):
+    id: int
+    checked_at: datetime
+    latency_ms: int
+    first_token_ms: int | None = None
+    probe_model: str = ""
+
+
+class RelayPelicanArtworkOut(RelayPelicanArtworkSummary):
+    station_id: int
+    prompt: str = ""
+    response_html: str = ""
+
+
 class RelayHealthOut(BaseModel):
     status: str = "not_checked"
     checked_at: datetime | None = None
@@ -1950,12 +1964,6 @@ class RelayHealthOut(BaseModel):
     cache_sample_count_24h: int = Field(default=0, description="近 24 小时排除零命中后、去除极值前的有效缓存样本数；极值并列时也仅各去掉一条。")
     cache_attempt_count_24h: int = 0
     cache_probe_status: str | None = None
-    candy_pass_rate_24h: float | None = None
-    candy_sample_count_24h: int = 0
-    candy_passed_count_24h: int = 0
-    candy_inconclusive_count_24h: int = 0
-    candy_verdict: str | None = None
-    candy_answer: str | None = None
     first_token_p50_ms: int | None = None
     first_token_sample_count_24h: int = 0
     success_rate_24h: float | None = None
@@ -1963,6 +1971,11 @@ class RelayHealthOut(BaseModel):
     diagnostic_count_24h: int = 0
     p95_latency_ms: int | None = None
     recent_samples: list[RelayProbeSampleOut] = Field(default_factory=list)
+    pelican_artworks: list[RelayPelicanArtworkSummary] = Field(default_factory=list)
+    pelican_latest_status: str | None = None
+    pelican_latest_error: str | None = None
+    pelican_latest_at: datetime | None = None
+    pelican_sample_count: int = 0
 
 
 class RelayHistoryDayOut(BaseModel):

@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.140 包含 v33 中转站「鹈鹕测智」数据库迁移（`scripts/migrate_relay_pelican_v33.py`，新增 `relay_stations.next_pelican_at` 可空列及 `relay_pelican_results` 表），用每小时采样的「鹈鹕骑自行车 2D SVG 动画」画作评测替换旧糖果题，常规探活切为 `cache-v2` 固定长前缀短回复以保留 24h 非零去极值缓存率与首字 P50，并在 `/relays` 卡片直接展示隔离沙箱缩略图条与原生 `<dialog>` 放大预览，管理后台新增手动「画图测智」按钮。无 `crawler/`、`pipeline/`、`shared_http/` 变更。切换 API 前使用新 API 镜像只读挂载源码，先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_relay_pelican_v33.py` 验证幂等，再对生产执行迁移；主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 且命令保留 `-f docker-compose.collector-control.yml`）。应用回滚不删除 v33 新增列与表，旧版代码不读取它们，无须回滚 PostgreSQL。
+
 v3.9.139 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，统一桌面端报价目录多行赞助卡片高度（移除首位细条覆盖并启用 `grid-auto-rows: 1fr`，确保首位 Sidrune AI 与下方 LLMPort / DStar 卡片等高对齐），并修复后台「广告栏位」滚动长表后点击编辑按钮表单在顶部视口外展开看似无响应的问题（补齐 `adFormRef` 自动滚入视口、聚焦标题输入及当前行高亮）。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 且命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/products` 上下两行等高对齐及 `/admin` 广告编辑滚动聚焦，确认无异常后再恢复全部既有 systemd timer。
 
 v3.9.138 无数据库结构迁移及 `crawler/`、`pipeline/`、`shared_http/` 变更，放开不选分类的 `/products` 报价目录将首位赞助商 Sidrune AI 排在第一展示（同时保持 `/brands/claude` 专属 Sidrune AI 且不串入 OpenAI/Gemini 等其他品牌分类），并为单卡目录赞助与三卡组首位赞助新增全宽横条 VIP 排版避免切换品牌抖动与三卡缺口。主站按标准流程暂停定时器、备份回滚点并重建 `api`、`web`、`importer`（不重建 `db` 与 `crawler`、保持 `COLLECTOR_RELEASE=3.9.136` 且命令保留 `-f docker-compose.collector-control.yml`），切换后核验 `/products`（Sidrune AI 首位 + LLMPort/DStar）、`/brands/claude`（Sidrune AI 专属）、`/brands/openai` 及移动端与深色模式后再恢复全部既有 systemd timer。
@@ -452,6 +454,16 @@ docker run --rm \
   -w /workspace \
   ai-price-radar-api \
   python scripts/migrate_relay_benchmark_v25.py
+
+# v33 中转站鹈鹕测智表与调度列迁移；v3.9.140 切换 API 前，在临时 PostgreSQL 16
+# 连续演练两次。新增 `relay_stations.next_pelican_at` 与 `relay_pelican_results`，重复执行安全。
+docker run --rm \
+  --network ai-price-radar_default \
+  --env-file .env \
+  -v "$PWD:/workspace:ro" \
+  -w /workspace \
+  ai-price-radar-api \
+  python scripts/migrate_relay_pelican_v33.py
 
 $COMPOSE up -d --no-deps api
 # 等待 ai-price-radar-api-1 healthy，确认 /health 返回目标版本

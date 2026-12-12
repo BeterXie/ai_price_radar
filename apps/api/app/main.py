@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import weakref
 from contextlib import asynccontextmanager
 from contextlib import suppress
@@ -20,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.139"
+VERSION = "3.9.140"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,9 @@ async def lifespan(_: FastAPI):
     privacy_cleanup_task = asyncio.create_task(_privacy_cleanup_loop(SessionLocal))
     from .services.relay_monitor import relay_monitor_loop
     relay_monitor_task = asyncio.create_task(relay_monitor_loop(SessionLocal))
+    from .services.relay_pelican import relay_pelican_loop
+    pelican_stop_event = threading.Event()
+    relay_pelican_task = asyncio.create_task(relay_pelican_loop(SessionLocal, pelican_stop_event))
     from .services.relay_models import relay_model_sync_loop
     relay_model_task = asyncio.create_task(relay_model_sync_loop(SessionLocal))
     from .services.skill_publication import publication_loop
@@ -91,16 +95,20 @@ async def lifespan(_: FastAPI):
     try:
         yield
     finally:
+        pelican_stop_event.set()
         privacy_cleanup_task.cancel()
         publication_task.cancel()
         with suppress(asyncio.CancelledError):
             await publication_task
         relay_monitor_task.cancel()
+        relay_pelican_task.cancel()
         relay_model_task.cancel()
         with suppress(asyncio.CancelledError):
             await privacy_cleanup_task
         with suppress(asyncio.CancelledError):
             await relay_monitor_task
+        with suppress(asyncio.CancelledError):
+            await relay_pelican_task
         with suppress(asyncio.CancelledError):
             await relay_model_task
         try:

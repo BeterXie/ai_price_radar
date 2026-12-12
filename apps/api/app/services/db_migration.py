@@ -98,6 +98,7 @@ def ensure_db_schema(engine: Engine) -> None:
         ensure_qq_group_subscriptions(conn)
         ensure_user_2fa_and_selfservice(conn)
         ensure_search_description(conn)
+        ensure_relay_pelican(conn)
         _hide_retired_products(conn)
 
 
@@ -432,6 +433,36 @@ def ensure_relay_benchmark(conn) -> None:
     for name, sql_type in {"benchmark_version": "VARCHAR(30)", "candy_verdict": "VARCHAR(20)", "candy_answer": "VARCHAR(6)", "cache_probe_status": "VARCHAR(30)"}.items():
         if name not in columns:
             conn.execute(text(f"ALTER TABLE relay_probe_results ADD COLUMN {name} {sql_type}"))
+
+
+def ensure_relay_pelican(conn) -> None:
+    from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, MetaData, String, Table, Text, inspect
+
+    inspector = inspect(conn)
+    if "relay_stations" not in inspector.get_table_names():
+        return
+    station_columns = {row["name"] for row in inspector.get_columns("relay_stations")}
+    if "next_pelican_at" not in station_columns:
+        ts_type = "TIMESTAMPTZ" if conn.dialect.name in ("postgresql", "postgres") else "TIMESTAMP"
+        conn.execute(text(f"ALTER TABLE relay_stations ADD COLUMN next_pelican_at {ts_type}"))
+    metadata = MetaData()
+    Table("relay_stations", metadata, Column("id", Integer, primary_key=True))
+    Table(
+        "relay_pelican_results", metadata,
+        Column("id", Integer, primary_key=True),
+        Column("station_id", Integer, ForeignKey("relay_stations.id", ondelete="CASCADE"), nullable=False, index=True),
+        Column("revision", Integer, nullable=False),
+        Column("checked_at", DateTime(timezone=True), nullable=False),
+        Column("status", String(30), nullable=False),
+        Column("http_status", Integer),
+        Column("latency_ms", Integer, nullable=False),
+        Column("first_token_ms", Integer),
+        Column("probe_model", String(120), nullable=False, server_default=""),
+        Column("prompt", Text, nullable=False, server_default=""),
+        Column("response_html", Text, nullable=False, server_default=""),
+        Column("error_code", String(40)),
+        Index("ix_relay_pelican_station_time", "station_id", "checked_at"),
+    ).create(conn, checkfirst=True)
 
 
 def ensure_relay_model_catalog(conn) -> None:

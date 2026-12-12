@@ -19,7 +19,7 @@ from ..core.config import get_settings
 from ..models import RelayProbeResult, RelayStation
 from ..schemas import RelayHistoryDayOut, RelayHistoryOut, RelayIncidentOut
 from .catalog import _BoundedTTLCache, _engine_cache_key
-from .relay_benchmark import BENCHMARK_VERSION
+from .relay_benchmark import CACHE_BENCHMARK_VERSIONS
 from .relay_monitor import DIAGNOSTIC_STATUSES
 
 HISTORY_DAYS = 30
@@ -111,7 +111,7 @@ def build_relay_history(db: Session, station: RelayStation, *, now: datetime | N
         day_rows = by_day.get(day, [])
         valid = [row for row in day_rows if row.status not in DIAGNOSTIC_STATUSES]
         successes = sum(row.status == "healthy" for row in valid)
-        benchmarks = [row for row in day_rows if row.benchmark_version == BENCHMARK_VERSION]
+        benchmarks = [row for row in day_rows if row.benchmark_version in CACHE_BENCHMARK_VERSIONS]
         benchmark_successes = [row for row in benchmarks if row.status == "healthy"]
         passed = sum(row.candy_verdict == "passed" for row in benchmarks)
         failed = sum(row.candy_verdict == "failed" for row in benchmarks)
@@ -135,7 +135,7 @@ def build_relay_history(db: Session, station: RelayStation, *, now: datetime | N
         lambda row: row.status != "healthy", "outage",
     )
     degradations = _incidents(
-        [row for row in rows if row.benchmark_version == BENCHMARK_VERSION and row.candy_verdict in ("passed", "failed")],
+        [row for row in rows if row.benchmark_version in CACHE_BENCHMARK_VERSIONS and row.candy_verdict in ("passed", "failed")],
         lambda row: row.candy_verdict == "failed", "candy_degradation",
     )
     incidents = sorted(outages + degradations, key=lambda item: (item.started_at, item.kind), reverse=True)[:MAX_INCIDENTS]

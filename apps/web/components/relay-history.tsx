@@ -89,7 +89,7 @@ export function RelayHistoryPanel({
               </button>
             ) : null}
           </>
-        ) : <p className="relay-incidents-empty">无中断或连续答错</p>
+        ) : <p className="relay-incidents-empty">无服务中断记录</p>
       ) : null}
     </section>
   );

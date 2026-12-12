@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.140] - 2026-12-12
+
+- Replace the relay station "candy" test with an hourly **Pelican 2D SVG animation benchmark (`鹈鹕测智`)** inspired by `sub2api`, retaining the latest 12 valid artworks per station over 7 days (`relay_pelican_results` table + `relay_stations.next_pelican_at` via migration `v33`, `scripts/migrate_relay_pelican_v33.py`).
+- Add `apps/api/app/services/relay_pelican.py` (`relay_pelican_loop`, hourly atomic claim, OpenAI/Anthropic/Gemini streaming & JSON extraction, ReDoS-safe HTML/SVG extraction, credential-echo guard, row-locked per-station retention pruning, and `relay_pelican_summary`) alongside public (`GET /api/v1/relays/{station_id}/pelican/{artwork_id}` and `/api/v1/sites/{site_id}/relays/{station_id}/pelican/{artwork_id}`) and admin (`POST/GET /api/v1/admin/relays/{station_id}/pelican`) endpoints with strict sandbox response headers.
+- Simplify the regular hourly relay probe (`BENCHMARK_VERSION = "cache-v2"`) to a fixed-prefix short `"OK"` availability/TTFT/cache probe while preserving backward compatibility (`CACHE_BENCHMARK_VERSIONS`) for recent `candy-cache-v1` cache/latency/history metrics and removing candy UI from live relay cards (`RelayHealthPanel` 5-metric grid, `RelayPelicanGallery` horizontal thumbnail strip + native `<dialog>` sandboxed preview modal with fit/actual toggle and keyboard navigation, plus admin manual `画图测智` trigger).
+
 ## [3.9.139] - 2026-12-12
 
 - Unify row heights across multi-row quote directory sponsor groups (`apps/web/app/directory.css`) by using the same stacked card structure across rows and enabling `grid-auto-rows: 1fr` on desktop (`>= 640px`) so the lead full-width Sidrune AI card and the LLMPort / DStar cards below match heights exactly across desktop viewport widths.

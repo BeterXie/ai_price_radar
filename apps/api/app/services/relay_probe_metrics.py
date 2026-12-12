@@ -77,9 +77,10 @@ def output_truncated(protocol: str, payload: dict) -> bool:
 
 
 class ProbeStream:
-    def __init__(self, protocol: str, started: float):
+    def __init__(self, protocol: str, started: float, *, max_answer_chars: int = 512):
         self.protocol = protocol
         self.started = started
+        self.max_answer_chars = max(1, max_answer_chars)
         self.pending = b""
         self.data: list[bytes] = []
         self.has_text = False
@@ -88,8 +89,13 @@ class ProbeStream:
         self.first_token_ms: int | None = None
         self.input_tokens: int | None = None
         self.cached_input_tokens: int | None = None
-        self.answer = ""
+        self._answer_parts: list[str] = []
+        self._answer_len = 0
         self.answer_truncated = False
+
+    @property
+    def answer(self) -> str:
+        return "".join(self._answer_parts)
 
     @property
     def healthy(self) -> bool:
@@ -131,8 +137,18 @@ class ProbeStream:
             self.invalid = True
             return
         answer = completion_text(self.protocol, payload, streaming=True)
-        self.answer_truncated |= output_truncated(self.protocol, payload) or len(self.answer) + len(answer) > 512
-        self.answer = (self.answer + answer)[:512]
+        if output_truncated(self.protocol, payload):
+            self.answer_truncated = True
+        if answer:
+            remaining = self.max_answer_chars - self._answer_len
+            if len(answer) > remaining:
+                self.answer_truncated = True
+                if remaining > 0:
+                    self._answer_parts.append(answer[:remaining])
+                    self._answer_len += remaining
+            else:
+                self._answer_parts.append(answer)
+                self._answer_len += len(answer)
         text = False
         usage_payload = payload
         if self.protocol == "anthropic":

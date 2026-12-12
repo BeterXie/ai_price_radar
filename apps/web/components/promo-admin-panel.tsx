@@ -429,6 +429,22 @@ export function PromoAdminPanel({
     }
   };
 
+  const probeRelayPelican = async (station: RelayStationAdmin) => {
+    setRelayBusyId(station.id);
+    setError("");
+    try {
+      const res = await fetch(`${apiBase}/api/v1/admin/relays/${station.id}/pelican`, { method: "POST", credentials: "include", headers: stableHeaders });
+      if (!res.ok) throw new Error(errorDetail(await res.json().catch(() => null), "画图测智失败"));
+      const updated = (await res.json()) as RelayStationAdmin;
+      showToast(updated.health?.pelican_latest_status === "healthy" ? "鹈鹕画图已完成" : `鹈鹕画图结果：${updated.health?.pelican_latest_error || updated.health?.pelican_latest_status || "未成功"}`);
+      await loadRelays();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "画图测智失败");
+    } finally {
+      setRelayBusyId(null);
+    }
+  };
+
   const syncRelayModels = async (station: RelayStationAdmin) => {
     setRelayBusyId(station.id);
     setError("");
@@ -770,6 +786,7 @@ export function PromoAdminPanel({
                         {station.review_status !== "approved" ? <button type="button" disabled={relayBusyId !== null} onClick={() => updateRelay(station, { review_status: "approved", is_enabled: true, monitor_enabled: Boolean(station.has_api_key && station.base_url && station.probe_model) }, "已批准并上线该中转站")} className="button-secondary tactile !min-h-8 !px-2.5 text-xs">批准并上线</button> : <button type="button" disabled={relayBusyId !== null} onClick={() => updateRelay(station, { is_enabled: !station.is_enabled }, station.is_enabled ? "已下线该中转站" : "已上线该中转站")} title={station.is_enabled ? "下线" : "上线"} className="button-secondary tactile !min-h-8 !px-2.5 text-xs">{station.is_enabled ? <EyeSlash size={14} /> : <Eye size={14} />}</button>}
                         {station.review_status === "pending" && <button type="button" disabled={relayBusyId !== null} onClick={() => updateRelay(station, { review_status: "rejected" }, "已驳回该中转站申请")} className="button-secondary tactile !min-h-8 !px-2.5 text-xs">驳回</button>}
                         {station.monitor_enabled && station.is_enabled && <button type="button" disabled={relayBusyId !== null} onClick={() => probeRelay(station)} className="button-secondary tactile !min-h-8 !px-2.5 text-xs">{relayBusyId === station.id ? "处理中…" : "检测"}</button>}
+                        {station.monitor_enabled && station.is_enabled && <button type="button" disabled={relayBusyId !== null} onClick={() => probeRelayPelican(station)} className="button-secondary tactile !min-h-8 !px-2.5 text-xs">{relayBusyId === station.id ? "处理中…" : "画图测智"}</button>}
                         {station.review_status === "approved" && station.is_enabled && station.has_api_key && <button type="button" disabled={relayBusyId !== null} onClick={() => syncRelayModels(station)} className="button-secondary tactile !min-h-8 !px-2.5 text-xs">同步模型</button>}
                         <button type="button" disabled={relayBusyId !== null} onClick={() => deleteRelay(station)} title="删除" className="button-danger tactile !min-h-8 !px-2.5 text-xs"><Trash size={14} /></button>
                       </div>
