@@ -462,3 +462,59 @@ def test_onboarding_retry_uses_saved_counts_after_a_new_snapshot(runtime, monkey
     retry_onboarding(db, directory)
     assert calls == [{intake.id:1}, {intake.id:1}]
     assert first.error == ''
+
+
+def test_publish_ready_runs_standalone_kmdian_for_pending_intake_and_respects_cooldown(runtime, monkeypatch):
+    from app.models import SourceIntake
+    db, directory = runtime
+    monkeypatch.setenv("KMDIAN_API_KEY", "test-kmdian-key")
+    monkeypatch.setenv("KMDIAN_STANDALONE_COOLDOWN_SECONDS", "120")
+    monkeypatch.setenv("KMDIAN_STANDALONE_INTERVAL_SECONDS", "3600")
+    calls = []
+    def fake_kmdian(_source):
+        calls.append(1)
+        return iter([{
+            **ldxp_record(),
+            "token": "kmdian-C6KLK19",
+            "source_platform": "kmdian",
+            "shop_name": "小A店铺",
+            "shop_url": "https://www.kmdian.com/shop/C6KLK19",
+            "product_url": "https://www.kmdian.com/item/P1",
+            "product_key": "kmdian:P1",
+        }])
+    monkeypatch.setitem(CONNECTORS, "kmdian", fake_kmdian)
+    # No pending intake and no previous scan -> does not run unnecessarily.
+    assert publish_ready(db, directory, release="test") == {"published": False, "reason": "no collected job"}
+    assert calls == []
+
+    # Pending kmdian intake submitted -> triggers standalone kmdian publish even with no Oracle job.
+    intake = SourceIntake(
+        source_type="kmdian",
+        detected_platform="unknown",
+        source_key="https://www.kmdian.com/shop/C6KLK19",
+        source_url="https://www.kmdian.com/shop/C6KLK19",
+        contact_email="",
+        status="submitted",
+    )
+    db.add(intake)
+    db.commit()
+
+    first = publish_ready(db, directory, release="test")
+    assert first["published"] is True and first["standalone_kmdian"] is True
+    assert len(calls) == 1
+    db.refresh(intake)
+    assert intake.status == "published"
+
+    # Absent intake stays submitted, but second tick within cooldown does not spin-loop.
+    absent = SourceIntake(
+        source_type="kmdian",
+        detected_platform="unknown",
+        source_key="https://www.kmdian.com/shop/MISSING",
+        source_url="https://www.kmdian.com/shop/MISSING",
+        contact_email="",
+        status="submitted",
+    )
+    db.add(absent)
+    db.commit()
+    assert publish_ready(db, directory, release="test") == {"published": False, "reason": "no collected job"}
+    assert len(calls) == 1

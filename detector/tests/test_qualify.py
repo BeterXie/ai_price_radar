@@ -745,3 +745,19 @@ def test_service_catalog_qualifies_only_named_priced_same_origin_plans():
     result = qualify_candidate(root, "schema_org", client=FakeClient({root: _html_route(body)}))
     assert result.status == "detected"
     assert result.ai_product_count == 3
+
+
+def test_long_candidate_url_never_emits_oversized_source_key():
+    long_url = "https://long.example.com/" + ("a" * 380)
+    origin = "https://long.example.com"
+    client = FakeClient({
+        **_probe_routes(origin),
+        long_url: _html_route(b"<html><body>ordinary page</body></html>"),
+    })
+    no_match = qualify_candidate(long_url, "unknown", client=client)
+    assert no_match.status == "no_match"
+    assert len(no_match.detected_source_key) <= 300
+
+    schema_fail = qualify_candidate(long_url, "schema_org", client=FakeClient({}))
+    assert schema_fail.status == "validation_failed"
+    assert schema_fail.detected_source_key == ""

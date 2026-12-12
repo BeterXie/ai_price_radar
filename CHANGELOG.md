@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.141] - 2026-12-12
+
+- Fix infinite HTTP 422 retry loop in `source-detector` (`detector/qualify.py`, `detector/worker.py`) when discovery candidates have canonical URLs longer than 300 characters: never emit oversized `detected_source_key` on `no_match`/`validation_failed`, cap URL/reason fields, and downgrade any remaining 422 candidate rejection once to `validation_failed` instead of looping indefinitely.
+- Decouple main-host KMDian (`卡密小店`) synchronization and intake reconciliation from Oracle collector availability (`pipeline/collector_jobs.py`): when no Oracle bundle is ready, `publish_ready` automatically triggers a standalone `kmdian` carry-forward publication whenever a new `submitted`/`approved` KMDian intake arrives (with 2-minute cooldown) or over 1 hour has elapsed since the last scan.
+- Eliminate `.refresh.lock` starvation of `ai-price-radar-refresh.timer` (`scripts/refresh_remote.sh`): keep non-blocking `flock -n` for the 2-minute `inventory` loop while letting scheduled `ldxp-only`/`scan`/`discover`/`full` runs wait politely up to `REFRESH_LOCK_WAIT_SECONDS` (default 3600s) to run immediately after the active inventory batch finishes.
+
 ## [3.9.140] - 2026-12-12
 
 - Replace the relay station "candy" test with an hourly **Pelican 2D SVG animation benchmark (`鹈鹕测智`)** inspired by `sub2api`, retaining the latest 12 valid artworks per station over 7 days (`relay_pelican_results` table + `relay_stations.next_pelican_at` via migration `v33`, `scripts/migrate_relay_pelican_v33.py`).
