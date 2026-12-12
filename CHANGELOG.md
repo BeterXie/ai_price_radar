@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.137] - 2026-12-12
+
+- Upgrade quote directory sponsor prominence (`apps/web/app/directory.css`, `apps/web/app/globals.css`) by removing the monochrome override on `.directory-sponsor .sponsor-compact` so LLMPort, DStar, and Sidrune AI retain their branded backgrounds, accent left bars, and solid CTAs on desktop and mobile quote directories, switching `.directory-sponsor .sponsor-compact` to a full-width stacked headline layout with balanced padding and hover elevation, and adding cohesive dark-mode palettes for LLMPort and DStar disclosure contrast.
+
 ## [3.9.136] - 2026-12-10
 
 - Accelerate 16688 and non-LDXP collection on Oracle by adding IP-whitelisted HTTP proxy pool support (`COLLECTOR_16688_PROXY_POOL_FILE`) in `shared_http/price_radar_http/egress.py` (preserving pinned numeric-IP CONNECT, full TLS certificate verification, official 16688 domain isolation, per-proxy 30-minute quarantine on connection/520 failures, and non-rotating global cooldown on 403/429), per-proxy-IP pacing in `shared_http/price_radar_http/pacing.py` (`COLLECTOR_16688_POOL_INTERVAL`), configurable `COLLECTOR_16688_CACHE_SECONDS` in `collector/source_cache.py`, bounded concurrent HTTP collection (`COLLECTOR_HTTP_WORKERS`) in `collector/worker.py`, `scripts/collector_firewall.py --http-proxy-file`, `collector/compose.16688-pool.yml`, and 30-minute `ai-price-radar-collector-scan.timer` cadence (`TimeoutStartSec=45m`).

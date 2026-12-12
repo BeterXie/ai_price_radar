@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -189,4 +190,14 @@ test("Claude card additions preserve later campaign edits and disabled ad slots"
   assert.deepEqual((await getContextualAds("Claude", "catalog_top")).toolbar, [item]);
   context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
   assert.deepEqual(await getContextualAds("Claude", "catalog_top"), { feed: undefined, detail: undefined, toolbar: undefined });
+});
+
+test("directory sponsors keep branded themes, stacked full-width headlines, and dark-mode contrast", () => {
+  const directoryCss = readFileSync(new URL("../app/directory.css", import.meta.url), "utf8");
+  const globalsCss = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.doesNotMatch(directoryCss, /\.directory-sponsor\s+\.sponsor-compact\s*\{[^}]*background:\s*var\(--subtle\);\s*border:\s*0;/);
+  assert.match(directoryCss, /\.directory-sponsor\s+\.sponsor-compact\s+\.sponsor-copy\s+h3\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+  assert.match(directoryCss, /\.directory-sponsor\s+\.sponsor-compact:not\(\[data-sponsor="llmport"\]\):not\(\[data-sponsor="dstar"\]\):not\(\[data-sponsor="sidrune ai"\]\)/);
+  assert.match(globalsCss, /\[data-theme="dark"\]\s+\.sponsor-card\[data-sponsor="llmport"\]:not\(\.sponsor-banner\)/);
+  assert.match(globalsCss, /\[data-theme="dark"\]\s+\.sponsor-card\[data-sponsor="dstar"\]\s+\.sponsor-disclosure/);
 });
