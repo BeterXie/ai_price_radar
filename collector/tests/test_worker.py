@@ -276,3 +276,34 @@ def test_concurrent_http_workers_preserve_bundle_order_and_abort_on_capacity_err
     monkeypatch.setattr(worker, 'MAX_LINE', 64)
     with pytest.raises(worker.CollectionCapacityError):
         worker.collect({'id': str(uuid4()), 'release': 'test', 'kind': 'scan', 'token': 'x', 'sources': sources[:2]}, threading.Event())
+
+
+def test_worker_supports_env_key_and_version_file_fallback(tmp_path, monkeypatch):
+    monkeypatch.delenv('COLLECTOR_KEY_FILE', raising=False)
+    monkeypatch.setenv('COLLECTOR_WORKER_KEY', 'main-host-collector-key')
+    monkeypatch.setenv('COLLECTOR_API_URL', 'http://api:8000')
+    monkeypatch.setenv('COLLECTOR_RELEASE', '')
+    monkeypatch.setenv('COLLECTOR_DATA_DIR', str(tmp_path))
+    fake_version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    orig_is_file = Path.is_file
+    orig_read_text = Path.read_text
+
+    def mock_is_file(path):
+        if path == ROOT / 'collector' / 'VERSION':
+            return True
+        return orig_is_file(path)
+
+    def mock_read_text(path, *args, **kwargs):
+        if path == ROOT / 'collector' / 'VERSION':
+            return fake_version
+        if path.name == 'collection-keywords.json' and not path.exists():
+            return orig_read_text(ROOT / 'config/collection-keywords.json', *args, **kwargs)
+        return orig_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'is_file', mock_is_file)
+    monkeypatch.setattr(Path, 'read_text', mock_read_text)
+    spec = importlib.util.spec_from_file_location('collector_worker_env_test', ROOT / 'collector/worker.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.KEY == 'main-host-collector-key'
+    assert module.RELEASE == fake_version

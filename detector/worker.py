@@ -15,8 +15,8 @@ from price_radar_http import PinnedHTTPSClient
 from qualify import QualificationResult, qualify_candidate
 from price_radar_http.pacing import OriginCoolingDown
 
-PLATFORM_16688_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
-PLATFORM_16688_MAX_TASK_BYTES = 20 * 1024 * 1024
+PLATFORM_16688_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+PLATFORM_16688_MAX_TASK_BYTES = 24 * 1024 * 1024
 
 API_URL = os.getenv("DETECTOR_API_URL", "http://api:8000").rstrip("/")
 def _secret(name):

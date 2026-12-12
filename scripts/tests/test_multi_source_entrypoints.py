@@ -105,3 +105,30 @@ def test_source_detector_has_no_database_network_or_credentials():
 
     dockerfile = (ROOT / "detector" / "Dockerfile").read_text(encoding="utf-8")
     assert "USER detector" in dockerfile
+
+
+def test_local_http_collector_overlay_preserves_isolation_and_shared_pacing():
+    overlay = (ROOT / "docker-compose.collector-local.yml").read_text(encoding="utf-8")
+    detector_block = overlay.split("  source-detector:\n", 1)[1].split("\n  collector-http:\n", 1)[0]
+    assert "COLLECTOR_RATE_DIR: /rates" in detector_block
+    assert "./data/collector-rates:/rates" in detector_block
+
+    collector_block = overlay.split("  collector-http:\n", 1)[1]
+    assert "DATABASE_URL" not in collector_block
+    assert "ADMIN_API_KEY" not in collector_block
+    assert "KMDIAN_API_KEY" not in collector_block
+    assert "docker.sock" not in collector_block
+    assert "default:" not in collector_block
+    assert "detector_control:" in collector_block
+    assert "detector_egress:" in collector_block
+    assert 'user: "10002:10002"' in collector_block
+    assert "read_only: true" in collector_block
+    assert 'cap_drop: ["ALL"]' in collector_block
+    assert 'security_opt: ["no-new-privileges:true"]' in collector_block
+    assert 'COLLECTOR_LDXP_ENABLED: "false"' in collector_block
+    assert "COLLECTOR_RATE_DIR: /rates" in collector_block
+
+    http_dockerfile = (ROOT / "collector" / "Dockerfile.http").read_text(encoding="utf-8")
+    assert "USER collector" in http_dockerfile
+    assert "playwright" not in http_dockerfile.lower()
+    assert "COPY VERSION ./VERSION" in http_dockerfile

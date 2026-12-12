@@ -518,3 +518,76 @@ def test_publish_ready_runs_standalone_kmdian_for_pending_intake_and_respects_co
     db.commit()
     assert publish_ready(db, directory, release="test") == {"published": False, "reason": "no collected job"}
     assert len(calls) == 1
+
+
+def test_partial_scan_may_cross_intervening_kmdian_snapshot_only_when_kmdian_is_included(runtime, monkeypatch):
+    from app.models import SourceIntake
+    from common import Offer, Shop
+    from connectors import kmdian
+    from publish_catalog import SourceImportError, _publish_prepared_sources
+    from common import utcnow
+    db, directory = runtime
+    monkeypatch.setenv("KMDIAN_API_KEY", "test-kmdian-key")
+
+    def fake_kmdian(_source):
+        return iter([{
+            **ldxp_record(),
+            "token": "kmdian-S1",
+            "source_platform": "kmdian",
+            "shop_name": "KMDian Shop",
+            "shop_url": "https://www.kmdian.com/shop/S1",
+            "product_url": "https://www.kmdian.com/item/KM1",
+            "product_key": "kmdian:KM1",
+            "listed_price": "90",
+        }])
+
+    monkeypatch.setitem(CONNECTORS, "kmdian", fake_kmdian)
+    # Seed initial snapshot with LDXP + approved 16688 intake.
+    db.add(SourceIntake(source_type='16688', detected_platform='16688',
+                        source_key='https://www.16688.store/shop/S1', source_url='https://www.16688.store/shop/S1',
+                        contact_email='', status='approved'))
+    db.commit()
+    initial = write_job_bundle(db, directory, ldxp_record())
+    publish_ready(db, directory, release='test')
+    monkeypatch.setenv("COLLECTOR_LDXP_ENABLED", "false")
+
+    # Enqueue a non-LDXP scan job before standalone kmdian publishes an intervening snapshot.
+    scan_job = db.get(CollectorJob, enqueue(db, 'scan', 'test')['job_id'])
+    assert scan_job.baseline_snapshot_id == initial.published_snapshot_id
+
+    # Publish an intervening standalone kmdian snapshot while the 16688 scan is in flight.
+    db.add(SourceIntake(source_type='kmdian', detected_platform='unknown',
+                        source_key='https://www.kmdian.com/shop/S1', source_url='https://www.kmdian.com/shop/S1',
+                        contact_email='', status='submitted'))
+    db.commit()
+    kmdian_pub = publish_ready(db, directory, release='test')
+    assert kmdian_pub['standalone_kmdian'] is True
+
+    # Now finish the 16688 scan job and publish; it must cleanly cross the intervening kmdian snapshot.
+    rec_16688 = {**ldxp_record(), 'token': '16688-S1', 'source_platform': '16688',
+                 'shop_url': 'https://www.16688.store/shop/S1',
+                 'product_url': 'https://www.16688.store/goods/G1', 'product_key': '16688:G1', 'listed_price': '60'}
+    scan_job.status, scan_job.result_file = 'collected', scan_job.id + '-scan.gz'
+    (directory / scan_job.result_file).write_bytes(gzip.compress(('\n'.join(json.dumps(row) for row in [
+        {'type': 'header', 'schema': SCHEMA, 'job_id': scan_job.id},
+        {'type': 'source', 'index': 0, **scan_job.sources[0]},
+        {'type': 'record', 'record': rec_16688},
+        {'type': 'end', 'status': 'ok', 'count': 1},
+        {'type': 'complete', 'sources': 1},
+    ]) + '\n').encode()))
+    db.commit()
+    published = publish_ready(db, directory, release='test')
+    assert published['published'] is True
+    platforms = set(db.scalars(select(Shop.platform).join(Offer, Offer.shop_id == Shop.id).where(
+        Offer.snapshot_id == published['snapshot_id'])))
+    assert platforms == {'ldxp', '16688', 'kmdian'}
+
+    # Counterexample: when a publication does NOT include kmdian, crossing an intervening kmdian snapshot is rejected.
+    baseline = published['snapshot_id']
+    extra_kmdian = CatalogSnapshot(source='kmdian', published_at=utcnow())
+    db.add(extra_kmdian)
+    db.commit()
+    with pytest.raises(SourceImportError, match='catalog changed'):
+        _publish_prepared_sources(db, [], [], expected_snapshot_id=baseline, expected_intakes={},
+                                  source_label='test', carry_forward_current=False, dry_run=False,
+                                  started_at=utcnow(), preserve_local_ldxp=True)

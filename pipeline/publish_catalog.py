@@ -1022,12 +1022,16 @@ def _publish_prepared_sources(
             )
             previous_snapshot_id = _current_snapshot_id(db)
             if previous_snapshot_id != expected_snapshot_id:
-                # During partial migration only independent LDXP publications
-                # may advance while Oracle collects. Never rebase over another
-                # external-source publication or an unknown manual mutation.
-                intervening = db.scalars(select(CatalogSnapshot.source).where(
-                    CatalogSnapshot.published_at.is_not(None), CatalogSnapshot.id > (expected_snapshot_id or 0)))
-                if not preserve_local_ldxp or previous_snapshot_id is None or previous_snapshot_id <= (expected_snapshot_id or 0) or any(source != 'ldxp' for source in intervening):
+                # During partial/local-collector scans, independent LDXP and
+                # main-host KMDian carry-forward publications may advance while
+                # HTTP collection runs (KMDian is freshly re-fetched inside
+                # collector publication whenever included in `sources`). Never
+                # rebase over another external-source publication or an unknown
+                # manual mutation.
+                intervening = list(db.scalars(select(CatalogSnapshot.source).where(
+                    CatalogSnapshot.published_at.is_not(None), CatalogSnapshot.id > (expected_snapshot_id or 0))))
+                allowed_intervening = {'ldxp', 'kmdian'} if any(spec.connector == 'kmdian' for spec in sources) else {'ldxp'}
+                if not preserve_local_ldxp or previous_snapshot_id is None or previous_snapshot_id <= (expected_snapshot_id or 0) or any(source not in allowed_intervening for source in intervening):
                     raise SourceImportError("catalog changed during source collection; retry publication")
             if not carry_forward_current and not any(spec.connector == "kmdian" for spec in sources):
                 existing_kmdian = db.scalar(select(Offer.id).join(Shop).where(

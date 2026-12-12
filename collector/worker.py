@@ -27,16 +27,40 @@ from connectors import get_connector
 from connectors.base import SourceUnavailableError
 import source_cache
 
+def _secret(file_env: str, *value_envs: str) -> str:
+    path = os.getenv(file_env, "").strip()
+    if path:
+        value = Path(path).read_text(encoding="utf-8").strip()
+        if not value:
+            raise RuntimeError(f"{file_env} is empty")
+        return value
+    for env_name in value_envs:
+        value = os.getenv(env_name, "").strip()
+        if value:
+            return value
+    raise RuntimeError(f"one of {file_env} or {'/'.join(value_envs)} is required")
+
+
+def _release() -> str:
+    value = os.getenv("COLLECTOR_RELEASE", "").strip()
+    if value:
+        return value
+    version_file = Path(__file__).parent / "VERSION"
+    if version_file.is_file():
+        value = version_file.read_text(encoding="utf-8").strip()
+        if value:
+            return value
+    raise RuntimeError("COLLECTOR_RELEASE or VERSION file is required")
+
+
 logger = logging.getLogger("collector")
 DATA = Path(os.getenv("COLLECTOR_DATA_DIR", "/data"))
 API = os.environ["COLLECTOR_API_URL"].rstrip("/")
-RELEASE = os.environ["COLLECTOR_RELEASE"]
+RELEASE = _release()
 WORKER = os.getenv("COLLECTOR_WORKER_ID", "oracle-1")
 # Optional lane filter so the LDXP browser worker and the HTTP catalog worker run concurrently.
 LANES = [lane.strip() for lane in os.getenv("COLLECTOR_LANES", "").split(",") if lane.strip()]
-KEY = Path(os.environ["COLLECTOR_KEY_FILE"]).read_text().strip()
-if not KEY:
-    raise RuntimeError('COLLECTOR_KEY_FILE is empty')
+KEY = _secret("COLLECTOR_KEY_FILE", "COLLECTOR_WORKER_KEY", "COLLECTOR_KEY")
 HEADERS = {"X-Collector-Worker-Key": KEY}
 KEYWORDS = json.loads((Path(__file__).parent / "collection-keywords.json").read_text(encoding="utf-8"))
 

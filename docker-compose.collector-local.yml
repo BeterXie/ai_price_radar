@@ -1,0 +1,58 @@
+# Optional main-host HTTP-only collector overlay for 16688 and non-LDXP sources.
+# Shares /rates (uid/gid 10002, mode 0700) with source-detector so direct-IP
+# 16688 pacing and 403/429 cooldowns apply across both processes without touching
+# the PostgreSQL network or LDXP browser lock.
+services:
+  source-detector:
+    environment:
+      COLLECTOR_RATE_DIR: /rates
+    volumes:
+      - ./data/collector-rates:/rates
+
+  collector-http:
+    image: ai-price-radar-collector-http
+    build:
+      context: .
+      dockerfile: collector/Dockerfile.http
+      args:
+        PIP_INDEX_URL: https://mirrors.aliyun.com/pypi/simple/
+    restart: unless-stopped
+    init: true
+    user: "10002:10002"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 0.75
+    cpu_shares: 128
+    oom_score_adj: 500
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      COLLECTOR_API_URL: http://api:8000
+      INTAKE_API_URL: http://api:8000
+      DISCOVERY_API_URL: http://api:8000
+      COLLECTOR_RELEASE: ${COLLECTOR_RELEASE:-}
+      COLLECTOR_LDXP_ENABLED: "false"
+      COLLECTOR_WORKER_ID: main-http-1
+      COLLECTOR_LANES: catalog,discovery
+      COLLECTOR_WORKER_KEY: ${COLLECTOR_WORKER_KEY:?COLLECTOR_WORKER_KEY must be set in .env}
+      INTAKE_WORKER_KEY: ${INTAKE_WORKER_KEY:-}
+      DISCOVERY_WORKER_KEY: ${DISCOVERY_WORKER_KEY:-}
+      COLLECTOR_RATE_DIR: /rates
+      COLLECTOR_16688_CACHE: ${COLLECTOR_16688_CACHE:-true}
+      COLLECTOR_16688_CACHE_SECONDS: ${COLLECTOR_16688_CACHE_SECONDS:-5400}
+      COLLECTOR_HTTP_WORKERS: ${COLLECTOR_HTTP_WORKERS:-1}
+    volumes:
+      - ./data/collector-http:/data
+      - ./data/collector-rates:/rates
+      - ./config/discovery:/config:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      detector_control:
+      detector_egress:
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

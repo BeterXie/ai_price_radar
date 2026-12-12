@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from ldxp_crawler import __version__
-from ldxp_crawler.browser_worker import BrowserScanSupervisor
+try:
+    from ldxp_crawler.browser_worker import BrowserScanSupervisor
+except ModuleNotFoundError:  # HTTP-only collector images omit Playwright.
+    BrowserScanSupervisor = None  # type: ignore[assignment]
 from ldxp_crawler.db import StateDB
 from ldxp_crawler.discovery import Discovery, build_session
 from ldxp_crawler.dujiao_discovery import (
@@ -18,7 +21,10 @@ from ldxp_crawler.dujiao_discovery import (
     DujiaoVerifier,
     normalize_candidate_origin,
 )
-from ldxp_crawler.exporter import export_results
+try:
+    from ldxp_crawler.exporter import export_results
+except ModuleNotFoundError:  # HTTP-only collector images omit openpyxl.
+    export_results = None  # type: ignore[assignment]
 from ldxp_crawler.intake_bridge import IntakeBridge, IntakeBridgeError
 from ldxp_crawler.parallel_scan import BLOCK_STATUSES, Lane, build_lanes, load_proxy_pool, run_lanes, seed_lane_state
 from ldxp_crawler.source_discovery import (
@@ -526,6 +532,8 @@ def run_scan(args: argparse.Namespace, db: StateDB, logger: logging.Logger) -> d
     shop_timeout = max(30.0, args.shop_timeout, args.manual_challenge_seconds + args.timeout + 10.0)
 
     def scanner_for(lane: Lane):
+        if BrowserScanSupervisor is None:
+            raise RuntimeError("playwright is required for browser scanning")
         seed_lane_state(lane, args.storage_state)
         return BrowserScanSupervisor(
             profile_dir=lane.profile_dir,
@@ -682,6 +690,8 @@ def main() -> int:
         if args.command in {"scan", "all"}:
             run_scan(args, db, logger)
         if args.command in {"export", "all"}:
+            if export_results is None:
+                raise RuntimeError("openpyxl is required for exporting results")
             paths = export_results(db, args.output_dir, args.prefix)
             logger.info("Excel：%s", paths["xlsx"])
             logger.info("店铺 CSV：%s", paths["shops_csv"])

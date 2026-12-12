@@ -1,0 +1,27 @@
+FROM python:3.11-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/home/collector \
+    XDG_CONFIG_HOME=/tmp/xdg-config \
+    XDG_CACHE_HOME=/tmp/xdg-cache
+ARG PIP_INDEX_URL=https://pypi.org/simple
+COPY collector/requirements.txt /tmp/collector-requirements.txt
+RUN mkdir -p /tmp/xdg-config /tmp/xdg-cache \
+    && pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" -r /tmp/collector-requirements.txt "requests>=2.32,<3" \
+    && rm -f /tmp/collector-requirements.txt \
+    && useradd --create-home --uid 10002 collector
+COPY shared_http /tmp/shared_http
+RUN pip install --no-cache-dir --no-deps /tmp/shared_http \
+    && rm -rf /tmp/shared_http
+COPY crawler/ldxp/ldxp_gpt_crawler.py ./
+COPY crawler/ldxp/ldxp_crawler ./ldxp_crawler
+COPY pipeline/connectors ./connectors
+COPY pipeline/currencies.py pipeline/storefront_catalog.py ./
+COPY apps/api/app/services/collector_protocol.py ./
+COPY collector/worker.py ./collector_worker.py
+COPY collector/source_cache.py ./source_cache.py
+COPY config/collection-keywords.json ./
+COPY VERSION ./VERSION
+USER collector
+CMD ["python", "collector_worker.py"]
