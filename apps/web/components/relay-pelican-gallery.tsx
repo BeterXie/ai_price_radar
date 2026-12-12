@@ -1,0 +1,456 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CaretLeft, CaretRight, X } from "@phosphor-icons/react/ssr";
+import { PelicanArtworkPreview } from "@/components/pelican-artwork-preview";
+import { promoApiPath } from "@/lib/brands";
+import { exactTime, relativeTime } from "@/lib/format";
+import { extractPelicanHtml } from "@/lib/pelican-html";
+import type { PelicanPreviewMode } from "@/lib/pelican-preview";
+import type { RelayHealth, RelayPelicanArtworkDetail, RelayPelicanArtworkSummary } from "@/lib/types";
+
+type BodyState = {
+  status: "loading" | "ready" | "invalid" | "error";
+  rawHtml: string;
+};
+
+const MAX_CONCURRENT_LOADS = 4;
+const MAX_CACHE_ENTRIES = 64;
+const FETCH_TIMEOUT_MS = 15_000;
+const publicApiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+
+const bodyCache = new Map<string, BodyState>();
+const listeners = new Map<string, Set<() => void>>();
+const activeControllers = new Map<string, AbortController>();
+const releaseTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const queue: { key: string; stationId: number; artworkId: number }[] = [];
+let inFlight = 0;
+
+const getServerSnapshot = (): BodyState | undefined => undefined;
+
+function notify(key: string) {
+  listeners.get(key)?.forEach((cb) => cb());
+}
+
+function touchCache(key: string, value: BodyState) {
+  bodyCache.delete(key);
+  bodyCache.set(key, value);
+  if (bodyCache.size <= MAX_CACHE_ENTRIES) return;
+  for (const candidate of bodyCache.keys()) {
+    if (bodyCache.size <= MAX_CACHE_ENTRIES) break;
+    if (candidate === key) continue;
+    const hasSubs = (listeners.get(candidate)?.size ?? 0) > 0;
+    const state = bodyCache.get(candidate);
+    if (!hasSubs && state?.status !== "loading") {
+      bodyCache.delete(candidate);
+    }
+  }
+}
+
+function pumpQueue() {
+  while (inFlight < MAX_CONCURRENT_LOADS && queue.length > 0) {
+    const next = queue.shift()!;
+    if ((listeners.get(next.key)?.size ?? 0) === 0) {
+      if (bodyCache.get(next.key)?.status === "loading") bodyCache.delete(next.key);
+      continue;
+    }
+    inFlight += 1;
+    const controller = new AbortController();
+    activeControllers.set(next.key, controller);
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+    fetch(`${publicApiBase}${promoApiPath(`/relays/${next.stationId}/pelican/${next.artworkId}`)}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: RelayPelicanArtworkDetail) => {
+        const raw = data.response_html || "";
+        // Validate once without double-wrapping: PelicanArtworkPreview wraps rawHtml once.
+        const valid = Boolean(extractPelicanHtml(raw));
+        touchCache(next.key, valid ? { status: "ready", rawHtml: raw } : { status: "invalid", rawHtml: "" });
+      })
+      .catch(() => {
+        if (controller.signal.aborted && (listeners.get(next.key)?.size ?? 0) === 0) {
+          bodyCache.delete(next.key);
+        } else {
+          touchCache(next.key, { status: "error", rawHtml: "" });
+        }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        activeControllers.delete(next.key);
+        inFlight -= 1;
+        notify(next.key);
+        pumpQueue();
+      });
+  }
+}
+
+function requestArtworkBody(stationId: number, artworkId: number) {
+  const key = `${stationId}:${artworkId}`;
+  const existing = bodyCache.get(key);
+  if (existing && existing.status !== "error") return;
+  touchCache(key, { status: "loading", rawHtml: "" });
+  notify(key);
+  if (!queue.some((item) => item.key === key) && !activeControllers.has(key)) {
+    queue.push({ key, stationId, artworkId });
+  }
+  pumpQueue();
+}
+
+function scheduleReleaseIfUnused(key: string) {
+  if ((listeners.get(key)?.size ?? 0) > 0) return;
+  if (releaseTimers.has(key)) return;
+  // Brief grace window prevents React StrictMode unmount/remount cycles from aborting live fetches.
+  const timer = setTimeout(() => {
+    releaseTimers.delete(key);
+    if ((listeners.get(key)?.size ?? 0) > 0) return;
+    const queuedIdx = queue.findIndex((item) => item.key === key);
+    if (queuedIdx >= 0) {
+      queue.splice(queuedIdx, 1);
+      if (bodyCache.get(key)?.status === "loading") bodyCache.delete(key);
+    }
+    const ctrl = activeControllers.get(key);
+    if (ctrl) ctrl.abort();
+  }, 150);
+  releaseTimers.set(key, timer);
+}
+
+function useArtworkBody(stationId: number, artworkId: number | null, enabled: boolean): BodyState | undefined {
+  const key = artworkId !== null ? `${stationId}:${artworkId}` : "";
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!key) return () => {};
+      const pendingRelease = releaseTimers.get(key);
+      if (pendingRelease) {
+        clearTimeout(pendingRelease);
+        releaseTimers.delete(key);
+      }
+      let set = listeners.get(key);
+      if (!set) {
+        set = new Set();
+        listeners.set(key, set);
+      }
+      set.add(onStoreChange);
+      return () => {
+        set?.delete(onStoreChange);
+        if (set && set.size === 0) {
+          listeners.delete(key);
+          scheduleReleaseIfUnused(key);
+        }
+      };
+    },
+    [key],
+  );
+
+  const getSnapshot = useCallback(() => (key ? bodyCache.get(key) : undefined), [key]);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+  useEffect(() => {
+    if (!enabled || artworkId === null) return;
+    requestArtworkBody(stationId, artworkId);
+  }, [enabled, stationId, artworkId]);
+
+  return snapshot;
+}
+
+function durationLabel(ms: number): string {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+const shortFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function shortTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = Object.fromEntries(shortFormatter.formatToParts(d).map((p) => [p.type, p.value]));
+  return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+const errorLabels: Record<string, string> = {
+  timeout: "采样超时",
+  max_tokens: "输出触及上限",
+  no_html: "未返回 HTML/SVG",
+  empty_output: "模型空回复",
+  too_large: "输出超过体积上限",
+  invalid_encoding: "返回编码异常",
+  credential_echo: "响应异常已拦截",
+  stream_incomplete: "流式传输中断",
+  rate_limited: "接口限流",
+  credential_error: "密钥异常",
+  config_error: "配置异常",
+  connection_error: "连接失败",
+};
+
+function PelicanThumbCard({
+  stationId,
+  stationName,
+  item,
+  onOpen,
+}: {
+  stationId: number;
+  stationName: string;
+  item: RelayPelicanArtworkSummary;
+  onOpen: () => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    let dwell: ReturnType<typeof setTimeout> | undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        clearTimeout(dwell);
+        const intersecting = Boolean(entries[entries.length - 1]?.isIntersecting);
+        if (intersecting) {
+          dwell = setTimeout(() => setVisible(true), 120);
+        } else {
+          setVisible(false);
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(el);
+    return () => {
+      clearTimeout(dwell);
+      observer.disconnect();
+    };
+  }, []);
+
+  const body = useArtworkBody(stationId, item.id, visible);
+  const label = `${stationName} · ${item.probe_model || "鹈鹕测智"}`;
+
+  return (
+    <div ref={ref} className="relay-pelican-card">
+      <div className="relay-pelican-stage">
+        {visible && body?.status === "ready" ? (
+          <PelicanArtworkPreview html={body.rawHtml} title={label} interactive={false} />
+        ) : (
+          <div className="relay-pelican-placeholder">
+            {!visible || !body || body.status === "loading" ? "加载作品…" : body.status === "invalid" ? "无有效 HTML" : "加载失败"}
+          </div>
+        )}
+      </div>
+      <div className="relay-pelican-meta">
+        <span title={exactTime(item.checked_at)}>{shortTimestamp(item.checked_at)}</span>
+        <span className="tabular-nums">{durationLabel(item.latency_ms)}</span>
+      </div>
+      <button
+        type="button"
+        className="relay-pelican-trigger"
+        aria-label={`放大查看 ${label}（${exactTime(item.checked_at)}）`}
+        onClick={onOpen}
+      />
+    </div>
+  );
+}
+
+export function RelayPelicanGallery({
+  stationId,
+  stationName,
+  health,
+  now,
+}: {
+  stationId: number;
+  stationName: string;
+  health?: RelayHealth;
+  now: number;
+}) {
+  const artworks = health?.pelican_artworks || [];
+  const [openArtworkId, setOpenArtworkId] = useState<number | null>(null);
+  const [mode, setMode] = useState<PelicanPreviewMode>("fit");
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+
+  const openIndex = openArtworkId !== null ? artworks.findIndex((item) => item.id === openArtworkId) : -1;
+  const activeItem = openIndex >= 0 ? artworks[openIndex] : null;
+  const activeBody = useArtworkBody(stationId, activeItem?.id ?? null, activeItem !== null);
+
+  useEffect(() => {
+    if (openArtworkId !== null && activeItem === null) {
+      setOpenArtworkId(null);
+    }
+  }, [openArtworkId, activeItem]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (activeItem) {
+      if (!dialog.open && typeof dialog.showModal === "function") {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [activeItem]);
+
+  useEffect(() => {
+    if (!activeItem || artworks.length <= 1) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft") {
+        const nextIdx = (openIndex - 1 + artworks.length) % artworks.length;
+        setOpenArtworkId(artworks[nextIdx].id);
+      } else if (event.key === "ArrowRight") {
+        const nextIdx = (openIndex + 1) % artworks.length;
+        setOpenArtworkId(artworks[nextIdx].id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeItem, openIndex, artworks]);
+
+  if (artworks.length === 0) {
+    const failedReason = health?.pelican_latest_status && health.pelican_latest_status !== "healthy"
+      ? (health.pelican_latest_error ? errorLabels[health.pelican_latest_error] : null) || "最近采样失败"
+      : null;
+    return (
+      <section className="relay-pelican-empty" aria-label="鹈鹕测智画作">
+        <span>鹈鹕测智 · SVG 动画</span>
+        <span>
+          {failedReason
+            ? `${failedReason}${health?.pelican_latest_at ? ` · ${relativeTime(health.pelican_latest_at, now)}` : ""}`
+            : "等待首次采样"}
+        </span>
+      </section>
+    );
+  }
+
+  const stepArtwork = (delta: number) => {
+    if (openIndex < 0 || artworks.length <= 1) return;
+    const nextIdx = (openIndex + delta + artworks.length) % artworks.length;
+    setOpenArtworkId(artworks[nextIdx].id);
+  };
+
+  return (
+    <section className="relay-pelican-section" aria-label={`${stationName} 鹈鹕测智画作`}>
+      <div className="relay-pelican-heading">
+        <span>
+          鹈鹕测智 <span>· 近 7 天 {artworks.length} 张实测画作</span>
+        </span>
+        <span>
+          {artworks[0]?.checked_at ? (
+            <time dateTime={artworks[0].checked_at} title={exactTime(artworks[0].checked_at)}>
+              {relativeTime(artworks[0].checked_at, now)}绘制
+            </time>
+          ) : null}
+        </span>
+      </div>
+      <div className="relay-pelican-strip" role="list">
+        {artworks.map((item) => (
+          <div key={item.id} role="listitem" className="relay-pelican-slot">
+            <PelicanThumbCard
+              stationId={stationId}
+              stationName={stationName}
+              item={item}
+              onOpen={() => {
+                setMode("fit");
+                setOpenArtworkId(item.id);
+              }}
+            />
+          </div>
+        ))}
+      </div>
+
+      <dialog
+        ref={dialogRef}
+        className="relay-pelican-dialog"
+        aria-label={`${stationName} 鹈鹕测智大图预览`}
+        onClose={() => setOpenArtworkId(null)}
+        onClick={(e) => {
+          if (e.target === dialogRef.current) setOpenArtworkId(null);
+        }}
+      >
+        {activeItem ? (
+          <div className="relay-pelican-modal">
+            <header className="relay-pelican-modal-head">
+              <div className="min-w-0">
+                <h4 className="truncate text-sm font-semibold text-[color:var(--ink)]">
+                  {stationName}
+                  {activeItem.probe_model ? <span className="mono ml-2 text-xs font-normal text-[color:var(--muted)]">{activeItem.probe_model}</span> : null}
+                </h4>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[color:var(--muted)]">
+                  <span>{exactTime(activeItem.checked_at)}</span>
+                  <span className="tabular-nums">耗时 {durationLabel(activeItem.latency_ms)}</span>
+                  {activeItem.first_token_ms !== null ? <span className="tabular-nums">首字 {durationLabel(activeItem.first_token_ms)}</span> : null}
+                  {artworks.length > 1 ? <span className="tabular-nums">{openIndex + 1} / {artworks.length}</span> : null}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <div role="group" aria-label="缩放方式" className="relay-pelican-mode-toggle">
+                  {(["fit", "actual"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={mode === m}
+                      data-active={mode === m ? "true" : "false"}
+                      onClick={() => setMode(m)}
+                    >
+                      {m === "fit" ? "自适应" : "原始尺寸"}
+                    </button>
+                  ))}
+                </div>
+                {artworks.length > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="relay-pelican-icon-btn"
+                      aria-label="上一张作品"
+                      onClick={() => stepArtwork(-1)}
+                    >
+                      <CaretLeft size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="relay-pelican-icon-btn"
+                      aria-label="下一张作品"
+                      onClick={() => stepArtwork(1)}
+                    >
+                      <CaretRight size={16} />
+                    </button>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className="relay-pelican-icon-btn"
+                  aria-label="关闭预览"
+                  onClick={() => setOpenArtworkId(null)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </header>
+
+            <div className="relay-pelican-modal-stage">
+              {activeBody?.status === "ready" ? (
+                <PelicanArtworkPreview
+                  html={activeBody.rawHtml}
+                  mode={mode}
+                  interactive={true}
+                  title={`${stationName} · ${activeItem.probe_model || "鹈鹕测智"}`}
+                />
+              ) : (
+                <div className="relay-pelican-placeholder">
+                  {!activeBody || activeBody.status === "loading" ? "正在加载作品…" : activeBody.status === "invalid" ? "该输出未包含有效 HTML/SVG" : "作品加载失败"}
+                </div>
+              )}
+            </div>
+
+            <footer className="relay-pelican-modal-foot">
+              作品在隔离沙箱中预览，无法读取主站凭据与 Cookie；受模型输出上限影响，局部细节可能不完整，主要看整体风格与完成度。
+            </footer>
+          </div>
+        ) : null}
+      </dialog>
+    </section>
+  );
+}

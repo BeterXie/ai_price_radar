@@ -29,7 +29,7 @@ test("day tone follows availability thresholds and keeps empty days distinct", (
 test("day labels expose date, availability and candy pass counts", () => {
   assert.equal(shortDate("2026-01-05"), "1月5日");
   assert.equal(dayLabel(day({ availability: 95.83, success_count: 23 })), "12月9日 · 可用率 95.83%（23/24） · 糖果 20/22 通过");
-  assert.equal(dayLabel(day({ candy_passed_count: 0, candy_failed_count: 0, candy_pass_rate: null })), "12月9日 · 可用率 100%（24/24） · 糖果无有效判定");
+  assert.equal(dayLabel(day({ candy_passed_count: 0, candy_failed_count: 0, candy_pass_rate: null })), "12月9日 · 可用率 100%（24/24）");
   assert.equal(dayLabel(day({ sample_count: 0, success_count: 0, availability: null })), "12月9日 · 无检测");
   assert.equal(dayLabel(day({ sample_count: 0, success_count: 0, availability: null, diagnostic_count: 2 })), "12月9日 · 仅配置诊断 2 次");
 });

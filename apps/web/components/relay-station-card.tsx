@@ -5,6 +5,7 @@ import { ArrowSquareOut, CaretDown } from "@phosphor-icons/react/ssr";
 import { AdLink } from "@/components/ad-link";
 import { RelayHealthPanel, RelayHealthStatus, RelayProbeIdentity } from "@/components/relay-health";
 import { RelayHistoryPanel } from "@/components/relay-history";
+import { RelayPelicanGallery } from "@/components/relay-pelican-gallery";
 import { RelayStationIcon } from "@/components/relay-station-icon";
 import { RelayModelCatalog } from "@/components/relay-model-catalog";
 import { exactTime, relativeTime } from "@/lib/format";
@@ -85,6 +86,7 @@ export function RelayStationCard({ station, view = "card", initialNow }: { stati
       </div>
       {!isList ? <div className="col-span-full mt-2 min-w-0">{groupPicker}</div> : null}
       <RelayHealthPanel health={station.health} now={now} />
+      <RelayPelicanGallery stationId={station.id} stationName={station.name} health={station.health} now={now} />
       {hasDetails ? (
         <details className="relay-description" onToggle={(event) => { if (event.currentTarget.open) setDetailsOpened(true); }}>
           <summary><span className="relay-details-label">{isList ? "报价与详情" : station.price_note || "报价与详情"}</span><CaretDown size={14} aria-hidden="true" /></summary>

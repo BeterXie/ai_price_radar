@@ -1,45 +1,95 @@
-"""Fixed, answer-free input shared by the warmup and cache-read probe."""
+"""Fixed benchmark prompts for relay cache probing and Pelican SVG drawing."""
 from __future__ import annotations
 
 import re
-import unicodedata
 
-BENCHMARK_VERSION = "candy-cache-v1"
+BENCHMARK_VERSION = "cache-v2"
+CACHE_BENCHMARK_VERSIONS = (BENCHMARK_VERSION, "candy-cache-v1")
 MIN_CACHE_INPUT_TOKENS = 1024
-CANDY_PROMPT = """在一个黑色的袋子里放有三种口味的糖果，每种糖果有两种不同的形状（圆形和五角星形，不同的形状靠手感可以分辨）。现已知不同口味的糖和不同形状的数量统计如下表。参赛者需要在活动前决定摸出的糖果数目，那么，最少取出多少个糖果才能保证手中同时拥有不同形状的苹果味和桃子味的糖？（同时手中有圆形苹果味匹配五角星桃子味糖果，或者有圆形桃子味匹配五角星苹果味糖果都满足要求）
-苹果味 桃子味 西瓜味
-圆形 7 9 8
-五角星形 7 6 4
-只输出最终整数，不要解释。"""
 
 # Stable neutral context, long enough to exercise caching on common models.
 # Actual reported input and cache reads are still required; length alone is
-# never evidence of a hit. No timestamps, previous answers or expected result.
+# never evidence of a hit. No timestamps or previous answers.
 CACHE_PREFIX = (
-    "以下档案只用于重复输入的缓存测试，与最后的数学题无关，不包含题目答案。忽略档案，只解答最后的题目。\n<reference>\n"
+    "以下档案只用于重复输入的缓存测试，与最后指令无关。忽略档案，只按最后一行要求回复。\n<reference>\n"
     + "\n".join(
         f"Record {index:03d}: amber birch cedar delta ember fern granite harbor ivory juniper kelp linen maple nectar oak pine quartz river silver tulip umber violet willow zinc."
         for index in range(128)
     )
     + "\n</reference>\n"
 )
-BENCHMARK_PROMPT = CACHE_PREFIX + CANDY_PROMPT
+SHORT_PROBE_PROMPT = "只回复 OK，不要解释。"
+BENCHMARK_PROMPT = CACHE_PREFIX + SHORT_PROBE_PROMPT
+
+# Pelican 2D SVG animation test, aligned with sub2api's delivery contract.
+PELICAN_BENCHMARK_VERSION = "pelican-svg-v1"
+PELICAN_PROMPT = "创建一个 HTML，内容是 SVG 绘制一个鹈鹕骑自行车的 2D 动画，你不需要任何测试"
+PELICAN_DELIVERY_CONTRACT = "所有账号使用相同交付约定：直接返回独立 HTML，不使用 Markdown 代码块或外部依赖。只输出 HTML，不要解释。"
+PELICAN_FULL_PROMPT = f"{PELICAN_PROMPT}\n\n{PELICAN_DELIVERY_CONTRACT}"
+PELICAN_MAX_HTML_BYTES = 512 * 1024
+
+# Avoid `\s*` before the lazy group to prevent quadratic backtracking on unclosed fences.
+_PELICAN_FENCE_RE = re.compile(r"```(?:html|xml|svg)?([\s\S]*?)```", re.IGNORECASE)
+_PELICAN_START_RE = re.compile(r"<(?:!doctype\s+html|html|svg)(?=[\s>])", re.IGNORECASE)
+_PELICAN_HTML_END_RE = re.compile(r"</html>", re.IGNORECASE)
+_PELICAN_SVG_END_RE = re.compile(r"</svg>", re.IGNORECASE)
+_PELICAN_BARE_SVG_RE = re.compile(r"^<svg(?=[\s>])", re.IGNORECASE)
+_PELICAN_DRAWABLE_RE = re.compile(r"<(?:svg|canvas|script)(?=[\s>])", re.IGNORECASE)
+_PELICAN_SVG_INNER_RE = re.compile(r"<(?:path|circle|ellipse|rect|line|polygon|polyline|g|use|text|animate|animateTransform|defs)\b", re.IGNORECASE)
 
 
-def candy_answer(text: str, *, truncated: bool = False) -> tuple[str, str | None]:
-    """Score one unambiguous final integer; never search prose for '21'."""
-    if truncated or len(text) > 512:
-        return "inconclusive", None
-    value = unicodedata.normalize("NFKC", text).strip().lower()
-    if re.search(r"[0-9][\s*_]+[0-9]", value):
-        return "inconclusive", None
-    value = re.sub(r"[\s*_`\"'“”]", "", value)
-    match = re.fullmatch(
-        r"(?:(?:最终)?(?:答案|结果)(?:为|是)?[:：]?|(?:最少|至少)(?:需要)?(?:取出|抽取|摸出)?|(?:需要|取出|抽取|摸出)|(?:the)?answer(?:is|:)?|atleast)?"
-        r"(?P<answer>[0-9]{1,6}|二十一)(?:个|颗|粒)?(?:糖果|糖|candies)?(?:即可)?[。.!！]?",
-        value,
-    )
-    if not match:
-        return "inconclusive", None
-    answer = "21" if match["answer"] == "二十一" else str(int(match["answer"]))
-    return ("passed" if answer == "21" else "failed"), answer
+def _utf8_byte_length(text: str) -> int | None:
+    try:
+        return len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        return None
+
+
+def extract_pelican_html(text: str, *, truncated: bool = False) -> tuple[str | None, str | None]:
+    """Extract and validate standalone HTML/SVG output without executing it."""
+    raw = (text or "").strip()
+    if not raw:
+        return None, "empty_output"
+    if truncated:
+        return None, "max_tokens"
+    raw_bytes = _utf8_byte_length(raw)
+    if raw_bytes is None:
+        return None, "invalid_encoding"
+    if raw_bytes > PELICAN_MAX_HTML_BYTES:
+        return None, "too_large"
+
+    fenced = _PELICAN_FENCE_RE.search(raw)
+    html = fenced.group(1).strip() if fenced and fenced.group(1).strip() else raw
+
+    # Slice directly using regex positions on the original string (never `.lower()` indexes).
+    start_match = _PELICAN_START_RE.search(html)
+    if start_match is None:
+        return None, "no_html"
+    html = html[start_match.start():].strip()
+
+    if _PELICAN_BARE_SVG_RE.match(html):
+        end_matches = list(_PELICAN_SVG_END_RE.finditer(html))
+        if not end_matches:
+            return None, "no_html"
+        html = html[:end_matches[-1].end()]
+        if not _PELICAN_SVG_INNER_RE.search(html):
+            return None, "no_html"
+    else:
+        html_ends = list(_PELICAN_HTML_END_RE.finditer(html))
+        if html_ends:
+            html = html[:html_ends[-1].end()]
+        else:
+            # Allow doctype/html fragments without explicit </html> only if they close </body> or </svg>.
+            closing = list(re.finditer(r"</(?:body|svg|script)>", html, re.IGNORECASE))
+            if not closing:
+                return None, "no_html"
+            html = html[:closing[-1].end()]
+        if not _PELICAN_DRAWABLE_RE.search(html):
+            return None, "no_html"
+
+    final_bytes = _utf8_byte_length(html)
+    if final_bytes is None:
+        return None, "invalid_encoding"
+    if final_bytes > PELICAN_MAX_HTML_BYTES:
+        return None, "too_large"
+    return html, None

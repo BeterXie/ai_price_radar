@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import RelayStation, SystemSetting, utcnow
-from ..schemas import AdSlotCreate, AdSlotOut, AdSlotUpdate, RelayHistoryOut, RelayStationListOut
+from ..schemas import AdSlotCreate, AdSlotOut, AdSlotUpdate, RelayHistoryOut, RelayPelicanArtworkOut, RelayStationListOut
 from ..security import require_admin
 from ..services.promo import ad_slot_public, is_ad_live, public_link, relay_station_public
 from ..services.relay_history import cached_relay_history, public_relay_station
@@ -254,6 +254,30 @@ def site_relay_history(station_id: int, key: str = Depends(site_id), db: Session
     if not row or not row.is_enabled or station is None or not read_settings(db, key).relay_hub_enabled:
         raise HTTPException(404, "Relay not found")
     return cached_relay_history(db, station)
+
+
+@router.get("/relays/{station_id}/pelican/{artwork_id}", response_model=RelayPelicanArtworkOut)
+def site_relay_pelican_artwork(
+    station_id: int,
+    artwork_id: int,
+    key: str = Depends(site_id),
+    db: Session = Depends(get_db),
+) -> Response:
+    if not (0 < station_id <= 2**63 - 1 and 0 < artwork_id <= 2**63 - 1):
+        raise HTTPException(404, "pelican artwork not found")
+    if key == "pricememo":
+        from .public import public_relay_pelican_artwork
+        return public_relay_pelican_artwork(station_id, artwork_id, db)
+    row = db.get(SiteRelay, (key, station_id))
+    station = db.get(RelayStation, station_id)
+    if (
+        not row or not row.is_enabled or station is None
+        or not station.is_enabled or station.review_status != "approved"
+        or not read_settings(db, key).relay_hub_enabled
+    ):
+        raise HTTPException(404, "Relay not found")
+    from .public import _pelican_artwork_response
+    return _pelican_artwork_response(db, station, artwork_id)
 
 
 @router.post("/relays/{station_id}/click")

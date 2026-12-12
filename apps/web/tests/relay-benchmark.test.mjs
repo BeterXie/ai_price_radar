@@ -3,32 +3,75 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RelayHealthPanel } from "../components/relay-health.tsx";
+import { RelayPelicanGallery } from "../components/relay-pelican-gallery.tsx";
 
-test("benchmark labels nonzero cache samples and preserves a zero candy score", () => {
+test("health panel renders 5 core metrics without candy test and labels nonzero cache samples", () => {
   const health = {
-    cache_hit_rate_24h: 94.92, cache_sample_count_24h: 3, cache_attempt_count_24h: 5,
-    candy_pass_rate_24h: 0, candy_sample_count_24h: 2, candy_passed_count_24h: 0,
-    candy_inconclusive_count_24h: 1, candy_verdict: "failed", candy_answer: "29",
+    latency_ms: 1200,
+    connect_latency_ms: 210,
+    availability_7d: 99.5,
+    sample_count_7d: 60,
+    cache_hit_rate_24h: 94.92,
+    cache_sample_count_24h: 3,
+    cache_attempt_count_24h: 5,
+    first_token_p50_ms: 450,
+    first_token_sample_count_24h: 12,
   };
   const render = (value) => renderToStaticMarkup(createElement(RelayHealthPanel, { health: value, now: 0 }));
   const html = render(health);
-  assert.match(html, /糖果测试通过率/);
+  assert.doesNotMatch(html, /糖果/);
+  assert.match(html, /响应总耗时/);
+  assert.match(html, /站点 PING/);
+  assert.match(html, /可用率 <span>· 7天<\/span>/);
   assert.match(html, /重复输入缓存率/);
-  assert.match(html, /糖果：0\/2 次通过 · 1 次无法判定；缓存：3\/5 次非零样本 · 去极值后 1 次均值/);
+  assert.match(html, /首字 P50/);
+  assert.equal((html.match(/<dt>/g) || []).length, 5);
+  assert.match(html, /缓存：3\/5 次非零样本 · 去极值后 1 次均值/);
   assert.match(html, /先排除零命中/);
-  assert.match(html, /<dd>94.92%<\/dd>/);
-  assert.match(html, /最近：未通过（29）/);
-  assert.equal((html.match(/<dd>0%<\/dd>/g) || []).length, 1);
-  assert.doesNotMatch(render({ ...health, cache_hit_rate_24h: null, candy_pass_rate_24h: null }), /<dd>0%<\/dd>/);
+  assert.match(html, /<dd>94\.92%<\/dd>/);
+  assert.doesNotMatch(render({ ...health, cache_hit_rate_24h: null }), /<dd>0%<\/dd>/);
 });
 
 test("cache rate distinguishes insufficient samples from no data", () => {
   for (const count of [0, 1, 2]) {
     const html = renderToStaticMarkup(createElement(RelayHealthPanel, {
-      health: { cache_hit_rate_24h: null, cache_sample_count_24h: count, cache_attempt_count_24h: count + 4 }, now: 0,
+      health: { cache_hit_rate_24h: null, cache_sample_count_24h: count, cache_attempt_count_24h: count + 4 },
+      now: 0,
     }));
     assert.match(html, /满 3 个非零样本后计算/);
     assert.match(html, count ? /<dd>样本不足<\/dd>/ : /<dd>暂无数据<\/dd>/);
     assert.doesNotMatch(html, /<dd>0%<\/dd>/);
   }
+});
+
+test("pelican gallery renders waiting state, failure reason, and Asia/Shanghai timestamps", () => {
+  const empty = renderToStaticMarkup(createElement(RelayPelicanGallery, {
+    stationId: 1, stationName: "LLMPort", health: { pelican_artworks: [] }, now: Date.UTC(2026, 11, 12, 9, 0),
+  }));
+  assert.match(empty, /鹈鹕测智/);
+  assert.match(empty, /等待首次采样/);
+
+  const failed = renderToStaticMarkup(createElement(RelayPelicanGallery, {
+    stationId: 1,
+    stationName: "LLMPort",
+    health: { pelican_artworks: [], pelican_latest_status: "invalid_response", pelican_latest_error: "max_tokens" },
+    now: Date.UTC(2026, 11, 12, 9, 0),
+  }));
+  assert.match(failed, /输出触及上限/);
+
+  const withArtworks = renderToStaticMarkup(createElement(RelayPelicanGallery, {
+    stationId: 1,
+    stationName: "LLMPort",
+    health: {
+      pelican_artworks: [
+        { id: 101, checked_at: "2026-12-12T08:30:00Z", latency_ms: 14200, first_token_ms: 1200, probe_model: "gpt-6-astra" },
+        { id: 100, checked_at: "2026-12-12T07:30:00Z", latency_ms: 9800, first_token_ms: 900, probe_model: "gpt-6-astra" },
+      ],
+    },
+    now: Date.UTC(2026, 11, 12, 9, 0),
+  }));
+  assert.match(withArtworks, /近 7 天 2 张实测画作/);
+  assert.match(withArtworks, /12-12 16:30/);
+  assert.match(withArtworks, /14\.2 s/);
+  assert.match(withArtworks, /放大查看 LLMPort/);
 });

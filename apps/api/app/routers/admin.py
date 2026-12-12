@@ -47,6 +47,7 @@ from ..schemas import (
     AdSlotCreate,
     AdSlotOut,
     AdSlotUpdate,
+    RelayPelicanArtworkOut,
     RelayStationCreate,
     RelayStationOut,
     RelayStationUpdate,
@@ -2481,6 +2482,66 @@ def admin_probe_relay(station_id: int, db: Session = Depends(get_db)):
     return relay_admin_out(db, station)
 
 
+@router.post("/relays/{station_id}/pelican", response_model=RelayStationOut)
+def admin_probe_relay_pelican(station_id: int, db: Session = Depends(get_db)):
+    from ..services.relay_monitor import relay_admin_out
+    from ..services.relay_pelican import claim_pelican_probe, probe_pelican_relay
+
+    station = db.get(RelayStation, station_id)
+    if station is None:
+        raise HTTPException(status_code=404, detail="relay station not found")
+    target = claim_pelican_probe(db, station_id, manual=True)
+    if target is None:
+        raise HTTPException(status_code=409, detail="请先审核上线并启用监测；手动画图每分钟最多触发一次")
+    result = probe_pelican_relay(db, target)
+    if result is None:
+        raise HTTPException(status_code=409, detail="站点配置已变更或已下线，未保存本次画图结果")
+    db.refresh(station)
+    out = relay_admin_out(db, station)
+    if out.health is not None:
+        checked_at = result.checked_at if result.checked_at.tzinfo else result.checked_at.replace(tzinfo=timezone.utc)
+        out = out.model_copy(update={
+            "health": out.health.model_copy(update={
+                "pelican_latest_status": result.status,
+                "pelican_latest_error": result.error_code,
+                "pelican_latest_at": checked_at,
+            }),
+        })
+    return out
+
+
+@router.get("/relays/{station_id}/pelican/{artwork_id}", response_model=RelayPelicanArtworkOut)
+def admin_relay_pelican_artwork(station_id: int, artwork_id: int, db: Session = Depends(get_db)) -> Response:
+    from ..services.relay_pelican import get_visible_pelican_artwork
+
+    station = db.get(RelayStation, station_id)
+    if station is None:
+        raise HTTPException(status_code=404, detail="relay station not found")
+    artwork = get_visible_pelican_artwork(db, station, artwork_id)
+    if artwork is None:
+        raise HTTPException(status_code=404, detail="pelican artwork not found")
+    checked_at = artwork.checked_at if artwork.checked_at.tzinfo else artwork.checked_at.replace(tzinfo=timezone.utc)
+    payload = RelayPelicanArtworkOut(
+        id=artwork.id,
+        station_id=artwork.station_id,
+        checked_at=checked_at,
+        latency_ms=artwork.latency_ms,
+        first_token_ms=artwork.first_token_ms,
+        probe_model=artwork.probe_model or station.probe_model,
+        prompt=artwork.prompt or "",
+        response_html=artwork.response_html or "",
+    )
+    return Response(
+        content=payload.model_dump_json(),
+        media_type="application/json",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
 @router.post("/relays/{station_id}/models/sync", response_model=RelayStationOut)
 def admin_sync_relay_models(station_id: int, db: Session = Depends(get_db)):
     from ..services.relay_models import sync_relay_models
@@ -2499,9 +2560,15 @@ def admin_sync_relay_models(station_id: int, db: Session = Depends(get_db)):
 
 @router.delete("/relays/{station_id}", status_code=204)
 def admin_delete_relay_station(station_id: int, db: Session = Depends(get_db)) -> Response:
+    from ..models import RelayPelicanResult, RelayProbeResult
+
     station = db.get(RelayStation, station_id)
     if station is None:
         raise HTTPException(status_code=404, detail="relay station not found")
+    # Explicitly clean child probe/artwork rows so SQLite without PRAGMA foreign_keys
+    # never leaves orphans that could resurface if an auto-increment ID is reused.
+    db.execute(delete(RelayPelicanResult).where(RelayPelicanResult.station_id == station_id))
+    db.execute(delete(RelayProbeResult).where(RelayProbeResult.station_id == station_id))
     db.delete(station)
     db.commit()
     return Response(status_code=204)

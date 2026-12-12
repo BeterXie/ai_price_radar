@@ -32,7 +32,7 @@ export function dayLabel(day: RelayHistoryDay) {
   }
   parts.push(`可用率 ${day.availability}%（${day.success_count}/${day.sample_count}）`);
   const candy = day.candy_passed_count + day.candy_failed_count;
-  parts.push(candy ? `糖果 ${day.candy_passed_count}/${candy} 通过` : "糖果无有效判定");
+  if (candy) parts.push(`糖果 ${day.candy_passed_count}/${candy} 通过`);
   return parts.join(" · ");
 }
 

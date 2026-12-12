@@ -785,22 +785,21 @@ def test_explicit_key_replacement_advances_revision_even_when_editor_has_stale_k
         assert decrypt_secret(b.encrypted_api_key) == KEY
 
 
-@pytest.mark.parametrize(("answer", "verdict"), [("21", "passed"), ("29", "failed"), ("21 or 29", "inconclusive")])
 @pytest.mark.parametrize(("repeat_status", "total", "cached", "cache_status"), [
     (200, 4096, 3072, "healthy"), (200, 4096, 0, "healthy"),
     (200, 4096, None, "usage_missing"), (200, 8, 0, "insufficient_input"),
     (429, None, None, "rate_limited"),
 ])
-def test_pair_scores_first_answer_only_and_measures_only_repeat(relay_api, answer, verdict, repeat_status, total, cached, cache_status):
+def test_pair_measures_only_repeat_and_skips_candy_scoring(relay_api, repeat_status, total, cached, cache_status):
     _, factory = relay_api
 
     class Pair(FakeClient):
         def post_json(self, url, body, **kwargs):
             if self.calls:
                 self.status = repeat_status
-                self.body = {"choices": [{"message": {"content": "21"}}], "usage": {"prompt_tokens": total, "prompt_tokens_details": {"cached_tokens": cached}}}
+                self.body = {"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": total, "prompt_tokens_details": {"cached_tokens": cached}}}
             else:
-                self.body = {"choices": [{"message": {"content": answer}}], "usage": {"prompt_tokens": 8192, "prompt_tokens_details": {"cached_tokens": 8192}}}
+                self.body = {"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 8192, "prompt_tokens_details": {"cached_tokens": 8192}}}
             return super().post_json(url, body, **kwargs)
 
     with factory() as db:
@@ -811,12 +810,9 @@ def test_pair_scores_first_answer_only_and_measures_only_repeat(relay_api, answe
         pair = Pair()
         result = probe_relay(db, station, client=pair)
         assert len(pair.calls) == 2 and pair.calls[0] == pair.calls[1]
-        assert result.status == "healthy" and result.candy_verdict == verdict
+        assert result.status == "healthy" and result.candy_verdict is None and result.candy_answer is None
         assert result.cache_probe_status == cache_status
         health = relay_health(db, station)
-        assert health.candy_sample_count_24h == (0 if verdict == "inconclusive" else 1)
-        assert health.candy_inconclusive_count_24h == (1 if verdict == "inconclusive" else 0)
-        assert health.candy_pass_rate_24h == (100 if verdict == "passed" else 0 if verdict == "failed" else None)
         assert health.cache_attempt_count_24h == 1
         assert health.cache_sample_count_24h == (1 if cache_status == "healthy" and cached else 0)
         assert health.cache_hit_rate_24h is None  # One sample is not a trimmed mean.
@@ -835,7 +831,7 @@ def test_first_failure_skips_repeat_and_legacy_cache_is_excluded(relay_api):
         result = probe_relay(db, station, client=fake)
         assert len(fake.calls) == 1 and result.cache_probe_status == "skipped"
         health = relay_health(db, station)
-        assert health.candy_inconclusive_count_24h == 1 and health.candy_sample_count_24h == 0
+        assert result.candy_verdict is None and result.candy_answer is None
         assert health.cache_attempt_count_24h == 0 and health.cache_hit_rate_24h is None
 
 
