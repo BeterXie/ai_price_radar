@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.145] - 2026-12-15
+
+- Scope price history checks to eligible offers in the current shop, reuse a single paginated shop fetch per render, and count clicks using the existing shop and date index.
+- Serve the skills list and article bodies in the initial HTML and preserve prices, units and complete clauses in long search titles.
+
 ## [3.9.144] - 2026-12-14
 
 - Zero-UI-impact SEO hygiene improvements across `apps/web`: demote Markdown body headings (`#`..`####` -> `<h2>`..`<h5>` with `.md-h1` brand styling parity) so article/skill pages emit a single `<h1>`, ensure fallback `alt` text on article/ad images, cap `<title>` lengths (UTF-16 surrogate-safe) with concise `PriceMemo` suffix, guarantee 65–155 char `<meta name="description">` across static and dynamic pages without mixing shop copy into tutorials, mark `/account` and filtered `/skills?...` as `noindex`, point `RELAY_CATALOG_HREF` to canonical `/relays`, add `rel="nofollow"` to alert offer links, auxiliary category query links, compare filter links, and thin source-product links using a shared indexability threshold (`isIndexableSourceProduct`), and align `docs/SEO_INDEXING.md` so `/sitemap.xml` is excluded from IndexNow/Baidu URL push payloads.

@@ -63,11 +63,48 @@ function truncateText(text: string, maxLength: number): string {
   return candidate || slice.trim();
 }
 
+// A space inside a model name or next to a price is not a headline boundary.
+// Try the complete claim first, then omit a lead-in or a whole trailing clause.
+function shortenTitle(text: string, maxLength: number): string {
+  const compact = text.replace(/([\u3400-\u9fff]) +/g, "$1").replace(/ +(?=[\u3400-\u9fff])/g, "");
+  if (compact.length <= maxLength) return compact;
+  const lead = compact.match(/^(?:「[^」]+」[^：？]*[：？]|[^：？]+？)/);
+  const subject = lead ? compact.slice(lead[0].length).trimStart() : compact;
+  // A question containing the only model name is itself the topic.
+  const names = lead?.[0].match(/[A-Za-z][A-Za-z0-9.-]+/g) ?? [];
+  const keepLead = names.some((name) => !subject.includes(name));
+  const headline = !keepLead && subject.length >= maxLength / 2 ? subject : compact;
+  if (headline.length <= maxLength) return headline;
+  let depth = 0;
+  let boundary = 0;
+  let open = 0;
+  for (let i = 0; i <= maxLength; i++) {
+    const char = headline[i];
+    if (/[（(「《【“]/.test(char)) {
+      if (depth++ === 0) open = i;
+    } else if (depth && /[）)」》】”]/.test(char)) {
+      if (--depth === 0 && i < maxLength) boundary = i + 1;
+    } else if (!depth) {
+      if (/[，；：。｜]/.test(char)) boundary = i;
+      if (/[？！]/.test(char) && i < maxLength) boundary = i + 1;
+    }
+  }
+  if (boundary >= maxLength / 2 || (keepLead && boundary)) return headline.slice(0, boundary).trimEnd();
+  let end = depth && open > 0 ? open : maxLength - 1;
+  // Don't split an ASCII model name or a numeric value from its unit.
+  const tokens = /[A-Za-z0-9$¥][A-Za-z0-9$¥.+%/-]*(?: [A-Za-z0-9][A-Za-z0-9.+%/-]*)*(?:美元|人民币|元|分钟|小时|秒|天)?/g;
+  for (const token of headline.matchAll(tokens)) {
+    if (token.index >= end) break;
+    if (token.index > 0 && token.index + token[0].length > end) end = token.index;
+  }
+  return sliceSafe(headline, Math.min(end, maxLength - 1)).trimEnd() + "…";
+}
+
 /**
  * Formats a page title for Next.js Metadata without altering visible H1 copy.
  * - Uses the layout template ("%s · PriceMemo") when the full title fits within maxLength.
  * - Omits the site suffix (via `{ absolute }`) when the title alone fits.
- * - Truncates cleanly at punctuation/word boundaries when the title alone exceeds maxLength.
+ * - Shortens overlong titles independently of the prose used in descriptions.
  */
 export function formatSeoTitle(rawTitle: string, maxLength = 60): FormattedSeoTitle {
   const clean = normalizeWhitespace(rawTitle);
@@ -75,7 +112,7 @@ export function formatSeoTitle(rawTitle: string, maxLength = 60): FormattedSeoTi
   const suffixLength = ` · ${SEO_TITLE_BRAND}`.length;
   if (clean.length + suffixLength <= maxLength) return clean;
   if (clean.length <= maxLength) return { absolute: clean };
-  return { absolute: truncateText(clean, maxLength) };
+  return { absolute: shortenTitle(clean, maxLength) };
 }
 
 export function formatSeoTitleString(rawTitle: string, maxLength = 60): string {

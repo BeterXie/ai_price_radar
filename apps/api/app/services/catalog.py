@@ -2648,8 +2648,9 @@ def get_shop_detail(
 
     click_row = db.execute(
         select(
-            func.count(OfferClick.id).label("total_clicks"),
-            func.sum(case((OfferClick.created_at >= today_start_utc, 1), else_=0)).label("today_clicks"),
+            # Both counts can use the covering (shop_id, created_at) index.
+            func.count().label("total_clicks"),
+            func.count().filter(OfferClick.created_at >= today_start_utc).label("today_clicks"),
         ).where(OfferClick.shop_id == shop.id)
     ).one()
     total_clicks = int(click_row.total_clicks or 0)

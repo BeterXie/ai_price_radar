@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.145 修复店铺详情冷查询超时、文章初始 HTML 正文隐藏和搜索标题截断。无数据库迁移或采集逻辑变更。沿用 collector-control 与 collector-local 两个叠加文件，同步构建 API、Web、importer 和跟随 VERSION 的 collector-http，保留现有 detector，不重建 db 或 crawler。切换 Web 后按 ARTICLE_PUBLICATION.md 重建文章缓存并等待队列清空，检查店铺详情、无脚本文章正文和含数字的搜索标题，然后恢复调度。
+
 v3.9.144 无数据库结构迁移及 `crawler/`、`shared_http/` 变更，包含零 UI 影响的前端 SEO 卫生优化（正文 Markdown 标题降级为 `h2..h5` 并通过 `.md-h1` 保持多品牌站视觉一致、`<title>` 60 字以内与代理对安全截断、全站 65–155 字 `<meta description>`、`/account` 与筛选 `/skills` `noindex`、规范 `/relays` 链接及共享来源商品索引阈值）以及商品分类器与重分类自动审核修复（Muse 成品号 CDK、Gemini Pro/Ultra 5x/20x 与多规格 SKU 后缀、ChatGPT Pro 50x、词边界 `oai`、`x平台`、`需要手机接码`/`充你的号`、低置信度升级自动通过及人工撤回 `manual_unapproved` 持久化）。主站部署时 **Compose 必须同时叠加 `-f docker-compose.collector-control.yml -f docker-compose.collector-local.yml`**，同步构建并切换 `api`、`source-detector`、`web`、`importer` 与 **`collector-http`**（因 `.env` 清空 `COLLECTOR_RELEASE` 后调度器默认按 `VERSION` 下发任务，必须确保 `collector-http` 与主站同版本；不重建 `db` 与 `crawler`）。切换后先用新 `api` 镜像执行 `scripts/reclassify_account_offers.py` 预览并重分类、触发一次新版非 LDXP 采集发布完成目录刷新，再重建历史文章缓存、核验线上 SEO/页面渲染与纠错单状态，全部通过后恢复既有 systemd timer。
 
 v3.9.143 增加站内文章视频按需播放和提示词自动换行，无数据库、采集或检测逻辑改动。按标准流程构建 API、Web、importer，保留主站的 collector-control 和 collector-local 两个叠加文件及既有调度。首次启动新版 Web 前，按 ARTICLE_PUBLICATION.md 将已核对的公开原片、播放版、封面及分镜图安装到持久目录 `data/article-media`，目录 755、文件 644，后续发布保留。Web 切换后重建历史文章缓存，确认队列清空并验证视频分段读取。旧版 Web 将封面作为普通链接显示。

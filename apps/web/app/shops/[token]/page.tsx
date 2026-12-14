@@ -21,10 +21,14 @@ type ShopPageProps = {
   searchParams: Promise<{ page?: string }>;
 };
 
+function loadShopPage(token: string, page: number) {
+  return getShop(token, `offer_limit=${SHOP_OFFER_PAGE_SIZE}&offer_offset=${(page - 1) * SHOP_OFFER_PAGE_SIZE}`);
+}
+
 export async function generateMetadata({ params, searchParams }: ShopPageProps): Promise<Metadata> {
   const { token } = await params;
   const page = parsePage((await searchParams).page, SHOP_OFFER_PAGE_SIZE);
-  const shop = await getShop(token);
+  const shop = await loadShopPage(token, page);
 
   if (!shop) {
     return {
@@ -64,7 +68,7 @@ export async function generateMetadata({ params, searchParams }: ShopPageProps):
 export default async function ShopPage({ params, searchParams }: ShopPageProps) {
   const { token } = await params;
   const page = parsePage((await searchParams).page, SHOP_OFFER_PAGE_SIZE);
-  const shop = await getShop(token, `offer_limit=${SHOP_OFFER_PAGE_SIZE}&offer_offset=${(page - 1) * SHOP_OFFER_PAGE_SIZE}`);
+  const shop = await loadShopPage(token, page);
   if (!shop) notFound();
   const totalPages = getTotalPages(shop.offer_count, SHOP_OFFER_PAGE_SIZE);
   if (page > totalPages) {

@@ -57,12 +57,22 @@ test("formatSeoTitle keeps short titles templated, omits suffix for medium title
   assert.ok(capped.length <= 60, `expected <= 60 chars, got ${capped.length}: ${capped}`);
   assert.ok(capped.length >= 25);
 
-  // Surrogate pair boundary: 59 BMP chars + 2-unit emoji must not emit a lone high surrogate.
-  const emojiEdge = `${"甲".repeat(59)}🚀后续`;
-  const safeTitle = formatSeoTitleString(emojiEdge);
-  assert.ok(safeTitle.length <= 60);
-  const lastCode = safeTitle.charCodeAt(safeTitle.length - 1);
-  assert.ok(!(lastCode >= 0xd800 && lastCode <= 0xdbff), "title must not end with lone high surrogate");
+  const prefix = "甲".repeat(58);
+  assert.equal(formatSeoTitleString(prefix + "🚀后续"), prefix + "…");
+});
+
+test("long headlines preserve comparisons, units and model names without orphaned clauses", () => {
+  const prices = formatSeoTitleString("只给模型一个 shell 和一块计价表：微软 Freehand 11 战全胜，每任务费用从 7.34 美元降到 3.73 美元");
+  assert.match(prices, /Freehand.*7\.34\s*美元降到\s*3\.73\s*美元$/);
+  const question = formatSeoTitleString("便宜档反超自家推理大号 1 分？Google 发布 Gemini 4 Hydrogen：输出每百万 token 7.5 美元，但 xhigh 档单次任务要花 13 分钟");
+  assert.match(question, /Gemini 4 Hydrogen.*13\s*分钟$/);
+  assert.equal(formatSeoTitleString("便宜档反超自家推理大号 1 分？ Google 发布 Gemini 4 Hydrogen：输出每百万 token 7.5 美元，但 xhigh 档单次任务要花 13 分钟"), question);
+  assert.match(formatSeoTitleString("Gemini 4 Hydrogen 值得升级吗？" + "我们对比测试了不同版本的运行速度".repeat(4)), /^Gemini 4 Hydrogen/);
+  assert.match(formatSeoTitleString("甲".repeat(38) + "Gemini 4 Hydrogen" + "乙".repeat(10)), /Gemini 4 Hydrogen/);
+  assert.equal(formatSeoTitleString("甲".repeat(55) + "3.73 美元起售"), "甲".repeat(55) + "…");
+  assert.match(formatSeoTitleString("Gr0k Plus 稳定特殊渠道月卡独享成品号1（1~3个月，稳定度100%，不支持Gr0k Bot、X，质保24小时） · 测试店铺"), /质保24小时）/);
+  assert.ok([prices, question].every((title) => title.length <= 60));
+  assert.match(formatSeoTitleString("无标点".repeat(30)), /…$/);
 });
 
 test("ensureMetaDescription fills missing or short descriptions, preserves editorial fallback, and handles surrogate pairs", () => {
@@ -171,6 +181,9 @@ test("dynamic skill, shop, and offer metadata keep rendered titles concise and d
   const skillMeta = await skillMetadata({ params: Promise.resolve({ slug: "long-slug" }) });
   const skillTitleText = resolveRenderedTitle(skillMeta.title);
   assert.ok(skillTitleText.includes("Gemini Transcribe 1"), `unexpected skill title: ${skillTitleText}`);
+  assert.match(skillTitleText, /15\s*分钟$/);
+  assert.equal(skillMeta.openGraph.title, skillTitleText);
+  assert.equal(skillMeta.twitter.title, skillTitleText);
   assert.ok(!skillTitleText.includes("AI 技能实验室"));
   assert.ok(skillTitleText.length <= 60, `skill title len=${skillTitleText.length}: ${skillTitleText}`);
   assert.ok((skillMeta.description || "").length >= 65, `skill desc len=${(skillMeta.description || "").length}`);

@@ -260,9 +260,16 @@ def _price_changes_by_offer(db: Session, shop_id: int, window_start: datetime) -
 
 
 def _has_any_history(db: Session, shop_id: int) -> bool:
-    return db.scalar(
-        select(OfferHistory.id).where(OfferHistory.offer_id.in_(_eligible_offer_ids(shop_id))).limit(1)
-    ) is not None
+    # Start at this shop. LIMIT on a history-first semi-join can make PostgreSQL
+    # scan millions of unrelated history rows before finding the first match.
+    history_offer = (
+        select(OfferHistory.offer_id)
+        .where(OfferHistory.offer_id == Offer.id)
+        .correlate(Offer)
+        .limit(1)
+        .scalar_subquery()
+    )
+    return db.scalar(_eligible_offer_ids(shop_id).where(history_offer.is_not(None)).limit(1)) is not None
 
 
 def compute_shop_trust_signals(
@@ -319,8 +326,8 @@ def compute_shop_trust_signals(
         sample_size=recent_sample,
     )
 
-    if _has_any_history(db, shop.id):
-        per_offer_changes = _price_changes_by_offer(db, shop.id, recent_start)
+    per_offer_changes = _price_changes_by_offer(db, shop.id, recent_start)
+    if per_offer_changes or _has_any_history(db, shop.id):
         change_count: int | None = sum(per_offer_changes.values())
         current_changes = sum(count for offer_id, count in per_offer_changes.items() if offer_id in current_ids)
         per_offer = round(current_changes / offer_total, 2) if offer_total else None
