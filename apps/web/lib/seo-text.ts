@@ -68,34 +68,42 @@ function truncateText(text: string, maxLength: number): string {
 function shortenTitle(text: string, maxLength: number): string {
   const compact = text.replace(/([\u3400-\u9fff]) +/g, "$1").replace(/ +(?=[\u3400-\u9fff])/g, "");
   if (compact.length <= maxLength) return compact;
-  const lead = compact.match(/^(?:「[^」]+」[^：？]*[：？]|[^：？]+？)/);
+  const lead = compact.match(/^(?:「[^」]+」[^：:？?]*[：:？?]|“[^”]+”[：:]?|[^「“（(《【：:？?]+[？?])/);
   const subject = lead ? compact.slice(lead[0].length).trimStart() : compact;
   // A question containing the only model name is itself the topic.
-  const names = lead?.[0].match(/[A-Za-z][A-Za-z0-9.-]+/g) ?? [];
+  const names = lead?.[0].match(/[A-Za-z][A-Za-z0-9.-]*(?: \d+(?:\.\d+)*)?/g) ?? [];
   const keepLead = names.some((name) => !subject.includes(name));
   const headline = !keepLead && subject.length >= maxLength / 2 ? subject : compact;
   if (headline.length <= maxLength) return headline;
   let depth = 0;
   let boundary = 0;
   let open = 0;
-  for (let i = 0; i <= maxLength; i++) {
+  for (let i = 0; i < maxLength; i++) {
     const char = headline[i];
     if (/[（(「《【“]/.test(char)) {
       if (depth++ === 0) open = i;
     } else if (depth && /[）)」》】”]/.test(char)) {
-      if (--depth === 0 && i < maxLength) boundary = i + 1;
+      if (--depth === 0) boundary = i + 1;
     } else if (!depth) {
-      if (/[，；：。｜]/.test(char)) boundary = i;
-      if (/[？！]/.test(char) && i < maxLength) boundary = i + 1;
+      if (/[，,；;：:。｜|]/.test(char) && !(/\d/.test(headline[i - 1]) && /\d/.test(headline[i + 1]))) boundary = i;
+      if (/[？！?!]/.test(char)) boundary = i + 1;
     }
   }
-  if (boundary >= maxLength / 2 || (keepLead && boundary)) return headline.slice(0, boundary).trimEnd();
+  if (boundary >= maxLength / 2 || (keepLead && lead && boundary >= lead[0].length)) {
+    return headline.slice(0, boundary).trimEnd();
+  }
   let end = depth && open > 0 ? open : maxLength - 1;
   // Don't split an ASCII model name or a numeric value from its unit.
-  const tokens = /[A-Za-z0-9$¥][A-Za-z0-9$¥.+%/-]*(?: [A-Za-z0-9][A-Za-z0-9.+%/-]*)*(?:美元|人民币|元|分钟|小时|秒|天)?/g;
-  for (const token of headline.matchAll(tokens)) {
-    if (token.index >= end) break;
-    if (token.index > 0 && token.index + token[0].length > end) end = token.index;
+  const phrases = [
+    /从[$¥]?\d+(?:\.\d+)?(?:美元|人民币|元|%)?(?:降到|涨到|降至|涨至|到|至)[$¥]?\d+(?:\.\d+)?(?:美元|人民币|元|%)?/g,
+    /[$¥]?\d+(?:\.\d+)?(?:美元|人民币|元|个月|分钟|小时|秒|天|%)/g,
+    /[A-Za-z0-9][A-Za-z0-9.+%/-]*(?: (?!vs\b)[A-Za-z0-9][A-Za-z0-9.+%/-]*){0,3}/gi,
+  ];
+  for (const pattern of phrases) {
+    for (const token of headline.matchAll(pattern)) {
+      if (token.index >= end) break;
+      if (token.index > 0 && token.index + token[0].length > end) end = token.index;
+    }
   }
   return sliceSafe(headline, Math.min(end, maxLength - 1)).trimEnd() + "…";
 }

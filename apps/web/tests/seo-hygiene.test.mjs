@@ -70,6 +70,13 @@ test("long headlines preserve comparisons, units and model names without orphane
   assert.match(formatSeoTitleString("Gemini 4 Hydrogen 值得升级吗？" + "我们对比测试了不同版本的运行速度".repeat(4)), /^Gemini 4 Hydrogen/);
   assert.match(formatSeoTitleString("甲".repeat(38) + "Gemini 4 Hydrogen" + "乙".repeat(10)), /Gemini 4 Hydrogen/);
   assert.equal(formatSeoTitleString("甲".repeat(55) + "3.73 美元起售"), "甲".repeat(55) + "…");
+  assert.equal(formatSeoTitleString("甲".repeat(56) + "12 个月订阅"), "甲".repeat(56) + "…");
+  assert.equal(formatSeoTitleString("甲".repeat(48) + "从 7.34 美元降到 3.73 美元"), "甲".repeat(48) + "…");
+  assert.equal(formatSeoTitleString("甲".repeat(35) + "（" + "乙".repeat(24) + "）"), "甲".repeat(35) + "…");
+  assert.match(formatSeoTitleString("Gemini 4 值得升级吗? Gemini 3 的运行速度" + "甲".repeat(50)), /^Gemini 4/);
+  assert.match(formatSeoTitleString("同样的预算，Gemini 4 Hydrogen 和 ChatGPT Plus" + "甲".repeat(45) + "？实测结果"), /Hydrogen/);
+  assert.match(formatSeoTitleString("实测 Google Gemini 4 Hydrogen vs OpenAI ChatGPT Plus Performance Review"), /Hydrogen vs OpenAI ChatGPT Plus/);
+  assert.doesNotMatch(formatSeoTitleString("“值得升级吗？”Gemini 4 Hydrogen" + "甲".repeat(45)), /^”/);
   assert.match(formatSeoTitleString("Gr0k Plus 稳定特殊渠道月卡独享成品号1（1~3个月，稳定度100%，不支持Gr0k Bot、X，质保24小时） · 测试店铺"), /质保24小时）/);
   assert.ok([prices, question].every((title) => title.length <= 60));
   assert.match(formatSeoTitleString("无标点".repeat(30)), /…$/);
