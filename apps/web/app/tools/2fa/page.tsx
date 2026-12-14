@@ -4,7 +4,7 @@ import { TotpVault } from "@/components/totp-vault";
 
 export const metadata: Metadata = {
   title: "在线 2FA 验证器（谷歌身份验证器网页版）",
-  description: "支持自定义名称、单条与批量导入的在线 2FA 动态验证码工具，支持本地缓存与登录云端加密同步。",
+  description: "免费在线 2FA 动态验证码工具（谷歌身份验证器网页版），支持自定义账号名称、单条与批量密钥导入、浏览器本地缓存以及登录后的云端加密同步。",
   alternates: { canonical: "/tools/2fa" },
 };
 

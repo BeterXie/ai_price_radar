@@ -12,7 +12,11 @@ type Props = { searchParams: Promise<{ page?: string }> };
 function pageNumber(raw?: string) { return raw && /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : 1; }
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const page = pageNumber((await searchParams).page);
-  return { title: "文章与价格周报", description: `${BRAND.name} 的 AI 使用、订阅文章与每周价格周报。`, alternates: { canonical: `${SITE_URL}/articles${page > 1 ? `?page=${page}` : ""}` } };
+  return {
+    title: "文章与价格周报",
+    description: `阅读 ${BRAND.name} 发布的 AI 订阅选购文章、产品使用观察与每周价格周报，跟踪主流 AI 会员主最低价涨跌、新收录店铺及中转站可用率变化。`,
+    alternates: { canonical: `${SITE_URL}/articles${page > 1 ? `?page=${page}` : ""}` },
+  };
 }
 export default async function ArticlesPage({ searchParams }: Props) {
   const page = pageNumber((await searchParams).page);

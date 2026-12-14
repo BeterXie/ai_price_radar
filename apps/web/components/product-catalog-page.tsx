@@ -188,7 +188,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
           <CatalogScrollNav className="catalog-brands" label="品牌与商品筛选" activeKey={activeBrand || product?.slug || "all"}>
             <Link prefetch={false} rel={scopedRel} href={catalogHref()} aria-current={!activeBrand ? "page" : undefined}><PlatformIcon platform="" size={19} />全部商品</Link>
             {PRODUCT_CATEGORIES.map((brand) => (
-              <Link prefetch={false} rel={scopedRel} key={brand} href={catalogHref(brand)} aria-current={activeBrand === brand ? "page" : undefined}>
+              <Link prefetch={false} rel={scopedRel || (isAuxiliaryCategory(brand) ? "nofollow" : undefined)} key={brand} href={catalogHref(brand)} aria-current={activeBrand === brand ? "page" : undefined}>
                 <PlatformIcon platform={brand} size={19} />{brand}
               </Link>
             ))}

@@ -4,7 +4,11 @@ import { FactLedger, InfoPage } from "@/components/page-shell";
 import { getMeta } from "@/lib/api";
 import { BRAND } from "@/lib/brands";
 
-export const metadata: Metadata = { title: "关于本站", description: `了解 ${BRAND.name} 如何整理公开 AI 商品报价。`, alternates: { canonical: "/about" } };
+export const metadata: Metadata = {
+  title: "关于本站",
+  description: `了解 ${BRAND.name} 如何聚合整理公开 AI 订阅、账号与 API 中转报价，查看数据分组原则、中立边界、开源代码仓库与纠错反馈方式。`,
+  alternates: { canonical: "/about" },
+};
 
 const principles = [
   ["记录哪些信息", "我们保留店铺名称、商品标题、公开描述、更新时间和原始链接，方便你自行确认。"],

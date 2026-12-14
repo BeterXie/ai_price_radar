@@ -5,6 +5,7 @@ import { getSkillDetail } from "@/lib/api";
 import { SkillDetailView } from "@/components/skills/skill-detail-view";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
 import { skillImage, skillJsonLd } from "@/lib/skill-seo";
+import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString } from "@/lib/seo-text";
 
 export const revalidate = 60;
 export const dynamicParams = true;
@@ -25,14 +26,20 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 
   const canonical = `${SITE_URL}/skills/${encodeURIComponent(skill.slug)}`;
+  const description = ensureMetaDescription(
+    skill.summary || skill.subtitle,
+    `阅读 ${skill.title} 的完整内容、实测记录与实用技巧说明。`,
+    "查看完整正文、实测数据与相关 AI 订阅比价信息。",
+  );
+  const ogTitle = formatSeoTitleString(skill.title);
   return {
-    title: `${skill.title} - AI 技能实验室`,
-    description: skill.summary || skill.subtitle,
+    title: formatSeoTitle(skill.title),
+    description,
     other: { "article-slug": skill.slug, "article-revision": skill.updated_at },
     alternates: { canonical },
     openGraph: {
-      title: `${skill.title} - AI 技能实验室`,
-      description: skill.summary || skill.subtitle,
+      title: ogTitle,
+      description,
       url: canonical,
       type: "article",
       publishedTime: skill.created_at,
@@ -42,8 +49,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     twitter: {
       card: "summary_large_image",
-      title: `${skill.title} - AI 技能实验室`,
-      description: skill.summary || skill.subtitle,
+      title: ogTitle,
+      description,
       images: [skillImage(skill)],
     },
   };

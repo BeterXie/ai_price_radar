@@ -4,7 +4,7 @@ import { WatchlistClient } from "@/components/watchlist-client";
 
 export const metadata: Metadata = {
   title: "关注清单与降价提醒",
-  description: "云端持久化监控关注的 AI 商品和目标价，支持通过已绑定的邮箱与 QQ 机器人实时接收降价通知。",
+  description: "云端持久化监控关注的 AI 订阅商品与目标预期价，实时跟踪价格走势与现货库存，达到降价条件时通过已绑定的邮箱或 QQ 机器人即时推送提醒。",
   alternates: { canonical: "/watchlist" },
 };
 

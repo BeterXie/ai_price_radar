@@ -11,6 +11,7 @@ import { ProductEvidence } from "@/components/product-evidence";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
 import { getProductEvidenceSources } from "@/lib/product-seo";
 import { getProductGuide } from "@/lib/guides/registry";
+import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString, isIndexableSourceProduct } from "@/lib/seo-text";
 
 export const dynamic = "force-dynamic";
 
@@ -75,16 +76,20 @@ export async function generateMetadata({
   const product = await getProduct(canonicalSlug, `source_platform=${encodeURIComponent(source)}`);
   const pageMeta = getPageMeta(source, canonicalSlug, product?.display_name ?? canonicalSlug);
   const canonical = `${SITE_URL}/sources/${encodeURIComponent(source)}/products/${encodeURIComponent(canonicalSlug)}`;
-  const hasOffers = (product?.offer_count ?? 0) >= 2;
+  const hasOffers = isIndexableSourceProduct(product?.offer_count);
+  const statsClause = product && product.offer_count > 0
+    ? `当前收录 ${product.source_count} 家店铺共 ${product.offer_count} 条报价（有货 ${product.in_stock_count} 条），支持按交付方式、期限、质保与更新时间逐项核对。`
+    : "支持按交付方式、使用期限、质保条款与现货库存逐项对比，并直达原始店铺页面核验最新价格。";
+  const description = ensureMetaDescription(pageMeta.description, pageMeta.description, statsClause);
 
   return {
-    title: pageMeta.title,
-    description: pageMeta.description,
+    title: formatSeoTitle(pageMeta.title),
+    description,
     alternates: { canonical },
     robots: { index: hasOffers, follow: true },
     openGraph: {
-      title: pageMeta.title,
-      description: pageMeta.description,
+      title: formatSeoTitleString(pageMeta.title),
+      description,
       url: canonical,
       type: "website",
     },

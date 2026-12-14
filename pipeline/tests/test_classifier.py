@@ -611,3 +611,64 @@ def test_auxiliary_catalog_products_match_api_classification(title, category, ex
     assert result.slug == expected_slug
     assert result.delivery_type == expected_delivery
     assert result.is_comparable is True
+
+
+def test_upsert_offer_auto_approves_low_confidence_upgrade_across_platforms():
+    from common import Offer
+
+    db = session_for("sqlite://")
+    try:
+        products = ensure_products(db)
+        base_record = {
+            "token": "dujiao-upgrade-shop",
+            "shop_name": "Dujiao Upgrade Shop",
+            "shop_url": "https://shop.example.invalid",
+            "source_platform": "dujiao_next",
+            "product_key": "sku-gemini-pro",
+            "product_name": "Gemini Pro 成品号 · DEFAULT",
+            "category_name": "热销产品",
+            "listed_price": "59.00",
+        }
+        upsert_offer(db, base_record, products)
+        db.commit()
+
+        offer = db.query(Offer).one()
+        assert offer.product_id == products["gemini-pro"].id
+        assert offer.approved is True
+
+        # Simulate a historical low-confidence row (conf=68, approved=False) upgrading to 88.
+        offer.product_id = products["gemini-account"].id
+        offer.classification_confidence = 68
+        offer.approved = False
+        db.commit()
+
+        upsert_offer(db, base_record, products)
+        db.commit()
+        db.refresh(offer)
+        assert offer.product_id == products["gemini-pro"].id
+        assert offer.classification_confidence == 88
+        assert offer.approved is True
+
+        # A high-confidence row left manually unapproved (conf=88) must NOT be auto-approved.
+        offer.approved = False
+        db.commit()
+        upsert_offer(db, base_record, products)
+        db.commit()
+        db.refresh(offer)
+        assert offer.approved is False
+
+        # A manually withdrawn offer (manual_unapproved tag) that drops to conf=68 and
+        # later recovers to conf=88 must stay unapproved across syncs.
+        offer.tags = [*(offer.tags or []), "manual_unapproved"]
+        offer.product_id = products["gemini-account"].id
+        offer.classification_confidence = 68
+        db.commit()
+        upsert_offer(db, base_record, products)
+        db.commit()
+        db.refresh(offer)
+        assert offer.product_id == products["gemini-pro"].id
+        assert offer.classification_confidence == 88
+        assert offer.approved is False
+        assert "manual_unapproved" in (offer.tags or [])
+    finally:
+        db.close()

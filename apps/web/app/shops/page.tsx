@@ -21,7 +21,7 @@ export async function generateMetadata({
   const canonical = `${SITE_URL}/shops`;
   return {
     title: "AI 来源店铺目录",
-    description: `查看 ${BRAND.name} 收录的公开 AI 商品店铺，包含 16688、LDXP 等平台来源的报价数、库存和最近更新时间。`,
+    description: `查看 ${BRAND.name} 收录的全部公开 AI 商品来源店铺，涵盖 16688、链动小铺、卡密小店与独立站点，直观对比各店报价数、现货库存与最近成功更新时间。`,
     alternates: { canonical },
     robots: { index: Object.keys(params).length === 0, follow: true },
     openGraph: {

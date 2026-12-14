@@ -7,6 +7,7 @@ import "./brand-quotes.css";
 import "./directory.css";
 import "./management.css";
 import { BRAND, IS_PRIMARY_SITE, SITE_ID } from "@/lib/brands";
+import { DEFAULT_META_DESCRIPTION, SEO_TITLE_BRAND } from "@/lib/seo-text";
 import { getShellMeta, getShellSettings } from "@/lib/site-shell";
 import { BackToTop } from "@/components/back-to-top";
 import { SiteHeader } from "@/components/site-header";
@@ -33,8 +34,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(SITE_URL),
     other: { "application-version": version },
-    title: { default: `AI 订阅比价 · ${BRAND.name}`, template: `%s · ${BRAND.name}` },
-    description: "聚合公开 AI 订阅商品报价，比较价格、库存、来源和更新时间。",
+    title: { default: `AI 订阅比价 · ${SEO_TITLE_BRAND}`, template: `%s · ${SEO_TITLE_BRAND}` },
+    description: DEFAULT_META_DESCRIPTION,
     openGraph: { siteName: BRAND.name, locale: "zh_CN", type: "website" },
     robots: {
       index: true,

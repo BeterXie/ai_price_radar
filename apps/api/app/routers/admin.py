@@ -509,6 +509,14 @@ def update_offer(offer_id: int, payload: AdminOfferUpdate, db: Session = Depends
             if product is None:
                 raise HTTPException(status_code=404, detail="product not found")
             offer.product_id = product.id
+    if "approved" in data:
+        tags = list(offer.tags or [])
+        if data["approved"] is False:
+            if "manual_unapproved" not in tags:
+                tags.append("manual_unapproved")
+        elif data["approved"] is True and "manual_unapproved" in tags:
+            tags = [tag for tag in tags if tag != "manual_unapproved"]
+        offer.tags = tags
     for key, value in data.items():
         setattr(offer, key, value)
     db.commit()
@@ -529,13 +537,17 @@ def reclassify_offer(offer_id: int, db: Session = Depends(get_db)) -> dict:
     )
     if offer is None:
         raise HTTPException(status_code=404, detail="offer not found")
+    had_manual_unapproved = "manual_unapproved" in (offer.tags or [])
     result = classify_offer(offer)
     target_product = (
         db.scalar(select(Product).where(Product.slug == result.slug))
         if result.slug
         else None
     )
-    offer.tags = result.tags
+    new_tags = [tag for tag in result.tags if tag != "manual_override"]
+    if had_manual_unapproved and "manual_unapproved" not in new_tags:
+        new_tags.append("manual_unapproved")
+    offer.tags = new_tags
     offer.risk_flags = result.risk_flags
     offer.classification_confidence = result.confidence
     offer.delivery_type = result.delivery_type
@@ -545,7 +557,6 @@ def reclassify_offer(offer_id: int, db: Session = Depends(get_db)) -> dict:
     offer.use_scenarios = result.use_scenarios
     offer.item_fingerprint = result.item_fingerprint
     offer.product_id = target_product.id if target_product else None
-    offer.tags = [tag for tag in (offer.tags or []) if tag != "manual_override"]
     db.commit()
     from ..services.catalog import clear_public_read_caches
     clear_public_read_caches()
@@ -591,9 +602,15 @@ def reclassify(db: Session = Depends(get_db), published_only: bool = False, incl
             if not include_manual and ("manual_override" in (offer.tags or []) or (offer.classification_confidence or 0) >= 100):
                 manual_skipped += 1
                 continue
-            source_platform = str(offer.shop.platform or "")
+            existing_tags = list(offer.tags or [])
+            is_manually_unapproved = "manual_unapproved" in existing_tags
+            previous_confidence = offer.classification_confidence or 0
+            was_unclassified = offer.product_id is None
             result = classify_offer(offer)
-            offer.tags = result.tags
+            new_tags = list(result.tags)
+            if is_manually_unapproved and "manual_unapproved" not in new_tags:
+                new_tags.append("manual_unapproved")
+            offer.tags = new_tags
             offer.risk_flags = result.risk_flags
             offer.classification_confidence = result.confidence
             if offer.delivery_type != result.delivery_type:
@@ -604,14 +621,13 @@ def reclassify(db: Session = Depends(get_db), published_only: bool = False, incl
             offer.warranty = result.warranty
             offer.use_scenarios = result.use_scenarios
             offer.item_fingerprint = result.item_fingerprint
-            was_unclassified = offer.product_id is None
             target_id = products_by_slug.get(result.slug)
             if offer.product_id != target_id:
                 offer.product_id = target_id
                 changed += 1
             if (
-                source_platform.strip().casefold() in {"16688", "ldxp"}
-                and was_unclassified
+                not is_manually_unapproved
+                and (was_unclassified or previous_confidence < 80)
                 and target_id is not None
                 and result.confidence >= 80
                 and not offer.approved

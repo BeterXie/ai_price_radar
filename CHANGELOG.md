@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.144] - 2026-12-14
+
+- Zero-UI-impact SEO hygiene improvements across `apps/web`: demote Markdown body headings (`#`..`####` -> `<h2>`..`<h5>` with `.md-h1` brand styling parity) so article/skill pages emit a single `<h1>`, ensure fallback `alt` text on article/ad images, cap `<title>` lengths (UTF-16 surrogate-safe) with concise `PriceMemo` suffix, guarantee 65–155 char `<meta name="description">` across static and dynamic pages without mixing shop copy into tutorials, mark `/account` and filtered `/skills?...` as `noindex`, point `RELAY_CATALOG_HREF` to canonical `/relays`, add `rel="nofollow"` to alert offer links, auxiliary category query links, compare filter links, and thin source-product links using a shared indexability threshold (`isIndexableSourceProduct`), and align `docs/SEO_INDEXING.md` so `/sitemap.xml` is excluded from IndexNow/Baidu URL push payloads.
+- Product classifier & reclassify accuracy fixes (`apps/api/app/services/classifier.py`, `apps/api/app/services/account_plans.py`, `apps/api/app/routers/admin.py`, `pipeline/common.py`): keep Muse/JEV CDK-delivered finished accounts in `*-account` while excluding buyer-supplied account wording and invite/boost items, recognize Gemini Pro/Ultra/5x/20x commerce titles, compact spellings, multi-digit durations, and Dujiao-Next multi-SKU variant suffixes while guarding decimals, negations, and auth-only listings, map ChatGPT Pro `50x` / `五百刀` cleanly to `chatgpt-pro-500`, add word-bounded `oai` brand/API detection and `x平台` account matching, handle `需要手机接码`/`充你的号` accurately, and auto-approve low-confidence offers (`< 80`) that upgrade to `>= 80` across platforms while persisting `manual_unapproved` on admin withdrawals so manually withdrawn offers are never silently republished.
+
 ## [3.9.143] - 2026-12-14
 
 - Play self-hosted videos in articles on demand. A linked poster reserves the frame before playback, and long prompt examples wrap on small screens.

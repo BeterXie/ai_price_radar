@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { FactLedger, InfoPage } from "@/components/page-shell";
 
-export const metadata: Metadata = { title: "报价整理方法", description: "了解公开报价如何采集、筛选、统计和更新。", alternates: { canonical: "/methodology" } };
+export const metadata: Metadata = {
+  title: "报价整理方法",
+  description: "详细说明公开 AI 商品报价的采集范围、可比报价分组口径、近期有货最低价统计、异常低价判定、店铺信号指标以及纠错审核流程。",
+  alternates: { canonical: "/methodology" },
+};
 
 const sections = [
   ["采集范围", "只处理无需登录即可访问的公开商品信息，包括原始标题、公开价格、库存状态、交付描述、来源链接和观测时间。不会采集账号凭据、订单、付款信息或客户数据。"],

@@ -320,7 +320,7 @@ export function MarkdownView({ content = "" }: { content: string }) {
           <img
             key={i}
             src={src}
-            alt={part.text}
+            alt={part.text || part.title || "文章配图"}
             title={part.title || undefined}
             loading="lazy"
             referrerPolicy="no-referrer"
@@ -463,36 +463,37 @@ export function MarkdownView({ content = "" }: { content: string }) {
       continue;
     }
 
-    // Headings
+    // Headings: page shells already render the primary <h1>, so demote body
+    // Markdown headings by one semantic level while preserving exact typography.
     if (line.startsWith("# ")) {
       nodes.push(
-        <h1 key={i} className="mt-8 mb-4 text-2xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-3xl">
+        <h2 key={i} className="md-h1 mt-8 mb-4 text-2xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-3xl">
           {formatInline(line.slice(2))}
-        </h1>
+        </h2>
       );
       continue;
     }
     if (line.startsWith("## ")) {
       nodes.push(
-        <h2 key={i} className="mt-6 mb-3 text-xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-2xl">
+        <h3 key={i} className="mt-6 mb-3 text-xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-2xl">
           {formatInline(line.slice(3))}
-        </h2>
+        </h3>
       );
       continue;
     }
     if (line.startsWith("### ")) {
       nodes.push(
-        <h3 key={i} className="mt-5 mb-2 text-lg font-bold text-[color:var(--foreground)] sm:text-xl">
+        <h4 key={i} className="mt-5 mb-2 text-lg font-bold text-[color:var(--foreground)] sm:text-xl">
           {formatInline(line.slice(4))}
-        </h3>
+        </h4>
       );
       continue;
     }
     if (line.startsWith("#### ")) {
       nodes.push(
-        <h4 key={i} className="mt-4 mb-2 text-base font-bold text-[color:var(--foreground)]">
+        <h5 key={i} className="mt-4 mb-2 text-base font-bold text-[color:var(--foreground)]">
           {formatInline(line.slice(5))}
-        </h4>
+        </h5>
       );
       continue;
     }

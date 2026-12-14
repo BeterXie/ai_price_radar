@@ -10,7 +10,7 @@ import { SOURCE_INTAKE_OPTIONS } from "@/lib/source-intake.mjs";
 
 export const metadata: Metadata = {
   title: "提交商品来源",
-  description: `提交公开店铺、商品页面、商家 Feed 或 API 中转站，申请加入 ${BRAND.name} 的公开来源目录。`,
+  description: `提交公开店铺网址、商品页面、商家 JSON Feed 或 API 中转站信息，申请接入 ${BRAND.name} 的公开报价目录与每小时探活监测。`,
   alternates: { canonical: "/shops/submit" },
   openGraph: {
     title: `提交商品来源 · ${BRAND.name}`,

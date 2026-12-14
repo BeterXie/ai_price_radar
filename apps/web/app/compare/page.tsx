@@ -47,7 +47,7 @@ export default async function ComparePage() {
               {["套餐", "有货观测价", "有货报价", "来源数", "最近更新"].map((label) => <th key={label} scope="col" className="px-3 py-4 font-medium">{label}</th>)}
             </tr></thead>
             <tbody>{products.map((product) => <tr key={product.slug} className="border-b border-[color:var(--line)]">
-              <th scope="row" className="px-3 py-4 font-medium"><Link href={`/products/${product.slug}?${offerScope}`} className="underline underline-offset-4">{product.display_name}</Link></th>
+              <th scope="row" className="px-3 py-4 font-medium"><Link prefetch={false} rel="nofollow" href={`/products/${product.slug}?${offerScope}`} className="underline underline-offset-4">{product.display_name}</Link></th>
               <td className="px-3 py-4 tabular-nums">{product.trusted_offer_count > 0 ? money(product.lowest_price, product.price_currency) : "暂无有货价"}</td>
               <td className="px-3 py-4 tabular-nums">{product.in_stock_count}</td>
               <td className="px-3 py-4 tabular-nums">{product.source_count}</td>

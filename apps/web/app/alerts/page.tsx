@@ -16,7 +16,11 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   if (!IS_PRIMARY_SITE) notFound();
   const view = alertView((await searchParams).view);
   const title = ALERT_VIEWS.find((item) => item.key === view)!.label;
-  return { title: `${title} · 最新 AI 商品报价`, description: "查看最新一轮降价、涨价与低价 Team 车提醒。同名商品保留最低价，自动过滤已结束的 Team 车。", alternates: { canonical: `${SITE_URL}/alerts?view=${view}` } };
+  return {
+    title: `${title} · 最新 AI 商品报价`,
+    description: "实时查看最新一轮 AI 订阅商品降价榜、涨价榜与低价 Team 车提醒，同名同币种保留最低价并自动过滤已结束车次，快速核对变动幅度与现货状态。",
+    alternates: { canonical: `${SITE_URL}/alerts?view=${view}` },
+  };
 }
 
 export default async function AlertsPage({ searchParams }: Props) {

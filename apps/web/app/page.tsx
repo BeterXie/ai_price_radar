@@ -8,7 +8,7 @@ import { ProductCard } from "@/components/product-card";
 import { PlatformIcon } from "@/components/platform-icon";
 import { getProducts } from "@/lib/api";
 import { productDisplayName } from "@/lib/product-identity";
-import { PRODUCT_CATEGORIES, brandCatalogPath } from "@/lib/catalog";
+import { PRODUCT_CATEGORIES, brandCatalogPath, isAuxiliaryCategory } from "@/lib/catalog";
 import { exactTime, relativeTime } from "@/lib/format";
 import { SITE_URL } from "@/lib/site";
 import { BRAND, IS_PRIMARY_SITE } from "@/lib/brands";
@@ -19,11 +19,11 @@ const homeTitle = IS_PRIMARY_SITE ? "AI 订阅比价｜ChatGPT、Claude、Gemini
 
 export const metadata: Metadata = {
   title: homeTitle,
-  description: "汇总 ChatGPT、Claude、Gemini、Grok 等 AI 产品的公开报价，比较价格、库存、交付方式和更新时间。",
+  description: "实时汇总 ChatGPT Plus、Claude Pro、Gemini、Grok、Cursor 等主流 AI 订阅与账号的公开报价，支持按直充、成品号、期限与质保筛选比较价格、库存与来源店铺。",
   alternates: { canonical: SITE_URL },
   openGraph: {
     title: homeTitle,
-    description: "汇总主流 AI 产品的公开报价，比较价格、库存、交付方式和更新时间。",
+    description: "实时汇总 ChatGPT、Claude、Gemini、Grok 等主流 AI 订阅与账号公开报价，比较价格、库存、交付方式与更新时间。",
     url: SITE_URL,
     siteName: BRAND.name,
     locale: "zh_CN",
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: homeTitle,
-    description: "查看主流 AI 产品的公开价格、库存、交付方式和更新时间。",
+    description: "实时汇总主流 AI 订阅与账号的公开价格、库存、交付方式和更新时间。",
   },
 };
 
@@ -57,7 +57,7 @@ export default async function HomePage() {
 
       <nav className="home-brands shell" aria-label="按品牌或商品查看报价">
         {PRODUCT_CATEGORIES.map((brand) => (
-          <Link key={brand} href={brandCatalogPath(brand)}>
+          <Link key={brand} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined}>
             <PlatformIcon platform={brand} size={26} />
             <span>{brand}</span>
           </Link>

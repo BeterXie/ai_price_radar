@@ -174,6 +174,25 @@ FORMER_GROK_PLAN_RE = re.compile(
 )
 
 
+GEMINI_MODEL_VERSION_RE = re.compile(r"gemini\s*\d+(?!\d|\s*(?:个月|年|天|周))")
+GEMINI_NEGATED_MULTIPLIER_RE = re.compile(
+    r"(?:不支持|不能|不可|无法|不含|不是|非|无)[^，,。；;()（）【】]{0,16}?(?:(?:20|5)\s*(?:x|倍)|(?<![a-z0-9])x\s*(?:20|5))(?![\d.])"
+)
+GEMINI_PLAN_COMMERCE_WORDS = (*SUBSCRIPTION_MARKERS, "成品", "充值", "卡充", "卡冲", "卡密", "cdk", "季卡", "半年卡", "续费", "家庭组")
+
+
+def _has_gemini_plan_commerce(text: str) -> bool:
+    return any(word in text for word in GEMINI_PLAN_COMMERCE_WORDS) or bool(
+        re.search(r"(?<!\d)(?:1|3|6|12|18)\s*个月|(?<!\d)1\s*年|一个月|三个月|半年|一年", text)
+    )
+
+
+def _is_gemini_auth_only(text: str) -> bool:
+    if "仅认证" in text:
+        return True
+    return "学生认证" in text and not any(word in text for word in ("绑卡一条龙", "包绑卡", "含绑卡", "成品", "直充", "直冲", "代充"))
+
+
 def _tier(brand: str, text: str) -> str | None:
     if brand in ("claude", "cursor", "grok"):
         if _word(text, "enterprise") or "企业版" in text:
@@ -199,23 +218,44 @@ def _tier(brand: str, text: str) -> str | None:
     elif brand == "gemini":
         if _word(text, "advanced"):
             return "gemini-advanced"
-        official_plan = re.search(r"google\s*(?:one\s*)?ai\s*(?:plus|pro|ultra)(?![a-z])|ultra\s*(?:5|20)\s*(?:x|倍)(?![a-z])", text)
-        subscription = any(word in text for word in SUBSCRIPTION_MARKERS)
+        if _is_gemini_auth_only(text):
+            return None
+        mult_text = GEMINI_NEGATED_MULTIPLIER_RE.sub(" ", text)
+        has_20x = bool(re.search(r"(?<![\d.])20\s*(?:x|倍)(?![\d.])|(?:(?<![a-z0-9])|(?<=ultra))x\s*20(?![\d.])", mult_text))
+        has_5x = bool(re.search(r"(?<![\d.])5\s*(?:x|倍)(?![\d.])|(?:(?<![a-z0-9])|(?<=ultra))x\s*5(?![\d.])", mult_text))
+        has_ultra = bool(re.search(r"(?:(?<=gemini)|(?<![a-z0-9]))(?:ultra|ulrta|ultar)(?=[0-9]|(?![a-z]))", text))
+        has_pro = bool(re.search(r"(?:(?<=gemini)|(?<![a-z0-9]))pro(?![a-z])", text))
+        has_plus = bool(re.search(r"(?:(?<=gemini)|(?<![a-z0-9]))plus(?![a-z])", text))
+        plan_commerce = _has_gemini_plan_commerce(text)
+        # Explicit Ultra 5x/20x multiplier plans (including typos/compact spellings like
+        # "geminiultra20x", "Gemini Ultra Antigravity X20", "Gemini ulrta20x家庭组").
+        if has_ultra and (has_20x or has_5x) and "模型" not in text:
+            return "gemini-ultra-20x" if has_20x else "gemini-ultra-5x"
+        # "Gemini 5x 100刀套餐" / "Gemini AI 5X 会员充值" / "Gemini 20x家庭组"
+        if (has_20x or has_5x) and "模型" not in text and (
+            plan_commerce or bool(re.search(r"(?:google|gemini)\s*ai|(?<![\d.])(?:100|200)\s*(?:刀|美元|美金|\$)", text))
+        ):
+            return "gemini-ultra-20x" if has_20x else "gemini-ultra-5x"
+        official_plan = re.search(
+            r"google\s*(?:one\s*)?ai\s*(?:plus|pro|ultra)(?![a-z])|(?:gemini\s*)?ultra\s*(?:(?:5|20)\s*(?:x|倍)|x\s*(?:5|20))(?![a-z0-9.])",
+            mult_text,
+        )
         # Gemini Pro / Ultra also name models. A model version or bare model
         # access does not establish a Google AI account subscription.
-        if not official_plan and (re.search(r"gemini\s*\d", text) or not subscription):
+        is_model_version = bool(GEMINI_MODEL_VERSION_RE.search(text))
+        if not official_plan and (is_model_version or "模型" in text or not plan_commerce):
             return None
-        if _word(text, "ultra"):
-            if re.search(r"(?<!\d)20\s*(?:x|倍)(?!\d)", text):
+        if has_ultra:
+            if has_20x:
                 return "gemini-ultra-20x"
-            if re.search(r"(?<!\d)5\s*(?:x|倍)(?!\d)", text):
+            if has_5x:
                 return "gemini-ultra-5x"
             return "gemini-ultra"
-        if _word(text, "plus"):
+        if has_plus:
             return "gemini-plus"
         # "Gemini 2.5 Pro" names a model, not a subscription.
         if re.search(r"google\s*(?:one\s*)?ai\s*pro|gemini\s*pro(?![a-z])", text) or (
-            not re.search(r"gemini\s*\d", text) and re.search(r"(?<![a-z])pro\s*(?:会员|订阅|套餐|年卡|月卡)", text)
+            not is_model_version and has_pro and plan_commerce
         ):
             return "gemini-pro"
     elif brand == "grok":
@@ -260,11 +300,34 @@ def account_plan(brand: str, title: str, category: str, description: str = "") -
         without_former = FORMER_GROK_PLAN_RE.sub(" ", title)
         if _tier(brand, without_former):
             title = without_former
-    # Do not promote free / upgrade-ready accounts because the category says Pro.
+    # Do not promote free / upgrade-ready accounts or auth-only services via category/description.
     if any(x in title for x in ("底号", "可升级", "不含会员", "未订阅", "不含订阅", "不带订阅", "免费账号", "免费账户", "普通账号", "普通帐号", "普号", "白号")) or re.search(r"(?<!到期)无订阅", title) or _word(title, "free|hobby"):
         return f"{brand}-account"
-    explicit = _tier(brand, title)
-    if brand == "gemini" and explicit is None and re.search(r"gemini\s*(?:\d|(?:pro|ultra|flash)(?![a-z]))", title):
+    if brand == "gemini" and _is_gemini_auth_only(title):
+        return "gemini-account"
+    explicit = None
+    if " · " in title:
+        prefix, variant = title.rsplit(" · ", 1)
+        prefix = prefix.strip()
+        variant = variant.strip()
+        if variant:
+            explicit = _tier(brand, variant)
+            if (
+                explicit is None
+                and brand == "gemini"
+                and prefix
+                and _has_gemini_plan_commerce(prefix)
+                and "模型" not in prefix
+                and not GEMINI_MODEL_VERSION_RE.search(prefix)
+            ):
+                # Short SKU suffix (e.g. "Gemini Ultra 5x/20x 会员充值 · 5x") inherits
+                # subscription commerce context without competing tiers from the parent title.
+                explicit = _tier(brand, f"{variant} 订阅")
+    if explicit is None:
+        explicit = _tier(brand, title)
+    if brand == "gemini" and explicit is None and (
+        GEMINI_MODEL_VERSION_RE.search(title) or re.search(r"gemini\s*(?:pro|ultra|flash)(?![a-z])", title)
+    ):
         # An explicit model SKU must not be promoted by a broad paid category
         # or a generic marketing description after title matching declined it.
         if any(word in title for word in SUBSCRIPTION_MARKERS):
