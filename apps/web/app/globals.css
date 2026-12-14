@@ -73,6 +73,7 @@ button, input, select, textarea, a, summary { outline-offset: 3px; }
 .skip-link:focus { transform: translateY(0); }
 
 .shell { width: min(1320px, calc(100% - 56px)); margin-inline: auto; }
+article.shell:has(.article-video) { max-width: 56rem; }
 .measure { max-width: 74ch; }
 .hairline { border-color: var(--line); }
 .mono {

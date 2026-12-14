@@ -56,6 +56,7 @@ services:
       BAIDU_SITE_VERIFICATION: ${BAIDU_SITE_VERIFICATION:-}
     volumes:
       - ./data/support:/app/public/support:ro
+      - ./data/article-media:/app/public/article-media:ro
       # Serve the live public snapshot feed exported by the importer instead of
       # the copy baked into the image at build time.
       - ./apps/web/public/data:/app/public/data:ro

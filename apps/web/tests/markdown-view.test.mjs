@@ -72,3 +72,26 @@ test("raw HTML in Markdown remains escaped text", () => {
   assert.doesNotMatch(html, /<img\b/);
   assert.match(html, /&lt;img/);
 });
+
+test("a local video initially exposes only a poster and a playable fallback link", () => {
+  const html = render("[![先比，再订 · 60 秒](/article-media/film-v1.webp)](/article-media/film-v1.mp4)");
+  assert.match(html, /href="\/article-media\/film-v1.mp4"/);
+  assert.match(html, /aria-label="播放先比，再订 · 60 秒"/);
+  assert.match(html, /aspect-video/);
+  assert.match(html, /<img src="\/article-media\/film-v1.webp"[^>]+loading="lazy"/);
+  assert.doesNotMatch(html, /<(?:video|source|iframe|link)\b|src="[^"]+\.mp4"/);
+});
+
+test("only linked posters in the local media directory opt in to video playback", () => {
+  for (const markdown of [
+    "[原片](/article-media/film-v1.mp4)",
+    "[![图](/article-media/cover.jpg)](https://example.com/film.mp4)",
+    "[![图](https://example.com/cover.jpg)](/article-media/film.mp4)",
+    "[![图](/article-media/cover.jpg)](/article-media/../film.mp4)",
+    "[![图](/article-media/cover.jpg)](/article-media/film.html)",
+  ]) {
+    const html = render(markdown);
+    assert.match(html, /<a href=/);
+    assert.doesNotMatch(html, /article-video/);
+  }
+});

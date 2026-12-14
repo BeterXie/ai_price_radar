@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.143] - 2026-12-14
+
+- Play self-hosted videos in articles on demand. A linked poster reserves the frame before playback, and long prompt examples wrap on small screens.
+
 ## [3.9.142] - 2026-12-12
 
 - Add a lightweight, isolated main-host HTTP collector option (`collector/Dockerfile.http`, `docker-compose.collector-local.yml`, `collector/worker.py`, `crawler/ldxp/ldxp_gpt_crawler.py`) so `16688` and all non-LDXP sources (`acg_faka`, `dujiao_next`, `schema_org`, `woocommerce`, `merchant_json`) plus HTTP discovery can run directly on the main production host without Playwright, PostgreSQL network access, or `.refresh.lock` contention with LDXP browser scans, while sharing `/rates` (`COLLECTOR_RATE_DIR`) with `source-detector` for unified 2-second direct-IP pacing and 15-minute 403/429 cooldowns.
