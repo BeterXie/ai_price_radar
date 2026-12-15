@@ -91,6 +91,42 @@ def test_categories_are_joined_by_id_after_canonical_shop_resolution(source_api,
     assert len(category_calls) == 1
 
 
+def test_verified_category_hits_still_refresh_prices_stock_and_shop_status(source_api, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(platform_16688, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    cache = platform_16688.CategoryCache()
+    def collect(token="16688-S878919"):
+        source_api["calls"].clear()
+        return list(platform_16688.load_records(SHOP_URL, category_cache=cache, verified_token=token))
+
+    assert collect()[0]["category_name"] == "G直充"
+    assert len(source_api["calls"]) == 3
+    clock[0] = 3600
+    source_api["items"][0].update(price=72, stock_available_quantity=0)
+    item = collect()[0]
+    assert item["listed_price"] == 72 and item["product_status"] == "out_of_stock"
+    assert [url.split("/shopApi/")[1] for url, _ in source_api["calls"]] == ["shop/detail", "goods/list"]
+    source_api["categories"][1]["name"] = "New category"
+    assert collect("16688-other")[0]["category_name"] == "New category"
+    assert len(source_api["calls"]) == 3
+    assert collect()[0]["category_name"] == "G直充"
+    clock[0] = 6 * 3600
+    assert collect()[0]["category_name"] == "New category"
+    assert len(source_api["calls"]) == 3
+    source_api["items"][0]["goods_category_no"] = "NEW"
+    source_api["categories"].append({"goods_category_no": "NEW", "name": "Fresh"})
+    assert collect()[0]["category_name"] == "Fresh"
+    assert len(source_api["calls"]) == 3
+
+
+def test_failed_shop_does_not_seed_category_names(source_api):
+    cache = platform_16688.CategoryCache()
+    source_api["items"].append(source_api["items"][0])
+    with pytest.raises(ValueError, match="duplicate goods"):
+        list(platform_16688.load_records(SHOP_URL, category_cache=cache, verified_token="16688-S878919"))
+    assert cache.lookup("S878919", {"C698563"}) is None
+
+
 def test_missing_and_unknown_category_ids_do_not_borrow_a_shop_category(source_api):
     del source_api["items"][0]["goods_category_no"]
     source_api["items"][3]["goods_category_no"] = "UNKNOWN"

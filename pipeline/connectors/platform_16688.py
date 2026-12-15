@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import http.client
+import random
 import re
 import ssl
+import time
 import urllib.parse
+from collections import OrderedDict
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -28,6 +31,29 @@ MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 MAX_TOTAL_BYTES = 24 * 1024 * 1024
 MAX_TASK_SECONDS = 120
 REQUEST_TIMEOUT = 20
+
+
+class CategoryCache:
+    """Names only, owned by a single serial collector. No shop or product state."""
+
+    def __init__(self) -> None:
+        self._shops: OrderedDict[str, tuple[float, dict[str, str]]] = OrderedDict()
+
+    def lookup(self, shop_no: str, required: set[str]) -> dict[str, str] | None:
+        entry = self._shops.get(shop_no)
+        if entry and time.monotonic() < entry[0] and required.issubset(entry[1]):
+            return entry[1]
+        return None
+
+    def remember(self, shop_no: str, names: dict[str, str]) -> None:
+        # Bound both the number of shops and the size of any one entry.
+        self._shops.pop(shop_no, None)
+        if not names or len(names) > 256 or sum(len(k) + len(v) for k, v in names.items()) > 8192:
+            return
+        if len(self._shops) >= 1024:
+            self._shops.popitem(last=False)
+        # Spread revalidation across rounds. Hits never extend the deadline.
+        self._shops[shop_no] = (time.monotonic() + random.uniform(3 * 3600, 6 * 3600), names)
 
 
 def _validate_store_url(value: str) -> tuple[urllib.parse.SplitResult, str | None, str | None]:
@@ -158,7 +184,9 @@ def _record(
     })
 
 
-def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
+def load_records(
+    source: str | Path, *, category_cache: CategoryCache | None = None, verified_token: str = "",
+) -> Iterable[dict[str, Any]]:
     parsed, requested_shop_no, requested_goods_no = _validate_store_url(str(source))
     origin = _origin(parsed)
     client = PinnedHTTPSClient(
@@ -207,8 +235,13 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
     if not isinstance(items, list):
         raise ValueError("16688 goods API response is missing a list")
 
-    categories: dict[str, str] = {}
-    if any(isinstance(item, dict) and item.get("goods_category_no") for item in items):
+    required = {str(item["goods_category_no"]).strip() for item in items
+                if isinstance(item, dict) and item.get("goods_category_no")}
+    if verified_token != _shop_token(shop_no):
+        category_cache = None
+    cached = category_cache.lookup(shop_no, required) if category_cache and required else None
+    categories: dict[str, str] = cached or {}
+    if required and cached is None:
         category_listing = _post_json(
             client,
             f"{API_ORIGIN}{GOODS_CATEGORY_LIST_PATH}",
@@ -243,3 +276,5 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
             item=item,
             category_name=categories.get(str(item.get("goods_category_no") or "").strip(), ""),
         )
+    if category_cache is not None and required and cached is None:
+        category_cache.remember(shop_no, categories)

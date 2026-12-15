@@ -20,7 +20,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.148"
+VERSION = "3.9.149"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -143,7 +143,8 @@ _UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/
 
 
 class _LoopConcurrencyGate:
-    __slots__ = ("sem", "max_pending", "pending", "offer_pages", "max_page_pending", "page_pending")
+    __slots__ = ("sem", "max_pending", "pending", "offer_pages", "max_page_pending", "page_pending",
+                 "aggregates", "cold_reads")
 
     def __init__(self, limit: int) -> None:
         self.sem = asyncio.Semaphore(limit)
@@ -157,6 +158,9 @@ class _LoopConcurrencyGate:
         self.offer_pages = asyncio.Semaphore(max(1, limit // 4))
         self.max_page_pending = limit * 2
         self.page_pending = 0
+        # A burst of different cold summaries can saturate a two-core database.
+        self.aggregates = asyncio.Semaphore(max(1, limit // 6))
+        self.cold_reads: weakref.WeakValueDictionary[tuple[str, bytes], asyncio.Lock] = weakref.WeakValueDictionary()
 
 
 class _PublicConcurrencyGuardMiddleware:
@@ -193,6 +197,10 @@ class _PublicConcurrencyGuardMiddleware:
             return
         gate = self._gate()
         raw_page = path.startswith("/api/v1/products/") and path.rstrip("/").endswith("/offers")
+        route = path.rstrip("/")
+        summary = route in ("/api/v1/meta", "/api/v1/catalog/groups", "/api/v1/products") or (
+            route.startswith("/api/v1/products/") and route.count("/") == 4
+        )
         if gate.pending < gate.max_pending and (not raw_page or gate.page_pending < gate.max_page_pending):
             gate.pending += 1
             if raw_page:
@@ -204,6 +212,15 @@ class _PublicConcurrencyGuardMiddleware:
                             # Wait before reserving a shared slot or a DB connection.
                             if raw_page:
                                 await slots.enter_async_context(gate.offer_pages)
+                            if summary:
+                                # Wait outside the thread and connection pools. A follower
+                                # resolves its own current snapshot and reads the populated
+                                # cache, never a response from a different transaction.
+                                if get_settings().public_read_cache_ttl_seconds > 0:
+                                    key = (route, scope.get("query_string", b""))
+                                    lock = gate.cold_reads.setdefault(key, asyncio.Lock())
+                                    await slots.enter_async_context(lock)
+                                await slots.enter_async_context(gate.aggregates)
                             await slots.enter_async_context(gate.sem)
                     except TimeoutError:
                         pass  # Release both budgets before sending a potentially slow 503.

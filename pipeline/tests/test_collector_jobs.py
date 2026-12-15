@@ -11,7 +11,7 @@ from app.database import Base as ApiBase
 from app.models import CollectorJob
 from app.services.collector_protocol import SCHEMA
 from app.services import notification_hub
-from collector_jobs import enqueue, publish_ready
+from collector_jobs import enqueue, enqueue_followups, publish_ready
 from connectors import CONNECTORS
 
 
@@ -40,6 +40,38 @@ def test_scheduler_deduplicates_each_lane_and_runs_ldxp_beside_catalog(runtime):
     assert lanes == {'catalog', 'ldxp', 'discovery'}
     assert [s['connector'] for s in db.get(CollectorJob, inventory['job_id']).sources] == ['ldxp']
     assert all(s['connector'] != 'ldxp' for s in db.get(CollectorJob, scan['job_id']).sources)
+
+
+@pytest.mark.parametrize("kind,minute", [("scan", 0), ("inventory", 30)])
+def test_hourly_overrun_runs_once_after_the_previous_job_finishes(runtime, monkeypatch, kind, minute):
+    db, _ = runtime
+    boundary = datetime(2026, 12, 15, 8, minute, tzinfo=timezone.utc)
+    monkeypatch.setattr("collector_jobs.utcnow", lambda: boundary + timedelta(seconds=5))
+    job = db.get(CollectorJob, enqueue(db, kind, "test")["job_id"])
+    job.created_at = boundary + timedelta(seconds=1)
+    job.status = "running"
+    db.commit()
+    assert not enqueue(db, kind, "test")["created"]
+    assert job.followup_kind == ""
+    job.created_at = boundary - timedelta(minutes=58)
+    db.commit()
+    for _ in range(2):
+        assert not enqueue(db, kind, "test")["created"]
+        enqueue_followups(db, "test")
+    assert job.followup_kind == kind
+    assert db.query(CollectorJob).count() == 1
+    job.status, job.active_lane = "published", None
+    job.updated_at = boundary - timedelta(seconds=4)
+    db.commit()
+    enqueue_followups(db, "other-release")
+    assert db.query(CollectorJob).count() == 1
+    enqueue_followups(db, "test")
+    enqueue_followups(db, "test")
+    assert job.followup_kind == ""
+    db.refresh(job)
+    assert job.updated_at.replace(tzinfo=timezone.utc) == boundary - timedelta(seconds=4)
+    assert db.query(CollectorJob).count() == 2
+    assert db.query(CollectorJob).filter_by(status="queued").one().kind == kind
 
 
 def test_ldxp_lane_is_not_created_when_ldxp_collection_is_disabled(runtime, monkeypatch):

@@ -4,6 +4,7 @@ import hashlib
 import html
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 if __package__:
     from .account_plans import AUXILIARY_DELIVERY_TYPES, account_plan
@@ -207,10 +208,25 @@ INVISIBLE_CHARS_RE = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
 FULLWIDTH_ALNUM = {code: code - 0xFEE0 for code in range(0xFF10, 0xFF5B) if chr(code).isalnum()}
 
 
-def normalize_title(value: str) -> str:
-    value = INVISIBLE_CHARS_RE.sub("", str(value or "")).translate(FULLWIDTH_ALNUM).casefold()
+def _normalize_text(value: str) -> str:
+    value = INVISIBLE_CHARS_RE.sub("", value).translate(FULLWIDTH_ALNUM).casefold()
     value = re.sub(r"[\s_\-—|/\\]+", " ", value)
     return re.sub(r"\s+", " ", value).strip()
+
+
+# The same rules and description are normalized hundreds of times per item.
+# Keep long descriptions out of the much larger rule and short-title cache.
+_short_text = lru_cache(maxsize=1024)(_normalize_text)
+_long_text = lru_cache(maxsize=32)(_normalize_text)
+
+
+def normalize_title(value: str) -> str:
+    text = str(value or "")
+    if len(text) <= 256:
+        return _short_text(text)
+    if len(text) <= 16384:
+        return _long_text(text)
+    return _normalize_text(text)
 
 
 def _extract(mapping: dict[str, list[str]], text: str) -> list[str]:

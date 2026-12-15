@@ -75,13 +75,21 @@ def enqueue(db, kind: str, release: str):
             db.commit()
             return {'created': False, 'status': 'empty', 'reason': 'LDXP collection is disabled'}
         lane = "ldxp"
-    if kind == 'scan':
+    if kind in ('scan', 'inventory'):
         db.execute(update(CollectorJob).where(CollectorJob.status.in_(("published", "failed")),
-            CollectorJob.followup_kind == 'scan').values(followup_kind=''))
+            CollectorJob.followup_kind == kind).values(followup_kind='', updated_at=CollectorJob.updated_at))
     active = db.scalar(select(CollectorJob).where(CollectorJob.active_lane == lane))
     if active:
         if kind == "scan" and active.kind == "inventory":
             active.followup_kind = "scan"
+        elif kind in ("scan", "inventory") and active.kind == kind and active.release == release:
+            # Match the two systemd calendars, including when a long publication
+            # delayed acquiring the refresh lock. Coalesce missed hours into one
+            # follow-up, and never start a second job in the same lane.
+            offset = 1800 if kind == "inventory" else 0
+            slot_start = ((_utc_ts(now) - offset) // 3600) * 3600 + offset
+            if _utc_ts(active.created_at) < slot_start:
+                active.followup_kind = kind
         db.commit()
         return {"job_id": active.id, "created": False, "status": active.status}
     specs = []
@@ -411,6 +419,16 @@ def retry_onboarding(db, directory):
     db.commit()
 
 
+def enqueue_followups(db, release: str):
+    pending = set(db.scalars(select(CollectorJob.followup_kind).where(
+        CollectorJob.status.in_(("published", "failed")),
+        CollectorJob.followup_kind.in_(("scan", "inventory")),
+        CollectorJob.release == release,
+    )))
+    for kind in sorted(pending):
+        enqueue(db, kind, release)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("enqueue", "publish", "status", "import-approvals"))
@@ -433,9 +451,7 @@ def main():
             result = publish_ready(db, args.results, release=args.release)
             cleanup_results(db, args.results)
             retry_onboarding(db, args.results)
-            pending = db.scalar(select(CollectorJob).where(CollectorJob.status.in_(("published", "failed")), CollectorJob.followup_kind == "scan").limit(1))
-            if pending:
-                enqueue(db, "scan", args.release)
+            enqueue_followups(db, args.release)
         else:
             result = [{"id": j.id, "kind": j.kind, "status": j.status, "worker": j.worker_id,
                        "attempts": j.attempts, "updated_at": j.updated_at.isoformat(), "summary": j.result_summary,

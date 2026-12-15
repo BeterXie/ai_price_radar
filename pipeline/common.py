@@ -18,8 +18,8 @@ APPS_API_DIR = ROOT_DIR / "apps" / "api"
 if str(APPS_API_DIR) not in sys.path:
     sys.path.insert(0, str(APPS_API_DIR))
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, create_engine, select, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, create_engine, select, text, tuple_
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, defer, mapped_column, sessionmaker
 
 from currencies import normalize_currency
 from app.services.account_plans import merge_legacy_plan_offers, product_definitions
@@ -827,6 +827,36 @@ def begin_snapshot(db: Session, source: str) -> CatalogSnapshot:
     return snapshot
 
 
+def _record_identity(record: dict[str, Any]) -> tuple[str, str]:
+    token = str(record.get("token") or "").strip()
+    key = str(record.get("product_key") or record.get("source_product_key") or record.get("product_url") or record.get("product_name") or "").strip()
+    return token, key
+
+
+class OfferBatch:
+    """Short-lived identity maps for a single source, inside its savepoint."""
+
+    def __init__(self, db: Session, records: list[dict[str, Any]]):
+        identities = {_record_identity(row) for row in records}
+        tokens = {token for token, _ in identities}
+        # Each existing row is about to be updated. Read its latest custom name
+        # under NO KEY UPDATE, allowing FK checks while serializing renames.
+        shops = (select(Shop).where(Shop.token.in_(tokens)).order_by(Shop.id)
+                 .with_for_update(key_share=True).execution_options(populate_existing=True))
+        self.shops = {s.token: s for s in db.scalars(shops)}
+        pairs = [(self.shops[token].id, key) for token, key in identities if token in self.shops]
+        self.products: dict[tuple[int, str], tuple[RawProduct, Offer | None]] = {}
+        if pairs:
+            rows = db.execute(
+                select(RawProduct, Offer)
+                .options(defer(RawProduct.raw_json))
+                .outerjoin(Offer, Offer.raw_product_id == RawProduct.id)
+                .where(tuple_(RawProduct.shop_id, RawProduct.source_product_key).in_(pairs))
+            )
+            for raw, offer in rows:
+                self.products[(raw.shop_id, raw.source_product_key)] = raw, offer
+
+
 def upsert_offer(
     db: Session,
     record: dict[str, Any],
@@ -836,17 +866,17 @@ def upsert_offer(
     collected_offer_ids: set[int] | None = None,
     collected_new_shop_tokens: set[str] | None = None,
     collected_price_changes: list[Any] | None = None,
+    batch: OfferBatch | None = None,
 ) -> tuple[bool, bool]:
-    token = str(record.get("token") or "").strip()
+    token, key = _record_identity(record)
     if not token:
         raise ValueError("missing shop token")
-    key = str(record.get("product_key") or record.get("source_product_key") or record.get("product_url") or record.get("product_name") or "").strip()
     if not key:
         raise ValueError("missing product key")
     if len(key) > 300:
         raise ValueError("product key must be at most 300 characters")
     raw_json = parse_json(record.get("raw_json"))
-    shop = db.scalar(select(Shop).where(Shop.token == token))
+    shop = batch.shops.get(token) if batch is not None else db.scalar(select(Shop).where(Shop.token == token))
     incoming_platform = str(record.get("source_platform") or "ldxp").strip().casefold().replace("-", "_")
     if shop is not None:
         existing_platform = str(shop.platform or "").strip().casefold().replace("-", "_")
@@ -859,6 +889,8 @@ def upsert_offer(
     if shop is None:
         shop = Shop(token=token, name=str(record.get("shop_name") or token), source_url=str(record.get("shop_url") or ""), platform=incoming_platform)
         db.add(shop); db.flush()
+        if batch is not None:
+            batch.shops[token] = shop
         if collected_new_shop_tokens is not None:
             collected_new_shop_tokens.add(token)
     if not (shop.custom_name or "").strip():
@@ -888,7 +920,10 @@ def upsert_offer(
     shop.last_seen_at = observed_at
     shop.last_success_at = parse_dt(record.get("last_success_at")) if record.get("last_success_at") else observed_at
 
-    raw = db.scalar(select(RawProduct).where(RawProduct.shop_id == shop.id, RawProduct.source_product_key == key))
+    if batch is not None:
+        raw, offer = batch.products.get((shop.id, key), (None, None))
+    else:
+        raw = db.scalar(select(RawProduct).where(RawProduct.shop_id == shop.id, RawProduct.source_product_key == key))
     created = raw is None
     if raw is None:
         raw = RawProduct(shop_id=shop.id, source_product_key=key, original_name=str(record.get("product_name") or ""), first_seen_at=observed_at)
@@ -909,7 +944,8 @@ def upsert_offer(
         source_platform=str(record.get("source_platform") or shop.platform or ""),
         price=price,
     )
-    offer = db.scalar(select(Offer).where(Offer.raw_product_id == raw.id))
+    if batch is None:
+        offer = db.scalar(select(Offer).where(Offer.raw_product_id == raw.id))
     count_raw = record.get("stock_count")
     try: count = int(float(count_raw)) if count_raw not in (None, "") else None
     except (TypeError, ValueError): count = None
@@ -919,6 +955,8 @@ def upsert_offer(
     if offer is None:
         offer = Offer(raw_product_id=raw.id, shop_id=shop.id)
         db.add(offer); db.flush()
+        if batch is not None:
+            batch.products[(shop.id, key)] = raw, offer
         changed = True
     elif offer.price != price or offer.currency != currency or offer.stock_count != count or offer.stock_status != status:
         if (

@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from common import CatalogSnapshot, Offer, RawProduct, Shop, begin_snapshot, ensure_products, session_for, upsert_offer, utcnow
 from connectors import CONNECTORS
@@ -129,6 +129,59 @@ def test_multiple_sources_share_one_published_snapshot(monkeypatch: pytest.Monke
         assert [snapshot.id for snapshot in snapshots] == [result.snapshot_id]
     finally:
         db.close()
+
+
+def test_replay_batches_existing_rows_and_keeps_per_shop_history_and_manual_decisions():
+    from common import OfferHistory
+
+    rows = [dict(record(str(i % 2)), product_key=str(i // 2)) for i in range(66)]
+    rows.insert(1, dict(rows[0], listed_price="70"))
+    rows.append(dict(rows[0], listed_price="80"))
+    with session_for("sqlite://") as db:
+        products = ensure_products(db)
+        first = begin_snapshot(db, "first")
+        created = import_source_into_snapshot(db, connector="merchant-json", source="test",
+            records=iter(rows), products=products, snapshot_id=first.id)
+        assert created.created == 66 and created.changed == 68 and len(created.offer_ids) == 66
+        assert created.new_shop_tokens == {"shop-0", "shop-1"}
+        one = db.query(Offer).join(RawProduct).join(Shop, Shop.id == RawProduct.shop_id).filter(
+            Shop.token == "shop-0", RawProduct.source_product_key == "0").one()
+        assert one.price == 80
+        assert [x.price for x in db.query(OfferHistory).filter_by(offer_id=one.id).order_by(OfferHistory.id)] == [88, 70, 80]
+        one.tags = ["manual_override", "reviewed"]
+        one.approved = False
+        db.commit()
+        next_snapshot = begin_snapshot(db, "second")
+        reads = []
+        def capture(_conn, _cursor, sql, *_):
+            if sql.lstrip().startswith("SELECT"):
+                reads.append(sql)
+        event.listen(db.get_bind(), "before_cursor_execute", capture)
+        try:
+            replay = import_source_into_snapshot(db, connector="merchant-json", source="test",
+                records=iter(rows), products=products, snapshot_id=next_snapshot.id)
+        finally:
+            event.remove(db.get_bind(), "before_cursor_execute", capture)
+        assert len(reads) <= 10
+        assert all("raw_products.raw_json" not in sql for sql in reads)
+        assert not replay.created and not replay.new_shop_tokens
+        assert replay.changed == 3 and replay.offer_ids == created.offer_ids
+        db.refresh(one)
+        assert one.price == 80 and one.tags == ["manual_override", "reviewed"] and not one.approved
+        assert one.snapshot_id == next_snapshot.id
+
+
+def test_offer_replay_releases_heavy_rows_before_prefetching_another_batch():
+    from publish_catalog import _offer_batches
+
+    with session_for("sqlite://") as db:
+        rows = (dict(record(str(i)), raw_json={"payload": "x" * 1_200_000 + "📦"}) for i in range(6))
+        batches = _offer_batches(db, rows)
+        _, first = next(batches)
+        first.shops["holding"] = object()
+        assert next(batches)[1] is first
+        assert next(batches)[1] is not first and not first.shops
+        assert len(list(batches)) == 3
 
 
 def test_source_failure_keeps_previous_current_snapshot_and_removes_draft(monkeypatch: pytest.MonkeyPatch):

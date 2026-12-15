@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.149] - 2026-12-15
+
+- Start hourly HTTP scans on the hour and browser inventory at half past. Coalesce missed runs and keep one active batch per lane.
+- Check shop availability, prices and stock each round. Reuse verified category names for up to six hours and run independent origins alongside the rate-limited catalog.
+- Batch importer lookups and reuse normalized classification text. Bound concurrent summary queries and cache product card pages by publication and filters.
+
 ## [3.9.148] - 2026-12-15
 
 - Compute filtered price medians once per PostgreSQL offer page. The 3.9.147 query was held back after load testing showed repeated window scans on skewed product counts.

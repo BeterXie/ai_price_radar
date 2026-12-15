@@ -114,6 +114,75 @@ def test_click_commits_while_publisher_replays_then_survives_merge(pg_engine, mo
         assert db.scalar(select(OfferHistory).where(OfferHistory.offer_id == offer_id).order_by(OfferHistory.id.desc())).price == Decimal("31.00")
 
 
+def test_batch_prefetch_serializes_concurrent_merchant_rename(pg_engine):
+    from common import OfferBatch, Shop
+
+    seed(pg_engine)
+    started = Event()
+    def rename():
+        with Session(pg_engine) as merchant:
+            started.set()
+            merchant.execute(update(Shop).where(Shop.token == "stage-shop")
+                             .values(name="Reviewed", custom_name="Reviewed"))
+            merchant.commit()
+
+    with Session(pg_engine) as publisher, ThreadPoolExecutor(max_workers=1) as pool:
+        products = ensure_products(publisher)
+        batch = OfferBatch(publisher, [record()])
+        future = pool.submit(rename)
+        try:
+            assert started.wait(2)
+            with pytest.raises(TimeoutError):
+                future.result(timeout=0.2)
+            upsert_offer(publisher, record(shop_name="New upstream"), products, batch=batch)
+            publisher.commit()
+        finally:
+            publisher.rollback()
+        future.result(timeout=5)
+    with Session(pg_engine) as db:
+        shop = db.scalar(select(Shop).where(Shop.token == "stage-shop"))
+        assert shop.name == shop.custom_name == "Reviewed"
+
+
+@pytest.mark.parametrize("warm_first", [True, False])
+def test_card_page_distinguishes_historical_and_current_transaction(pg_engine, warm_first):
+    from app.services import catalog
+
+    offer_id, snapshot_id = seed(pg_engine)
+    opts = dict(snapshot_id=snapshot_id, sort="quality", offset=0, limit=10)
+    catalog.clear_public_read_caches()
+    with Session(pg_engine) as old, Session(pg_engine) as new:
+        catalog.begin_catalog_read(old)
+        if warm_first:
+            assert catalog.get_product_card_page(old, **opts)[1] == 1
+        with Session(pg_engine) as writer:
+            next_snapshot = begin_snapshot(writer, "next")
+            next_snapshot.published_at = utcnow()
+            writer.get(Offer, offer_id).snapshot_id = next_snapshot.id
+            writer.commit()
+        catalog.begin_catalog_read(new)
+        assert catalog.get_product_card_page(new, **opts) == ([], 0)
+        assert catalog.get_product_card_page(old, **opts)[1] == 1
+
+
+def test_card_page_cannot_fill_after_admin_invalidation(pg_engine):
+    from app.services import catalog
+
+    offer_id, snapshot_id = seed(pg_engine)
+    opts = dict(snapshot_id=snapshot_id, sort="quality", offset=0, limit=10)
+    catalog.clear_public_read_caches()
+    with Session(pg_engine) as old, Session(pg_engine) as new:
+        catalog.begin_catalog_read(old)
+        with Session(pg_engine) as admin:
+            admin.get(Offer, offer_id).approved = False
+            admin.commit()
+        catalog.clear_public_read_caches()
+        assert catalog.get_product_card_page(old, **opts)[1] == 1
+        catalog.begin_catalog_read(new)
+        assert catalog.get_product_card_page(new, **opts) == ([], 0)
+        assert catalog.get_product_card_page(old, **opts)[1] == 1
+
+
 def test_concurrent_manual_decision_aborts_merge_without_overwriting_it(pg_engine):
     offer_id, snapshot_id = seed(pg_engine)
     with Session(pg_engine) as publisher:

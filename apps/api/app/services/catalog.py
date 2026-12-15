@@ -228,11 +228,16 @@ class _BoundedTTLCache:
         self._generation = 0
         self._lock = threading.Lock()
 
-    def get(self, key: tuple, *, ttl_seconds: float) -> tuple[Any | None, int]:
-        moment = time.monotonic()
+    def generation(self) -> int:
         with self._lock:
-            gen = self._generation
-            if ttl_seconds <= 0:
+            return self._generation
+
+    def get(self, key: tuple, *, ttl_seconds: float, db: Session | None = None) -> tuple[Any | None, int]:
+        moment = time.monotonic()
+        pinned = _pinned_read(db) if db is not None else None
+        with self._lock:
+            gen = pinned[2].get(self, self._generation) if pinned else self._generation
+            if ttl_seconds <= 0 or gen != self._generation:
                 return None, gen
             entry = self._entries.get(key)
             if entry is None:
@@ -262,6 +267,7 @@ class _BoundedTTLCache:
 
 
 _meta_cache = _BoundedTTLCache(maxsize=32)
+_product_card_pages = _BoundedTTLCache(maxsize=128)
 _catalog_groups_cache = _BoundedTTLCache(maxsize=256)
 _product_detail_cache = _BoundedTTLCache(maxsize=256)
 _shop_detail_cache = _BoundedTTLCache(maxsize=256)
@@ -275,9 +281,16 @@ _weekly_report_cache = _BoundedTTLCache(maxsize=128)
 WEEKLY_REPORT_CACHE_TTL_SECONDS = 3600.0
 
 
-def _engine_cache_key(db: Session) -> int:
+def _pinned_read(db: Session):
+    pinned = db.info.get("catalog_read")
+    return pinned if pinned and pinned[0] is db.get_transaction() else None
+
+
+def _engine_cache_key(db: Session) -> tuple[int, int | None]:
     bind = db.get_bind()
-    return id(getattr(bind, "engine", bind))
+    pinned = _pinned_read(db)
+    # A requested snapshot may now be historical and its mutable rows moved.
+    return id(getattr(bind, "engine", bind)), pinned[1].id if pinned and pinned[1] else None
 
 
 def clear_click_read_caches() -> None:
@@ -289,6 +302,7 @@ def clear_click_read_caches() -> None:
 def clear_public_read_caches() -> None:
     """Drop all bounded public read caches (tests, admin mutations, snapshot updates)."""
     _meta_cache.clear()
+    _product_card_pages.clear()
     _catalog_groups_cache.clear()
     _product_detail_cache.clear()
     _shop_signals_cache.clear()
@@ -298,7 +312,7 @@ def clear_public_read_caches() -> None:
 
 def get_cached_meta(db: Session, key: tuple) -> tuple[Any | None, int]:
     ttl = float(get_settings().public_read_cache_ttl_seconds)
-    return _meta_cache.get((_engine_cache_key(db), *key), ttl_seconds=ttl)
+    return _meta_cache.get((_engine_cache_key(db), *key), ttl_seconds=ttl, db=db)
 
 
 def put_cached_meta(db: Session, key: tuple, value: Any, *, generation: int | None = None) -> bool:
@@ -320,7 +334,7 @@ def put_cached_weekly_report(db: Session, key: tuple, value: Any, *, generation:
 
 def get_cached_offer_activity(db: Session, key: tuple) -> tuple[Any | None, int]:
     ttl = min(15.0, float(get_settings().public_read_cache_ttl_seconds))
-    return _offer_activity_cache.get((_engine_cache_key(db), *key), ttl_seconds=ttl)
+    return _offer_activity_cache.get((_engine_cache_key(db), *key), ttl_seconds=ttl, db=db)
 
 
 def put_cached_offer_activity(db: Session, key: tuple, value: Any, *, generation: int | None = None) -> bool:
@@ -342,15 +356,21 @@ def begin_catalog_read(db: Session) -> None:
     can therefore point at an empty catalog. READ COMMITTED can also mix two
     publications between the group count and the representative offer lookup.
     """
+    # Capture before the first SQL statement. A transaction pinned before an
+    # admin edit must not read or populate caches from after the invalidation.
+    generations = {cache: cache.generation() for cache in (
+        _meta_cache, _product_card_pages, _catalog_groups_cache,
+        _product_detail_cache, _shop_detail_cache, _offer_activity_cache,
+    )}
     if db.get_bind().dialect.name == "postgresql":
         db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
     current = _query_current_snapshot(db)
-    db.info["catalog_read"] = (db.get_transaction(), current)
+    db.info["catalog_read"] = (db.get_transaction(), current, generations)
 
 
 def get_current_snapshot(db: Session) -> CatalogSnapshot | None:
-    pinned = db.info.get("catalog_read")
-    if pinned is not None and pinned[0] is db.get_transaction():
+    pinned = _pinned_read(db)
+    if pinned is not None:
         return pinned[1]
     return _current_snapshot_cache.get(db, get_settings().current_snapshot_cache_ttl_seconds)
 
@@ -1612,7 +1632,7 @@ def get_catalog_group_page(
             limit,
             filters,
         )
-        cached, cache_generation = _catalog_groups_cache.get(cache_key, ttl_seconds=ttl_seconds)
+        cached, cache_generation = _catalog_groups_cache.get(cache_key, ttl_seconds=ttl_seconds, db=db)
         if cached is not None:
             return cached
 
@@ -1946,7 +1966,10 @@ def _product_card_scope(
 ) -> tuple[CatalogSnapshot | None, object]:
     snapshot = _snapshot_for_query(db, snapshot_id)
     stmt = (
-        _base_public_offer_query(db, include_details=False, snapshot=snapshot)
+        _base_public_offer_query(
+            db, include_details=False, snapshot=snapshot,
+            join_raw_product=bool(q or filters.search or filters.exclude),
+        )
         .join(Product, Offer.product_id == Product.id)
         .where(Product.is_visible.is_(True))
     )
@@ -1984,6 +2007,29 @@ def _has_offer_filters(filters: OfferFilters) -> bool:
         filters.min_price is not None,
         filters.max_price is not None,
     ])
+
+
+def get_product_card_page(
+    db: Session, *, sort: str, offset: int, limit: int, **scope: Any,
+) -> tuple[list[ProductCard], int]:
+    """Cache cards and total as one result from the caller's pinned snapshot."""
+    ttl = float(get_settings().public_read_cache_ttl_seconds)
+    filters = scope.get("filters", OfferFilters())
+    cacheable = (
+        ttl > 0 and scope.get("snapshot_id") is not None and offset <= 300 and len(scope.get("q", "")) <= 80
+        and not filters.in_stock and filters.updated_within_hours is None
+    )
+    if cacheable:
+        key = (_engine_cache_key(db), frozenset(get_disabled_source_platforms()),
+               tuple(sorted(scope.items())), sort, offset, limit)
+        cached, generation = _product_card_pages.get(key, ttl_seconds=ttl, db=db)
+        if cached is not None:
+            return cached
+    total = count_product_cards(db, **scope)
+    items = list_product_cards(db, **scope, sort=sort, offset=offset, limit=limit)
+    if cacheable:
+        _product_card_pages.put(key, (items, total), expected_generation=generation)
+    return items, total
 
 
 def count_product_cards(
@@ -2238,7 +2284,7 @@ def get_product_detail(
             canonical_slug,
             filters,
         )
-        cached, cache_generation = _product_detail_cache.get(cache_key, ttl_seconds=ttl_seconds)
+        cached, cache_generation = _product_detail_cache.get(cache_key, ttl_seconds=ttl_seconds, db=db)
         if cached is not None:
             return cached
 
@@ -2609,7 +2655,7 @@ def get_shop_detail(
             offer_offset,
             offer_limit,
         )
-        cached, cache_generation = _shop_detail_cache.get(cache_key, ttl_seconds=ttl_seconds)
+        cached, cache_generation = _shop_detail_cache.get(cache_key, ttl_seconds=ttl_seconds, db=db)
         if cached is not None:
             return cached
 

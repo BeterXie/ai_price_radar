@@ -101,7 +101,7 @@ from ..services.catalog import (
     _base_public_offer_query,
     begin_catalog_read,
     clear_click_read_caches,
-    count_product_cards,
+    get_product_card_page,
     get_cached_meta,
     get_cached_offer_activity,
     get_catalog_group_page,
@@ -344,8 +344,7 @@ def products(
         "filters": filters,
         "snapshot_id": current.id if current else None,
     }
-    total = count_product_cards(db, **catalog_args)
-    items = list_product_cards(db, **catalog_args, sort=sort, offset=offset, limit=limit)
+    items, total = get_product_card_page(db, **catalog_args, sort=sort, offset=offset, limit=limit)
     return CatalogResponse(
         items=items,
         total=total,
@@ -867,26 +866,24 @@ def meta(db: Session = Depends(_catalog_db)) -> MetaResponse:
     if disabled_platforms:
         offer_conditions.append(Shop.platform.notin_(disabled_platforms))
     snapshot_filter = Offer.snapshot_id == current.id if current is not None else false()
-    source_platform_ids = {
-        source_platform_group(value)
-        for value in db.scalars(
-            select(public_source_platform_column(Shop.platform, Shop.source_url))
-            .join(Offer, Offer.shop_id == Shop.id)
-            .join(Product, Offer.product_id == Product.id)
-            .where(*offer_conditions)
-            .where(snapshot_filter)
-            .distinct()
-        )
-        if value
-    }
-    tag_rows = db.scalars(
-        select(Offer.tags)
+    # Tags are JSON arrays. Group the repeated platform/tag combinations in
+    # one scan, using text because PostgreSQL JSON lacks an equality operator.
+    platform_tags = db.execute(
+        select(public_source_platform_column(Shop.platform, Shop.source_url), cast(Offer.tags, Text))
+        .select_from(Offer)
         .join(Shop, Offer.shop_id == Shop.id)
         .join(Product, Offer.product_id == Product.id)
         .where(*offer_conditions)
         .where(snapshot_filter)
+        .distinct()
     )
-    tags = sorted({tag for row in tag_rows for tag in (row or [])})
+    source_platform_ids = set()
+    tag_values = set()
+    for platform, encoded in platform_tags:
+        if platform:
+            source_platform_ids.add(source_platform_group(platform))
+        tag_values.update(json.loads(encoded or "[]") or [])
+    tags = sorted(tag_values)
 
     settings_map = {
         row.key: row.value

@@ -25,6 +25,7 @@ from common import (
     CatalogSnapshot,
     ImportLockUnavailable,
     Offer,
+    OfferBatch,
     RawProduct,
     Shop,
     begin_snapshot,
@@ -434,6 +435,29 @@ def onboard_validated_ldxp_intakes(
     )
 
 
+def _offer_batches(db: Session, records: Iterable[dict[str, Any]]):
+    # Keep payloads and ORM references bounded, and let SQLAlchemy batch
+    # updates between flushes instead of autoflushing on three reads per row.
+    stream = iter(records)
+    while True:
+        chunk = []
+        size = 0
+        for item in stream:
+            chunk.append(item)
+            size += len(json.dumps(item, default=_prepared_json_value))
+            if len(chunk) >= 32 or size >= 2 * 1024 * 1024:
+                break
+        if not chunk:
+            return
+        batch = OfferBatch(db, chunk)
+        for record in chunk:
+            yield record, batch
+        db.flush()
+        # The consuming loop still references the last batch during next().
+        batch.products.clear()
+        batch.shops.clear()
+
+
 def import_source_into_snapshot(
     db: Session,
     *,
@@ -453,7 +477,8 @@ def import_source_into_snapshot(
     new_shop_tokens: set[str] = set()
     current_record: dict[str, Any] | None = None
     try:
-        for record in loader(source) if loader is not None else records:
+        stream = loader(source) if loader is not None else records
+        for record, batch in _offer_batches(db, stream):
             current_record = record
             result.total += 1
             result.raw_record_count += 1
@@ -465,13 +490,12 @@ def import_source_into_snapshot(
                 collected_offer_ids=offer_ids,
                 collected_new_shop_tokens=new_shop_tokens,
                 collected_price_changes=collected_price_changes,
+                batch=batch,
             )
             if token := str(record.get("token") or "").strip():
                 shop_tokens.add(token)
             result.created += int(was_created)
             result.changed += int(was_changed)
-            if result.total % 100 == 0:
-                db.flush()
             current_record = None
     except Exception as exc:
         label = current_record.get("product_name") if current_record else None

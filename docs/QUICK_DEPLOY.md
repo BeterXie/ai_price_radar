@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.149 将广州 HTTP 和浏览器库存采集调为每小时一次，优化发布入库、分类文本处理和主站目录高峰查询，无数据库迁移。按下文和 [COLLECTOR_DEPLOY.md](COLLECTOR_DEPLOY.md) 从同一干净发布 Tag 构建两端。先做好广州 collector、detector 离线预检，确认旧任务全部完成并发布后同步两端 COLLECTOR_RELEASE。暂停并记录当前启用的 collector-scan、collector-inventory、collector-discover、collector-publish、snapshot-retention 和 backup 定时器，等待刷新锁，完成备份。保留 collector-control 和 collector-local 叠加配置，重建主站 API、source-detector、Web、importer 和本地备用 collector-http，不启动本地备用和旧主站采集。安装新版整点和半点 timer，清理已备份的同名临时 hourly.conf，按文章手册重建缓存，分别验收广州两条采集通道、主站唯一发布器、公开快照、摘要和提醒版本，恢复原有效调度。
+
 v3.9.148 在 3.9.147 的发布步骤基础上固定 PostgreSQL 分页中位价只聚合一次。3.9.147 主站候选未上线，从 3.9.146 升级时完整执行下方双机步骤。广州采集协议和 Worker 代码保持 3.9.147，主站 COLLECTOR_RELEASE 与广州 config/release.env 保持一致。主站 API、Web、importer 使用 3.9.148。
 
 v3.9.147 优化报价分页、并发及快照导出，接入广州独立采集节点。无数据库结构变更。主站保留 collector-control 与 collector-local 叠加文件，按 v3.9.146 的调度清单记录并暂停所有原本启用的定时器（含已启用的 collector-inventory），等刷新锁释放，备份数据库、镜像、源码、调度及采集状态。重建 API、source-detector、Web、importer、collector-gateway 和本地备用 collector-http。独立节点按 [COLLECTOR_DEPLOY.md](COLLECTOR_DEPLOY.md) 分阶段验收，不让本地和远程 HTTP worker 竞争同一队列。切换前验证新镜像分页及 600 MiB 内存预算，切换后重建文章缓存并核对完整多来源批次、公开快照、摘要和提醒版本。若采集节点版本独立固定，后续发布沿用已验证的 COLLECTOR_RELEASE，不能自动拉起旧主站采集进程。

@@ -25,6 +25,7 @@ from price_radar_http.pacing import PacingStorageError
 from collector_protocol import CONNECTORS, MAX_COMPRESSED, MAX_EXPANDED, MAX_LINE, MAX_RECORDS, SCHEMA, validate_collected_record
 from connectors import get_connector
 from connectors.base import SourceUnavailableError
+from connectors.platform_16688 import CategoryCache
 import source_cache
 
 def _secret(file_env: str, *value_envs: str) -> str:
@@ -54,6 +55,7 @@ def _release() -> str:
 
 
 logger = logging.getLogger("collector")
+CATEGORIES = CategoryCache()
 DATA = Path(os.getenv("COLLECTOR_DATA_DIR", "/data"))
 API = os.environ["COLLECTOR_API_URL"].rstrip("/")
 RELEASE = _release()
@@ -173,7 +175,8 @@ def scan(kind, lost):
         args = ["xvfb-run", "-a", sys.executable, "/app/ldxp_gpt_crawler.py", "scan",
                 "--db", str(DATA / "ldxp_crawler.db"), "--rescan", "--browser-profile", str(DATA / "browser_profile"),
                 "--storage-state", str(DATA / "browser_state.json"), *pass_args,
-                "--shop-timeout", "120", "--request-interval", "2", "--manual-challenge-seconds", "0", "--circuit-breaker", "3",
+                "--shop-timeout", "120", "--page-wait", "2", "--request-interval", "2",
+                "--manual-challenge-seconds", "0", "--circuit-breaker", "3",
                 "--keywords", *KEYWORDS]
         run_command(args, lost)
         with sqlite3.connect(str(DATA / "ldxp_crawler.db")) as db:
@@ -239,6 +242,7 @@ def collect(job, lost):
     budget_lock = threading.Lock()
     abort = threading.Event()
     total_sources = len(sources)
+    use_pool = bool(os.getenv("COLLECTOR_16688_PROXY_POOL_FILE", "").strip())
 
     def collect_one(index, spec):
         if lost.is_set():
@@ -268,7 +272,14 @@ def collect(job, lost):
                 writing = False
                 local_source = DATA / "ldxp_crawler.db" if spec["connector"] == "ldxp" else spec["source"]
                 source_bytes = 0
-                records = cached_records if cached_records is not None else get_connector(spec["connector"])(local_source)
+                if cached_records is not None:
+                    records = cached_records
+                elif not use_pool and spec["connector"] == "16688" and spec.get("shop_token"):
+                    records = get_connector("16688")(
+                        local_source, category_cache=CATEGORIES, verified_token=spec["shop_token"],
+                    )
+                else:
+                    records = get_connector(spec["connector"])(local_source)
                 for record in records:
                     if lost.is_set():
                         raise RuntimeError("collector lease lost")
@@ -323,7 +334,20 @@ def collect(job, lost):
             collect_one(index, spec)
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=http_workers, thread_name_prefix="collector-http") as pool:
-            futures = [pool.submit(collect_one, index, spec) for index, spec in enumerate(sources)]
+            # One direct origin has one shared pacing lock. Competing for it
+            # wastes the lock deadline and starves unrelated sites. Keep its
+            # requests serial while other origins use the remaining slots.
+            def direct_shops():
+                for index, spec in enumerate(sources):
+                    if spec["connector"] == "16688":
+                        collect_one(index, spec)
+
+            futures = [] if use_pool else [pool.submit(direct_shops)]
+            futures.extend(
+                pool.submit(collect_one, index, spec)
+                for index, spec in enumerate(sources)
+                if use_pool or spec["connector"] != "16688"
+            )
             first_error = None
             for future in concurrent.futures.as_completed(futures):
                 try:

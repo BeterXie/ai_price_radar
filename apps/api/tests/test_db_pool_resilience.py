@@ -284,6 +284,45 @@ def test_public_concurrency_guard_sheds_excess_load_while_keeping_health_instant
     asyncio.run(scenario())
 
 
+def test_identical_cold_reads_wait_outside_database_slots_and_release_on_cancellation(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 12)
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        entered = []
+        release = asyncio.Event()
+
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["path"] == "/api/v1/catalog/groups":
+                await release.wait()
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(query, path="/api/v1/catalog/groups"):
+            await guard({"type": "http", "method": "GET", "path": path, "query_string": query}, None, None)
+
+        first = asyncio.create_task(request(b"brand=A"))
+        await asyncio.sleep(0)
+        duplicate = asyncio.create_task(request(b"brand=A"))
+        other = asyncio.create_task(request(b"brand=B"))
+        await asyncio.sleep(0)
+        assert entered == [b"brand=A", b"brand=B"]
+        assert guard._gate().aggregates.locked()
+        await request(b"click", "/api/v1/offers/7")
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        release.set()
+        await asyncio.gather(duplicate, other)
+        assert entered == [b"brand=A", b"brand=B", b"click", b"brand=A"]
+        assert not guard._gate().aggregates.locked()
+        assert guard._gate().pending == 0
+
+    asyncio.run(scenario())
+
+
 def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkeypatch):
     import asyncio
     from app.main import _PublicConcurrencyGuardMiddleware
@@ -428,6 +467,22 @@ def test_app_cors_wraps_concurrency_guard_503_responses(monkeypatch):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("field", ["in_stock", "updated_within_hours"])
+def test_time_filtered_product_card_pages_recheck_availability(monkeypatch, field):
+    from app.services import catalog
+
+    with _sqlite_session() as db:
+        calls = []
+        totals = iter([1, 0])
+        monkeypatch.setattr(catalog, "count_product_cards", lambda *_a, **_kw: next(totals))
+        monkeypatch.setattr(catalog, "list_product_cards", lambda *_a, **_kw: calls.append(1) or [])
+        opts = dict(sort="price", offset=0, limit=1, snapshot_id=1,
+                    filters=catalog.OfferFilters(**{field: True if field == "in_stock" else 3}))
+        assert catalog.get_product_card_page(db, **opts)[1] == 1
+        assert catalog.get_product_card_page(db, **opts)[1] == 0
+        assert len(calls) == 2
+
+
 def test_public_read_caches_and_slim_raw_product_loading():
     """Catalog/product reads skip raw_json transfer, serve cache hits without SQL, and invalidate."""
     from decimal import Decimal
@@ -437,6 +492,7 @@ def test_public_read_caches_and_slim_raw_product_loading():
         OfferFilters,
         clear_public_read_caches,
         get_catalog_group_page,
+        get_product_card_page,
         get_product_detail,
     )
 
@@ -509,6 +565,20 @@ def test_public_read_caches_and_slim_raw_product_loading():
         items2, total2, *_ = get_catalog_group_page(db, offset=0, limit=10, filters=OfferFilters(comparable=True))
         assert total2 == 1 and len(items2) == 1
         assert statements == []
+
+        page = dict(sort="quality", offset=0, limit=10, snapshot_id=snap.id, platform="OpenAI")
+        cards, count = get_product_card_page(db, **page)
+        assert count == len(cards) == 1 and cards[0].slug == "chatgpt-plus"
+        assert all("JOIN raw_products" not in sql for sql in statements)
+        statements.clear()
+        assert get_product_card_page(db, **page) == (cards, count)
+        assert not statements
+        assert get_product_card_page(db, **page, filters=OfferFilters(source_platform="16688")) == ([], 0)
+        assert statements
+        clear_public_read_caches()
+        statements.clear()
+        assert get_product_card_page(db, **page) == (cards, count)
+        assert statements
 
         detail1 = get_product_detail(db, "chatgpt-plus", filters=OfferFilters(comparable=True))
         assert detail1 is not None and detail1.offer_count == 1
