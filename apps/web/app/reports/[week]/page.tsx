@@ -7,6 +7,7 @@ import { breadcrumbJsonLd, JsonLd } from "@/components/structured-data";
 import { getWeeklyReport } from "@/lib/api";
 import { exactTime, money } from "@/lib/format";
 import { SITE_URL } from "@/lib/site";
+import { ensureMetaDescription } from "@/lib/seo-text";
 import type { WeeklyReportPriceChange } from "@/lib/types";
 import {
   changeTone,
@@ -35,7 +36,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
   const title = reportTitle(report.year, report.week_number);
   const range = reportDateRange(report.starts_at, report.ends_at);
-  const description = report.headline || `${title}（${range}）主流 AI 订阅报价变动、店铺动态与中转站可用率统计。`;
+  const supplement = `${title}（${range}）汇总主流 AI 订阅商品主最低价涨跌、新收录与停更店铺动态及中转站可用率统计。`;
+  const description = ensureMetaDescription(report.headline, supplement, supplement);
   const canonical = `/reports/${encodeURIComponent(report.week)}`;
   return {
     title,

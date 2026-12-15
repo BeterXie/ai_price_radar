@@ -947,8 +947,11 @@ def upsert_offer(
             except Exception:
                 pass
         changed = True
-    is_manually_locked = (not is_new_offer) and (("manual_override" in (offer.tags or [])) or (offer.classification_confidence == 100))
+    existing_tags = list(offer.tags or [])
+    is_manually_locked = (not is_new_offer) and (("manual_override" in existing_tags) or (offer.classification_confidence == 100))
+    is_manually_unapproved = (not is_new_offer) and ("manual_unapproved" in existing_tags)
     was_unclassified = offer.product_id is None
+    previous_confidence = offer.classification_confidence or 0
     if not is_manually_locked:
         offer.product_id = products[result.slug].id if result.slug and result.slug in products else None
     offer.price = price
@@ -962,7 +965,10 @@ def upsert_offer(
         delivery = str(raw_delivery or "").strip().casefold()
         offer.auto_delivery = True if delivery in {"是", "true", "1"} else False if delivery in {"否", "false", "0"} else None
     if not is_manually_locked:
-        offer.tags = result.tags
+        new_tags = list(result.tags)
+        if is_manually_unapproved and "manual_unapproved" not in new_tags:
+            new_tags.append("manual_unapproved")
+        offer.tags = new_tags
         offer.risk_flags = result.risks
         offer.classification_confidence = result.confidence
         offer.delivery_type = result.delivery_type
@@ -985,15 +991,16 @@ def upsert_offer(
         offer.approved = result.slug is not None and result.confidence >= 80
     elif (
         not is_manually_locked
-        and was_unclassified
+        and not is_manually_unapproved
+        and (was_unclassified or previous_confidence < 80)
         and offer.product_id is not None
         and result.confidence >= 80
-        and shop.platform in {"ldxp", "16688"}
         and offer.active
         and not str(offer.hidden_reason or "").strip()
     ):
-        # Previously unsupported brands already have raw rows. A later sync
-        # must publish newly recognized offers without reviving hidden ones.
+        # Previously unsupported brands or low-confidence offers already have
+        # raw rows. A later sync must publish newly recognized high-confidence
+        # offers without reviving manually hidden or withdrawn ones.
         offer.approved = True
     offer.updated_at = utcnow()
     if changed:

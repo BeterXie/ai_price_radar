@@ -15,7 +15,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   const page = parsePage((await searchParams).page, PAGE_SIZE);
   return {
     title: "公开纠错记录",
-    description: "查看已解决并允许公开的报价纠错摘要与商家回应。",
+    description: "查看已核验并允许公开的 AI 报价纠错摘要、无法购买反馈与商家公开回应，也支持直接提交价格、库存、分类错误或来源问题反馈。",
     alternates: { canonical: page > 1 ? `/corrections?page=${page}` : "/corrections" },
   };
 }

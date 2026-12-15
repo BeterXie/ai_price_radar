@@ -4,7 +4,7 @@ import { AdSlot } from "@/components/ad-slot";
 import { PlatformIcon } from "@/components/platform-icon";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
 import { getMeta, getRelayStations } from "@/lib/api";
-import { PRODUCT_CATEGORIES, RELAY_CATALOG_HREF } from "@/lib/catalog";
+import { brandCatalogPath, isAuxiliaryCategory, PRODUCT_CATEGORIES, RELAY_CATALOG_HREF } from "@/lib/catalog";
 import { RelayStationCard } from "@/components/relay-station-card";
 import { RelayRefresh } from "@/components/relay-refresh";
 import { RelayRetryFallback } from "@/components/relay-retry-fallback";
@@ -45,7 +45,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
             <Link href="/products" prefetch={true} className="filter-chip filter-all"><PlatformIcon platform="" />全部</Link>
             <div className="filter-options">
               {PRODUCT_CATEGORIES.map((brand) => (
-                <Link key={brand} href={`/products?brand=${encodeURIComponent(brand)}`} prefetch={true} className="filter-chip">
+                <Link key={brand} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined} prefetch={true} className="filter-chip">
                   <PlatformIcon platform={brand} />{brand}
                 </Link>
               ))}

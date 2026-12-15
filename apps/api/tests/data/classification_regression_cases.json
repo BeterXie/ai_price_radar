@@ -700,8 +700,8 @@
     "category": "埃及",
     "description": "",
     "source_platform": "acg_faka",
-    "expected_slug": "chatgpt-pro",
-    "group": "catalog-chatgpt-pro"
+    "expected_slug": "chatgpt-pro-500",
+    "group": "catalog-chatgpt-pro-500"
   },
   {
     "title": "ChatGPT-Pro 10x 官方充值-自助卡密充值 卡付",
@@ -748,8 +748,8 @@
     "category": "ChatGPT",
     "description": "",
     "source_platform": "dujiao_next",
-    "expected_slug": "chatgpt-pro-200",
-    "group": "catalog-chatgpt-pro-200"
+    "expected_slug": "chatgpt-account",
+    "group": "catalog-chatgpt-account"
   },
   {
     "title": "批发速刷 可蹬60到90分钟全新pro20x 10个起拿",
@@ -764,8 +764,8 @@
     "category": "ChatGPT",
     "description": "",
     "source_platform": "dujiao_next",
-    "expected_slug": "chatgpt-pro-200",
-    "group": "catalog-chatgpt-pro-200"
+    "expected_slug": "chatgpt-plus",
+    "group": "catalog-chatgpt-plus"
   },
   {
     "title": "🔥源头供货🔥【官网正价直充】Plus/Pro100/Pro200/Pro500 代充，全网第一",
@@ -924,8 +924,8 @@
     "category": "claude",
     "description": "",
     "source_platform": "dujiao_next",
-    "expected_slug": "claude-pro-20x",
-    "group": "catalog-claude-pro-20x"
+    "expected_slug": "claude-pro",
+    "group": "catalog-claude-pro"
   },
   {
     "title": "美国真机Mac mini云托管 Claude Code自带号空席位 Max 20x档 30天【赠独享美国原生IP·免代理直连·不质保封号】",
@@ -1316,8 +1316,8 @@
     "category": "Gemini 链接/扫码/学生",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "gemini-account",
-    "group": "catalog-gemini-account"
+    "expected_slug": "gemini-pro",
+    "group": "catalog-gemini-pro"
   },
   {
     "title": "Gemini Pro 独享成品号【三个月·全模型可用】网页/Flow满血｜账密2FA直登（不包反重力·质保1小时首登）",
@@ -1420,8 +1420,8 @@
     "category": "Gemini 20x",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "gemini-subscription",
-    "group": "catalog-gemini-subscription"
+    "expected_slug": "gemini-ultra-20x",
+    "group": "catalog-gemini-ultra-20x"
   },
   {
     "title": "【卡充】Gemini Google AI 200刀 月卡【质保订阅】",
@@ -1436,24 +1436,24 @@
     "category": "🔥 Gemini Pro / Ultra 订阅、成品与车位",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "gemini-ultra",
-    "group": "catalog-gemini-ultra"
+    "expected_slug": "gemini-plus",
+    "group": "catalog-gemini-plus"
   },
   {
     "title": "Google Gemini Plus / Pro / Ultra 会员【卡充渠道】质保订阅 · 不上号直充 · 【自助充值】Gemini Plus 月付（卡充不上号直充，质保订阅，即拍即用切勿囤货）",
     "category": "Google谷歌",
     "description": "",
     "source_platform": "dujiao_next",
-    "expected_slug": "gemini-ultra",
-    "group": "catalog-gemini-ultra"
+    "expected_slug": "gemini-plus",
+    "group": "catalog-gemini-plus"
   },
   {
     "title": "Google Gemini Plus / Pro / Ultra 会员【卡充渠道】质保订阅 · 不上号直充 · 【自助充值】Gemini Plus 月付【此选项才含普票相关费用，质保订阅，切勿囤货即用即拍，看商品详情】",
     "category": "Google谷歌",
     "description": "",
     "source_platform": "dujiao_next",
-    "expected_slug": "gemini-ultra",
-    "group": "catalog-gemini-ultra"
+    "expected_slug": "gemini-plus",
+    "group": "catalog-gemini-plus"
   },
   {
     "title": "4人 Google AI Ultra 20x Pro用量x20 Google AI Antigravity最高配额 30TB存储 当天开通",

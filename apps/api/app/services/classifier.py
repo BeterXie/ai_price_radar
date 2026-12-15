@@ -27,14 +27,14 @@ class Classification:
 
 BRAND_MARKERS = {
     "chatgpt": [
-        "chatgpt", "chat gpt", "openai", "open ai", "gpt", "chat plus", "codex",
+        "chatgpt", "chat gpt", "openai", "open ai", "oai", "gpt", "chat plus", "codex",
         "g free", "g-free", "gfree", "g*p free",
         "g-p-t", "g-pt", "gp t", "g-p·t", "g·p·t", "chat g", "chatg"
     ],
     "claude": ["claude", "克劳德"],
     "gemini": ["gemini", "google one ai", "google ai", "谷歌ai", "谷歌 ai"],
     "grok": ["supergrok", "super grok", "grok", "x.ai", "x ai", "xai", "super gro"],
-    "x": ["x premium", "xpremium", "twitter", "推特", "x账号", "x 账号", "x帐号", "x 帐号", "x account", "x subscription", "x 统一订阅", "x统一订阅", "x plus", "x super", "x ultra", "x teams", "x enterprise"],
+    "x": ["x premium", "xpremium", "twitter", "推特", "x账号", "x 账号", "x帐号", "x 帐号", "x平台", "x 平台", "x account", "x subscription", "x 统一订阅", "x统一订阅", "x plus", "x super", "x ultra", "x teams", "x enterprise"],
     "cursor": ["cursor", "cursor ai", "cursor pro", "cursor business"],
     "muse": ["muse.ai", "muse ai", "muse"],
     "jev": ["jev"],
@@ -65,6 +65,11 @@ AUXILIARY_APPLE_ID_MARKERS = ["apple id", "appleid", "苹果id", "苹果账号",
 AUXILIARY_VPS_MARKERS = ["vps", "云服务器", "轻量服务器", "云主机"]
 
 CHATGPT_API_MARKERS = ["openai api", "open ai api", "gpt api", "api额度", "api 额度", "api余额", "api 余额", "api key", "apikey"]
+OAI_API_RE = re.compile(r"(?<![a-z0-9])oai\s*(?:官方)?\s*api(?![a-z])")
+
+
+def _has_chatgpt_api_marker(text: str) -> bool:
+    return _contains(text, CHATGPT_API_MARKERS) or bool(OAI_API_RE.search(normalize_title(text)))
 CHATGPT_K12_MARKERS = ["chatgpt team", "gpt team", "business", "k12", "团队", "车位", "母号", "自动拉", "团队邀请"]
 CHATGPT_PRO_MARKERS = ["chatgpt pro", "gpt pro", "200刀"]
 CHATGPT_PLUS_MARKERS = [
@@ -122,7 +127,7 @@ SMS_STATUS_RE = re.compile(
     r"|免接[码马🐎]"
     r"|不接[码马🐎]"
     r"|双[\s\-]?接[\s\-]?[码马🐎]"
-    r"|需(?:要)?(?:自行)?接[码马🐎](?:申诉)?"
+    r"|需(?:要)?(?:自行)?(?:手机)?接[码马🐎](?:申诉)?"
     r"|自行接[码马🐎]"
     r"|邮箱(?:可)?接[码马🐎]"
     r"|可接[码马🐎]"
@@ -143,9 +148,9 @@ def _strip_attached_eligibility(text: str) -> str:
 
 
 def _is_chatgpt_service(text: str) -> bool:
-    if _contains(text, CHATGPT_SERVICE_MARKERS):
-        return True
     without_status = SMS_STATUS_RE.sub(" ", normalize_title(text))
+    if _contains(without_status, CHATGPT_SERVICE_MARKERS):
+        return True
     return bool(SMS_ACTION_RE.search(without_status))
 
 
@@ -411,7 +416,8 @@ DOLLAR_CREDIT_RE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:美元|美金|刀|u
 DOLLAR_AMOUNT_RE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:美元|美金|刀|usd|\$)")
 PLAN_WORD_RE = re.compile(
     r"(?<![a-z])(?:plus|pro|max|ultra|premium|super|heavy|team|teams|business|enterprise|go|k12|edu)(?![a-z])"
-    r"|会员|订阅|席位|月卡|年卡|成品"
+    r"|(?<!\d)(?:5|20|50)\s*(?:x|倍)(?!\d)"
+    r"|会员|订阅|席位|月卡|年卡|成品|家庭组"
 )
 CREDIT_ACCOUNT_RE = re.compile(r"账号|帐号|账户|普号|(?<![a-z])free(?![a-z])")
 
@@ -499,32 +505,35 @@ def _is_non_product(title_text: str, category_text: str = "", description_text: 
     return False
 
 
+def _norm_multiplier_symbols(text: str) -> str:
+    return re.sub(r"\s+", " ", text).replace("×", "x").replace("✖", "x").replace("倍", "x").replace("\ufe0f", "").casefold()
+
+
 def _pro_multiplier(text: str) -> int | None:
-    norm = re.sub(r"\s+", " ", text).replace("×", "x").replace("✖", "x").replace("倍", "x").replace("\ufe0f", "").casefold()
-    norm = re.sub(r"(?:不支持|不能|不可|无法|不含|不是|非)[^，,。；;()（）【】]{0,16}?(?:20|5)\s*x", "", norm)
+    norm = _norm_multiplier_symbols(text)
+    norm = re.sub(r"(?:不支持|不能|不可|无法|不含|不是|非)[^，,。；;()（）【】]{0,16}?(?:50|20|5)\s*x", "", norm)
 
-    has_100 = bool(re.search(r"(?<!\d)100\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*100(?!\d)", norm))
-    has_200 = bool(re.search(r"(?<!\d)200\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*200(?!\d)", norm))
-    if has_100 and not has_200:
-        return 5
-    if has_200 and not has_100:
-        return 20
-    if has_100 and has_200:
-        pos_100 = max(m.start() for m in re.finditer(r"(?<!\d)100\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*100(?!\d)", norm))
-        pos_200 = max(m.start() for m in re.finditer(r"(?<!\d)200\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*200(?!\d)", norm))
-        return 20 if pos_200 > pos_100 else 5
+    price_hits: list[tuple[int, int]] = []
+    for pattern, mult in (
+        (r"(?<![\d.])100\s*(?:刀|美金|\$)(?![\d.])|(?:(?<![a-z0-9])|(?<=pro))x\s*100(?![\d.])", 5),
+        (r"(?<![\d.])200\s*(?:刀|美金|\$)(?![\d.])|(?:(?<![a-z0-9])|(?<=pro))x\s*200(?![\d.])", 20),
+        (r"(?<![\d.])500\s*(?:刀|美金|\$)(?![\d.])|(?:(?<![a-z0-9])|(?<=pro))x\s*500(?![\d.])", 50),
+    ):
+        for match in re.finditer(pattern, norm):
+            price_hits.append((match.start(), mult))
+    if price_hits:
+        return max(price_hits)[1]
 
-    has_5x = bool(re.search(r"(?<!\d)(?:5\s*x|x\s*5)(?!\d)", norm))
-    has_20x = bool(re.search(r"(?<!\d)(?:20\s*x|x\s*20)(?!\d)", norm) or re.search(r"(?<!\d)20\s*x(?=200)", norm))
-    if has_5x and not has_20x:
-        return 5
-    if has_20x and not has_5x:
-        return 20
-    if has_5x and has_20x:
-        matches_5 = [m.start() for m in re.finditer(r"(?<!\d)(?:5\s*x|x\s*5)(?!\d)", norm)]
-        matches_20 = [m.start() for m in re.finditer(r"(?<!\d)(?:20\s*x|x\s*20)(?!\d)|(?<!\d)20\s*x(?=200)", norm)]
-        if matches_5 and matches_20:
-            return 20 if max(matches_20) > max(matches_5) else 5
+    mult_hits: list[tuple[int, int]] = []
+    for pattern, mult in (
+        (r"(?<![\d.])5\s*x(?![\d.])|(?:(?<![a-z0-9])|(?<=pro))x\s*5(?![\d.])", 5),
+        (r"(?<![\d.])20\s*x(?![\d.])|(?:(?<![a-z0-9])|(?<=pro))x\s*20(?![\d.])|(?<![\d.])20\s*x(?=200)", 20),
+        (r"(?<![\d.])50\s*x(?![\d.])|(?:(?<![a-z0-9])|(?<=pro))x\s*50(?![\d.])", 50),
+    ):
+        for match in re.finditer(pattern, norm):
+            mult_hits.append((match.start(), mult))
+    if mult_hits:
+        return max(mult_hits)[1]
 
     return None
 
@@ -588,7 +597,10 @@ def _delivery_type(text: str, *, description: bool = False) -> str:
     relay_markers = ["中转", "反代"] if description else RELAY_MARKERS
     if _contains(text, relay_markers) and not _contains(text, account_markers):
         return "relay_api"
-    recharge_markers = ["官方充值", "官方直充", "直充", "直冲", "代充", "充值", "卡充", "卡冲", "卡付", "官充", "代付", "充自己账号", "充到你号"]
+    recharge_markers = [
+        "官方充值", "官方直充", "直充", "直冲", "代充", "充值", "卡充", "卡冲", "卡付",
+        "官充", "代付", "充自己账号", "充自己号", "充到你号", "充你的号", "充你号", "充您号", "充您的号",
+    ]
     if _contains(text, ["api额度", "api 额度", "api余额", "api 余额", "api key", "apikey", "token额度", "key额度", "key 额度"]) and not (description and _contains(text, recharge_markers)):
         return "api_credit"
     trial_text = re.sub(r"(?:0\s*[元刀]\s*)?试用号可以支付", "", text)
@@ -684,7 +696,51 @@ def _item_fingerprint(title: str, description: str, slug: str | None, delivery_t
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _chatgpt_tier(text: str) -> str | None:
+def _sku_variant_parts(text: str) -> tuple[str, str] | None:
+    if " · " not in text:
+        return None
+    prefix, variant = text.rsplit(" · ", 1)
+    prefix = prefix.strip()
+    variant = variant.strip()
+    if not prefix or not variant:
+        return None
+    return prefix, variant
+
+
+def _is_multi_tier_blank_account_variant(text: str) -> bool:
+    parts = _sku_variant_parts(text)
+    if parts is None:
+        return False
+    prefix, variant = parts
+    if _chatgpt_tier_core(variant) is not None:
+        return False
+    norm_prefix = _norm_multiplier_symbols(prefix)
+    tier_mentions = re.findall(
+        r"(?<![a-z])(?:plus|pro\s*(?:5|20|50)\s*x|pro\s*(?:100|200|500))(?![a-z0-9])",
+        norm_prefix,
+        re.I,
+    )
+    return _contains(variant, ["新账号", "新帐号", "新帳號", "空白号", "空号", "普号", "白号", "free"]) and len(tier_mentions) >= 2
+
+
+def _chatgpt_tier(text: str, *, allow_variant_split: bool = True) -> str | None:
+    if _contains(text, ["(cx", "中转站", "中转", "不限时"]):
+        return None
+    if "plus分组" in text or "api分组" in text or "中转分组" in text:
+        return None
+    if allow_variant_split:
+        parts = _sku_variant_parts(text)
+        if parts is not None:
+            _, variant = parts
+            if _is_multi_tier_blank_account_variant(text):
+                return None
+            variant_tier = _chatgpt_tier_core(variant)
+            if variant_tier is not None:
+                return variant_tier
+    return _chatgpt_tier_core(text)
+
+
+def _chatgpt_tier_core(text: str) -> str | None:
     if _contains(text, ["(cx", "中转站", "不限时"]):
         return None
     if "plus分组" in text or "api分组" in text or "中转分组" in text:
@@ -726,12 +782,14 @@ def _chatgpt_tier(text: str) -> str | None:
         return priced_plan
 
     multiplier = _pro_multiplier(text)
-    if multiplier in (5, 20):
+    if multiplier in (5, 20, 50):
         if any(w in text for w in ["额度", "美金", "team", "子号", "中转", "号池", "api"]):
             return None
+        if multiplier == 50:
+            return "chatgpt-pro-500"
         return "chatgpt-pro-20x" if multiplier == 20 else "chatgpt-pro-5x"
 
-    if _contains(text, ["chatgpt pro", "gpt pro", "chatgpt-pro", "gpt-pro"]):
+    if _contains(text, ["chatgpt pro", "gpt pro", "chatgpt-pro", "gpt-pro", "codex pro", "codex-pro"]):
         if any(w in text for w in ["team", "周额", "周限额", "子号", "额度", "美金", "号池", "中转", "api"]):
             return None
         return "chatgpt-pro"
@@ -753,7 +811,7 @@ def _chatgpt_tier(text: str) -> str | None:
 
 def _brand_position(text: str, brand: str, marker: str) -> int:
     marker = normalize_title(marker)
-    if brand in {"muse", "jev", "perplexity", "x"}:
+    if brand in {"muse", "jev", "perplexity", "x"} or marker == "oai":
         match = re.search(rf"(?<![a-z0-9]){re.escape(marker)}(?![a-z])", text)
         return match.start() if match else -1
     return text.find(marker)
@@ -862,10 +920,12 @@ def _pro_price_tier(text: str) -> str | None:
         r"(?<!\d)(100|200|500)\s*(?:刀|美元|美金|usd|\$)(?!\d)"
         r"|(?:\$|usd\s*)(100|200|500)(?!\d)"
         r"|(?<![a-z])pro\s*(100|200|500)(?![\d.x倍])"
-        r"|(?<!\d)(100|200|500)\s*pro(?![a-z])", text, re.I,
+        r"|(?<!\d)(100|200|500)\s*pro(?![a-z])"
+        r"|(?<![一二两三四五六七八九十百千万零〇\d])五百\s*(?:刀|美元|美金)", text, re.I,
     ))
     if matches:
-        amount = next(value for value in matches[-1].groups() if value)
+        last = matches[-1]
+        amount = next((value for value in last.groups() if value), "500")
         return f"chatgpt-pro-{amount}"
     return None
 
@@ -888,6 +948,8 @@ def _16688_chatgpt_alias_tier(value: str) -> str | None:
     if priced_plan:
         return priced_plan
     multiplier = _pro_multiplier(value)
+    if multiplier == 50:
+        return "chatgpt-pro-500"
     if multiplier == 20:
         return "chatgpt-pro-20x"
     if multiplier == 5:
@@ -929,11 +991,10 @@ def _classify_16688_alias(
     if _contains(alias_identity, NON_TARGET_PLUS_MARKERS) or _contains(alias_identity, GENERIC_EMAIL_MARKERS):
         return None
 
-    has_chatgpt_alias = bool(re.search(r"(?:gpt|gtp|g)(?:pro|plus|go)", _compact_latin(alias_identity))) or _contains(
-        alias_identity,
-        BRAND_MARKERS["chatgpt"],
+    has_chatgpt_alias = bool(re.search(r"(?:gpt|gtp|g)(?:pro|plus|go)", _compact_latin(alias_identity))) or any(
+        _brand_position(alias_identity, "chatgpt", marker) >= 0 for marker in BRAND_MARKERS["chatgpt"]
     )
-    if has_chatgpt_alias and _contains(alias_identity, CHATGPT_API_MARKERS):
+    if has_chatgpt_alias and _has_chatgpt_api_marker(alias_identity):
         if _contains(alias_identity, ["中转", "倍率"]):
             return None
         return "openai-api-credit"
@@ -952,7 +1013,15 @@ def _classify_16688_alias(
         title_plain_tier = "chatgpt-go"
     elif _contains(title_text, CHATGPT_PRO_MARKERS):
         multiplier = _pro_multiplier(title_text)
-        title_plain_tier = "chatgpt-pro-5x" if multiplier == 5 else "chatgpt-pro-20x" if multiplier == 20 else "chatgpt-pro"
+        title_plain_tier = (
+            "chatgpt-pro-500"
+            if multiplier == 50
+            else "chatgpt-pro-5x"
+            if multiplier == 5
+            else "chatgpt-pro-20x"
+            if multiplier == 20
+            else "chatgpt-pro"
+        )
 
     context = " ".join([category_text, description_text])
     context_brands = _explicit_brands(context)
@@ -1049,10 +1118,18 @@ def _classify_identity_raw(
             return f"{brand}-api-credit", True
         if _is_chatgpt_service(title_text):
             return f"{brand}-access-service", True
-        if _contains(title_text, ["邀请码", "邀请卡", "激活码", "兑换码", "cdk"]):
+        explicit_invite = _contains(title_text, ["邀请码", "邀请卡", "激活码", "自助邀请", "邀请助力"])
+        sold_title = re.split(r"附赠|附带|赠送|拉满送|送一个", title_text, maxsplit=1)[0]
+        sold_title = re.sub(
+            r"(?:需(?:要)?|请)?(?:自备|自带|自有|自己(?:的)?|提供)\s*(?:[a-z\u4e00-\u9fff]{0,4})?(?:账号|帐号)"
+            r"|(?:不含|不带|不提供|不交付|无|非|不是)\s*(?:成品)?(?:账号|帐号)",
+            " ",
+            sold_title,
+        )
+        account_evidence = _contains(sold_title, ["账号", "帐号", "成品", "底号", "白号", "普号", "account"])
+        if explicit_invite or (_contains(title_text, ["兑换码", "cdk"]) and not account_evidence):
             return f"{brand}-invite", True
         plan = account_plan(brand, title_text, "", "")
-        account_evidence = _contains(title_text, ["账号", "帐号", "成品", "底号", "白号", "普号", "account"])
         return plan or f"{brand}-account", account_evidence or bool(plan)
 
     if brand == "claude":
@@ -1114,10 +1191,10 @@ def _classify_identity_raw(
     if (
         _contains(title_text, ["点数", "积分", "余额"])
         or re.search(r"\d\s*(?:刀|美元|美金)?\s*额度|额度\s*\d", title_text)
-    ) and not _contains(title_text, CHATGPT_API_MARKERS):
+    ) and not _has_chatgpt_api_marker(title_text):
         return None, False
 
-    if _contains(identity_text, CHATGPT_API_MARKERS):
+    if _has_chatgpt_api_marker(identity_text):
         if _contains(identity_text, ["中转", "倍率"]):
             return None, False
         return "openai-api-credit", True
@@ -1178,14 +1255,15 @@ def _classify_identity_raw(
         return title_tier, True
 
     is_free = (
-        _contains(title_free_text, CHATGPT_FREE_MARKERS)
+        _is_multi_tier_blank_account_variant(title_text)
+        or _contains(title_free_text, CHATGPT_FREE_MARKERS)
         or _contains(category_text, ["g free", "codex free", "free", "普号", "白号", "福利号"])
         or _contains(clean_title, ["可升级plus", "开plus专用", "好底号", "未绑卡"])
     )
     if is_free:
         return "chatgpt-account", True
 
-    refined_tier = _chatgpt_tier(f"{clean_identity} {description_text}")
+    refined_tier = _chatgpt_tier(f"{clean_identity} {description_text}", allow_variant_split=False)
     if refined_tier:
         return refined_tier, True
 

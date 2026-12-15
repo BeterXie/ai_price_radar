@@ -43,7 +43,7 @@ function AdCard({ item, variant }: { item: AdSlotPublic; variant: "banner" | "co
       {item.image_url ? (
         <AdLink kind="ads" id={item.id} href={item.link_url} className="pm-promo-card-media" ariaLabel={item.title}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.image_url} alt="" loading="lazy" decoding="async" />
+          <img src={item.image_url} alt={item.title || ""} loading="lazy" decoding="async" />
         </AdLink>
       ) : null}
       <div className="pm-promo-card-body">

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SITE_URL } from "@/lib/site";
+import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString } from "@/lib/seo-text";
 import type { BrandSlug, GuideFaq } from "@/lib/guides/types";
 
 
@@ -13,13 +14,19 @@ const BRAND_NAMES: Record<BrandSlug, string> = {
 
 export function guideMetadata(title: string, description: string, path: string): Metadata {
   const canonical = `${SITE_URL}${path}`;
-  return {
-    title,
+  const fullDescription = ensureMetaDescription(
     description,
+    `阅读《${title}》购买与使用教程，了解 AI 订阅交付方式、账号归属、安全核验步骤与常见售后注意事项。`,
+    "帮助你在购买前看懂交付形态、使用期限与账号控制权，购买后按步骤安全核验状态。",
+  );
+  const ogTitle = formatSeoTitleString(title);
+  return {
+    title: formatSeoTitle(title),
+    description: fullDescription,
     alternates: { canonical },
     openGraph: {
-      title,
-      description,
+      title: ogTitle,
+      description: fullDescription,
       url: canonical,
       siteName: "AI Price Memory / AI Price Radar",
       locale: "zh_CN",

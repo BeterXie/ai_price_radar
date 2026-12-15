@@ -71,7 +71,7 @@ export const isAuxiliaryCategory = (category: string) => AUXILIARY_CATEGORIES.so
 export const STANDALONE_PRODUCTS = [{ label: "手机接码", slug: "chatgpt-access-service", brand: "接码 / 验证", name: "OpenAI / ChatGPT 接码" }] as const;
 export const PRODUCT_CATEGORIES = [...BRAND_TABS, ...AUXILIARY_CATEGORIES] as const;
 export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
-export const RELAY_CATALOG_HREF = "/products?brand=%E4%B8%AD%E8%BD%AC%E7%AB%99";
+export const RELAY_CATALOG_HREF = "/relays";
 
 export const OFFICIAL_PLAN_SOURCES: Partial<Record<ProductCategory, string>> = {
   OpenAI: "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",

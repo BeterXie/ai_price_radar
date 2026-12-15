@@ -7,6 +7,7 @@ import { SITE_URL } from "@/lib/site";
 import { MarkdownView } from "@/components/skills/markdown-view";
 import { JsonLd } from "@/components/structured-data";
 import { BrandArticleFrame } from "@/components/brand-content";
+import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString } from "@/lib/seo-text";
 
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ slug: string }> };
@@ -14,9 +15,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const article = await getArticle((await params).slug);
   if (!article) notFound();
   const url = `${SITE_URL}/articles/${article.slug}`;
-  return { title: article.seo_title || article.title, description: article.seo_description || article.summary,
-    alternates: { canonical: url }, openGraph: { type: "article", title: article.title, description: article.summary, url, siteName: BRAND.name,
-      publishedTime: article.published_at || undefined, modifiedTime: article.updated_at } };
+  const rawTitle = article.seo_title || article.title;
+  const description = ensureMetaDescription(
+    article.seo_description || article.summary,
+    `阅读 ${BRAND.name} 发布的《${article.title}》，了解 AI 订阅价格、交付形态与选购参考。`,
+    "查看完整正文、参考口径与相关 AI 订阅公开报价对比。",
+  );
+  return {
+    title: formatSeoTitle(rawTitle),
+    description,
+    alternates: { canonical: url },
+    openGraph: {
+      type: "article",
+      title: formatSeoTitleString(rawTitle),
+      description,
+      url,
+      siteName: BRAND.name,
+      publishedTime: article.published_at || undefined,
+      modifiedTime: article.updated_at,
+    },
+  };
 }
 export default async function ArticlePage({ params }: Props) {
   const article = await getArticle((await params).slug);

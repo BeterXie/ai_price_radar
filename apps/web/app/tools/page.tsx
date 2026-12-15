@@ -34,7 +34,7 @@ import { getShellMeta } from "@/lib/site-shell";
 
 export const metadata: Metadata = {
   title: "实用工具与指南",
-  description: "聚合 2FA 验证器、订阅 vs API 计算器、模型对比、降价榜、Team 车提醒、价格周报与购买指南。",
+  description: "一站式聚合在线 2FA 验证器、订阅 vs API 月费计算器、AI 模型对比、降价榜、Team 车提醒、每周价格周报与购买避坑指南。",
   alternates: { canonical: TOOLS_PATH },
 };
 

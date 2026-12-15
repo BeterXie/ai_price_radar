@@ -11,6 +11,7 @@ import { getShop } from "@/lib/api";
 import { exactTime, relativeTime } from "@/lib/format";
 import { getTotalPages, PaginationNav, parsePage } from "@/components/pagination-nav";
 import { SITE_URL } from "@/lib/site";
+import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString } from "@/lib/seo-text";
 
 export const dynamic = "force-dynamic";
 
@@ -20,10 +21,14 @@ type ShopPageProps = {
   searchParams: Promise<{ page?: string }>;
 };
 
+function loadShopPage(token: string, page: number) {
+  return getShop(token, `offer_limit=${SHOP_OFFER_PAGE_SIZE}&offer_offset=${(page - 1) * SHOP_OFFER_PAGE_SIZE}`);
+}
+
 export async function generateMetadata({ params, searchParams }: ShopPageProps): Promise<Metadata> {
   const { token } = await params;
   const page = parsePage((await searchParams).page, SHOP_OFFER_PAGE_SIZE);
-  const shop = await getShop(token);
+  const shop = await loadShopPage(token, page);
 
   if (!shop) {
     return {
@@ -34,10 +39,17 @@ export async function generateMetadata({ params, searchParams }: ShopPageProps):
 
   const baseCanonical = `${SITE_URL}/shops/${encodeURIComponent(shop.token)}`;
   const canonical = page > 1 ? `${baseCanonical}?page=${page}` : baseCanonical;
-  const description = `查看 ${shop.name} 在 ${shop.source_platform_label} 的 AI 商品公开报价、库存、交付方式、更新时间和原始来源。`;
+  const maxFeaturedProducts = 3;
+  const featuredProducts = shop.products.slice(0, maxFeaturedProducts).map((item) => item.display_name).join("、");
+  const productSuffix = shop.products.length > maxFeaturedProducts ? " 等" : "";
+  const productClause = featuredProducts ? `，涵盖 ${featuredProducts}${productSuffix}` : "";
+  const description = ensureMetaDescription(
+    `查看 ${shop.name} 在 ${shop.source_platform_label} 公开收录的 ${shop.offer_count} 条 AI 商品报价${productClause}，核对当前价格、库存、交付形态、质保条款、更新时间与原始来源链接。`,
+  );
+  const rawTitle = `${shop.name}｜${shop.source_platform_label} AI 商品报价`;
 
   return {
-    title: `${shop.name}｜${shop.source_platform_label} AI 商品报价`,
+    title: formatSeoTitle(rawTitle),
     description,
     alternates: { canonical },
     robots: {
@@ -45,7 +57,7 @@ export async function generateMetadata({ params, searchParams }: ShopPageProps):
       follow: true,
     },
     openGraph: {
-      title: `${shop.name}｜${shop.source_platform_label} AI 商品报价`,
+      title: formatSeoTitleString(rawTitle),
       description,
       url: canonical,
       type: "website",
@@ -56,7 +68,7 @@ export async function generateMetadata({ params, searchParams }: ShopPageProps):
 export default async function ShopPage({ params, searchParams }: ShopPageProps) {
   const { token } = await params;
   const page = parsePage((await searchParams).page, SHOP_OFFER_PAGE_SIZE);
-  const shop = await getShop(token, `offer_limit=${SHOP_OFFER_PAGE_SIZE}&offer_offset=${(page - 1) * SHOP_OFFER_PAGE_SIZE}`);
+  const shop = await loadShopPage(token, page);
   if (!shop) notFound();
   const totalPages = getTotalPages(shop.offer_count, SHOP_OFFER_PAGE_SIZE);
   if (page > totalPages) {

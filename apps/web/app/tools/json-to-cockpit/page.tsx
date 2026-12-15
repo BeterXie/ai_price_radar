@@ -3,7 +3,7 @@ import { CockpitJsonConverter } from "@/components/guides/cockpit-json-converter
 
 export const metadata: Metadata = {
   title: "JSON 转 Cockpit 在线工具",
-  description: "在浏览器本地把常见 ChatGPT Session、CPA、Sub2 或 Codex JSON 转成 Cockpit Tools 可导入格式，不上传凭证。",
+  description: "在浏览器本地安全地将常见 ChatGPT Session、CPA、Sub2 或 Codex JSON 凭证转换为 Cockpit Tools 可导入格式，全程不上传 Token、不落盘保存。",
   alternates: { canonical: "/tools/json-to-cockpit" },
   openGraph: {
     title: "JSON 转 Cockpit 在线工具 · AI Price Memory / AI Price Radar",

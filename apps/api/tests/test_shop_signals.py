@@ -13,7 +13,7 @@ from app.database import Base, get_db
 from app.main import app
 from app.models import CatalogSnapshot, Offer, OfferHistory, Product, RawProduct, Report, Shop
 from app.services import shop_signals
-from app.services.catalog import clear_click_read_caches, get_current_snapshot, get_shop_detail
+from app.services.catalog import begin_catalog_read, clear_click_read_caches, get_current_snapshot, get_shop_detail
 from app.services.shop_signals import compute_shop_trust_signals
 
 NOW = datetime.now(timezone.utc)
@@ -192,6 +192,28 @@ def catalog(engine):
             app.dependency_overrides.clear()
 
 
+def test_shop_read_does_not_mix_concurrent_publications(catalog, engine):
+    if engine.dialect.name != "postgresql":
+        pytest.skip("requires two independent PostgreSQL transactions")
+    db, _, items = catalog
+    offer_id = items["normal"].id
+    db.rollback()
+    begin_catalog_read(db)
+    original = get_current_snapshot(db).id
+    with Session(engine) as publisher:
+        newer = CatalogSnapshot(source="refresh", published_at=datetime.now(timezone.utc))
+        publisher.add(newer)
+        publisher.flush()
+        new_id = newer.id
+        publisher.get(Offer, offer_id).snapshot_id = new_id
+        publisher.commit()
+    assert db.get(Offer, offer_id).snapshot_id == original
+    db.rollback()
+    begin_catalog_read(db)
+    assert get_current_snapshot(db).id == new_id
+    assert db.get(Offer, offer_id).snapshot_id == new_id
+
+
 def test_shop_signals_count_only_public_scope_with_counter_examples(catalog):
     db, _client, items = catalog
     signals = compute_shop_trust_signals(db, items["shop"], snapshot=get_current_snapshot(db), now=NOW)
@@ -223,6 +245,13 @@ def test_shop_signals_count_only_public_scope_with_counter_examples(catalog):
     }
 
     assert signals.corrections.model_dump() == {"total": 2, "resolved": 1, "merchant_responded": 1}
+
+
+def test_changes_already_prove_history_exists(catalog, monkeypatch):
+    db, _client, items = catalog
+    monkeypatch.setattr(shop_signals, "_has_any_history", lambda *_: pytest.fail("redundant history lookup"))
+    signals = compute_shop_trust_signals(db, items["shop"], snapshot=get_current_snapshot(db), now=NOW)
+    assert signals.price_changes.change_count > 0
 
 
 def test_shop_without_history_reports_nulls(catalog):

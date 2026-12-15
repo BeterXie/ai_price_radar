@@ -8,6 +8,7 @@ import { PageHero, SectionIntro } from "@/components/page-shell";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
 import { DIRECTORY_PAGE_SIZE, getTotalPages, PaginationNav, parsePage } from "@/components/pagination-nav";
 import { relativeTime } from "@/lib/format";
+import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString, isIndexableSourceProduct } from "@/lib/seo-text";
 
 export const dynamic = "force-dynamic";
 
@@ -16,24 +17,25 @@ const DISABLED_SOURCES = new Set(["dujiao_next"]);
 // SEO metadata per source platform
 const SOURCE_META: Record<string, { title: string; description: string; h1: string; intro: string }> = {
   "16688": {
-    title: "16688 AI 商品与店铺报价｜ChatGPT、Codex、Claude、Gemini、Grok",
+    title: "16688 AI 商品与店铺报价｜ChatGPT、Claude、Gemini",
     description:
-      "查看来自 16688 公开店铺的 ChatGPT、Codex、Claude、Gemini、Grok 商品报价、库存、店铺和最近更新时间。",
+      "查看来自 16688 公开店铺的 ChatGPT、Codex、Claude、Gemini、Grok 等 AI 订阅与账号报价，按产品分类核对现货库存、交付形态、店铺来源与最近更新时间。",
     h1: "16688 AI 商品与店铺报价",
     intro:
       `${BRAND.name} 汇总来自 16688 公开店铺的 ChatGPT、Codex、Claude、Gemini、Grok 等公开报价，展示价格、库存、交付方式与更新时间。`,
   },
   ldxp: {
-    title: "LDXP AI 商品报价",
-    description: "查看来自 LDXP 公开来源的 AI 订阅商品报价、库存和更新时间。",
+    title: "LDXP（链动小铺）AI 商品与店铺报价",
+    description:
+      "查看来自 LDXP（链动小铺）公开店铺的 ChatGPT、Claude、Gemini、Grok 等 AI 订阅与账号报价，实时核对现货库存、交付方式、质保范围与最近更新时间。",
     h1: "LDXP AI 商品报价",
     intro: `${BRAND.name} 汇总来自 LDXP 来源的 AI 订阅公开报价，展示价格、库存与更新时间。`,
   },
 };
 
 const DEFAULT_META = (source: string) => ({
-  title: `${source} AI 商品报价`,
-  description: `查看来自 ${source} 来源的 AI 商品公开报价、库存和更新时间。`,
+  title: `${source} AI 商品与店铺报价`,
+  description: `查看来自 ${source} 公开来源平台的 AI 订阅、账号与相关服务报价目录，按标准产品与店铺核对当前价格、现货库存、交付方式与最近更新时间。`,
   h1: `${source} AI 商品报价`,
   intro: `${BRAND.name} 汇总来自 ${source} 来源的 AI 订阅公开报价。`,
 });
@@ -49,14 +51,15 @@ export async function generateMetadata({
   if (DISABLED_SOURCES.has(source)) notFound();
   const meta = getMeta_for(source);
   const canonical = `${SITE_URL}/sources/${encodeURIComponent(source)}`;
+  const description = ensureMetaDescription(meta.description);
   return {
-    title: meta.title,
-    description: meta.description,
+    title: formatSeoTitle(meta.title),
+    description,
     alternates: { canonical },
     robots: { index: Object.keys(rawParams).length === 0, follow: true },
     openGraph: {
-      title: meta.title,
-      description: meta.description,
+      title: formatSeoTitleString(meta.title),
+      description,
       url: canonical,
       type: "website",
     },
@@ -164,6 +167,7 @@ export default async function SourcePage({
               <Link
                 key={product.slug}
                 href={`/sources/${encodeURIComponent(source)}/products/${encodeURIComponent(product.slug)}`}
+                rel={isIndexableSourceProduct(product.offer_count) ? undefined : "nofollow"}
                 className="rounded-full border border-black/15 px-3 py-1.5 text-sm hover:border-black/40 transition-colors"
               >
                 {product.display_name}

@@ -15,14 +15,13 @@ Web 应用支持通过运行时环境变量输出搜索引擎验证 meta 标签�
 
 1. 生成一个 IndexNow key，并把同一个值配置为 Web 运行时的 `INDEXNOW_KEY`。应用会在 `/indexnow-key.txt` 以纯文本提供它。
 2. 部署后先确认 `https://ai.pricememo.cn/indexnow-key.txt` 返回的内容与 key 完全一致。
-3. 在 PowerShell 7 中提交本次实际变更的规范 URL：
+3. 在 PowerShell 7 中提交本次实际变更的规范内容页 URL（不要把 `/sitemap.xml` 本身放进 URL 推送列表）：
 
 ```powershell
 $changed = @(
   "https://ai.pricememo.cn/",
   "https://ai.pricememo.cn/products/claude-pro",
-  "https://ai.pricememo.cn/sources/16688",
-  "https://ai.pricememo.cn/sitemap.xml"
+  "https://ai.pricememo.cn/sources/16688"
 )
 pwsh -File .\scripts\submit-indexnow.ps1 -Url $changed
 ```
@@ -51,13 +50,12 @@ pwsh -File .\scripts\submit-bing-sitemap.ps1
 $changed = @(
   "https://ai.pricememo.cn/",
   "https://ai.pricememo.cn/products/chatgpt-plus",
-  "https://ai.pricememo.cn/sources/16688",
-  "https://ai.pricememo.cn/sitemap.xml"
+  "https://ai.pricememo.cn/sources/16688"
 )
 pwsh -File .\scripts\submit-baidu-urls.ps1 -Url $changed
 ```
 
-脚本只接受本站 HTTPS URL，并把 URL 作为纯文本提交到百度主动推送接口。接口返回“成功”只代表百度接受了推送请求，不代表 URL 已经抓取或收录。
+脚本只接受本站 HTTPS URL，并把 URL 作为纯文本提交到百度主动推送接口（只提交新发布或实际变更的内容页，不要把 `/sitemap.xml` 当作普通链接消耗每日配额）。接口返回“成功”只代表百度接受了推送请求，不代表 URL 已经抓取或收录。
 
 ## GA4 AI 引荐
 

@@ -6,22 +6,31 @@ import { Clock, Fire, ListBullets, MagnifyingGlass, Sparkle, SquaresFour, Sword,
 import { getSkills } from "@/lib/api";
 import { getTotalPages, PaginationNav, parsePage } from "@/components/pagination-nav";
 import { SkillCard } from "@/components/skills/skill-card";
+import { formatSeoTitle } from "@/lib/seo-text";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "AI 技能实验室 - 降智体检、模型PK、实战 Skills 与前沿技巧分享",
-  description: "全网大模型抗降智体检测试、模型实测PK对决、真实动效产物在线对比，以及来自社区顶尖开发者的实用 Agent Skills（taste-skill, victor-design, agent-browser）与前沿技巧分享。",
-  alternates: { canonical: `${SITE_URL}/skills` },
-  openGraph: {
-    title: "AI 技能实验室 - 降智体检、模型PK、实战 Skills 与前沿技巧分享",
-    description: "全网大模型抗降智体检测试、模型实测PK对决、6大真实产物在线对比，以及实用 Agent Skills 库。",
-    url: `${SITE_URL}/skills`,
-    type: "website",
-  },
-};
-
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const params = await searchParams;
+  const hasParams = Object.keys(params).length > 0;
+  const title = "AI 技能实验室｜降智体检、模型 PK 与实用 Skills";
+  const description = "全网大模型抗降智体检测试、模型实测 PK 对决、真实动效产物在线对比，以及来自社区顶尖开发者的实用 Agent Skills 与前沿技巧分享。";
+  return {
+    title: formatSeoTitle(title),
+    description,
+    alternates: { canonical: `${SITE_URL}/skills` },
+    robots: { index: !hasParams, follow: true },
+    openGraph: {
+      title,
+      description,
+      url: `${SITE_URL}/skills`,
+      type: "website",
+    },
+  };
+}
+
 const SKILLS_PAGE_SIZE = 20;
 
 function single(params: Record<string, string | string[] | undefined>, key: string): string {

@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getMeta, getProducts, getRelayStations, getShopTokens, getSkills, getWeeklyReports } from "@/lib/api";
 import type { CatalogResponse, CommunitySkillPage, ProductCard } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
+import { isIndexableSourceProduct } from "@/lib/seo-text";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { getArticles } from "@/lib/site-content";
 import { BRAND_TABS, brandCatalogPath } from "@/lib/catalog";
@@ -192,7 +193,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Only emit source/product URLs that exist in that source's own catalog.
   const sourceProductPages: MetadataRoute.Sitemap = sourceCatalogs.flatMap(({ platform, catalog: sourceCatalog }) =>
     sourceCatalog.items
-      .filter((product) => product.offer_count >= 2)
+      .filter((product) => isIndexableSourceProduct(product.offer_count))
       .map((product) => ({
         url: `${SITE_URL}/sources/${encodeURIComponent(platform.id)}/products/${encodeURIComponent(product.slug)}`,
         lastModified: validDate(product.last_updated_at) || snapshotAt,

@@ -126,13 +126,18 @@ export async function getShop(token: string, query = ""): Promise<ShopDetail | n
   } catch {
     return null;
   }
+  return fetchShopPage(token, query);
+}
+
+// Metadata and body share this request after normalizing encoded tokens.
+const fetchShopPage = cache(async (token: string, query: string): Promise<ShopDetail | null> => {
   try {
     return await apiFetch(`/api/v1/shops/${encodeURIComponent(token)}${query ? `?${query}` : ""}`, 1, { next: { revalidate: 60 } });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
-}
+});
 
 /** Returns a flat list of shop tokens for callers that only need identifiers. */
 export async function getShopTokens(): Promise<string[]> {

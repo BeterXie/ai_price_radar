@@ -331,3 +331,81 @@ def test_reclassify_single_offer_and_status_filtering():
         current_stats = stats(db=db)
         assert current_stats.product_counts.get("chatgpt-plus") == 1
         assert current_stats.brand_counts.get("OpenAI") == 1
+
+
+def test_reclassify_auto_approves_low_confidence_upgrade_without_reviving_hidden_or_high_conf_unapproved():
+    from app.services.account_plans import ensure_account_plans
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        ensure_account_plans(db)
+        gemini_account = Product(slug="gemini-account", platform="Gemini", display_name="Gemini 账号")
+        db.add(gemini_account)
+        db.flush()
+        gemini_pro = db.query(Product).filter_by(slug="gemini-pro").one()
+        shop = Shop(token="dujiao-test", name="Dujiao Shop", source_url="https://shop.example.com", platform="dujiao_next")
+        db.add(shop)
+        db.flush()
+
+        # 1. Previously low-confidence (68) offer on dujiao_next upgrades to gemini-pro (88) -> auto-approved.
+        raw_upgrade = RawProduct(shop_id=shop.id, source_product_key="u1", original_name="Gemini Pro 成品号 · DEFAULT")
+        # 2. Previously high-confidence (88) offer manually left unapproved -> stays unapproved.
+        raw_manual_unapproved = RawProduct(shop_id=shop.id, source_product_key="u2", original_name="Gemini Pro 成品号 · 月付")
+        # 3. Previously low-confidence (68) offer with hidden_reason -> stays unapproved.
+        raw_hidden = RawProduct(shop_id=shop.id, source_product_key="u3", original_name="Gemini Pro 成品号 · 隐藏")
+        db.add_all([raw_upgrade, raw_manual_unapproved, raw_hidden])
+        db.flush()
+
+        o_upgrade = Offer(
+            raw_product_id=raw_upgrade.id, product_id=gemini_account.id, shop_id=shop.id,
+            classification_confidence=68, approved=False, active=True, hidden_reason="",
+        )
+        o_manual_unapproved = Offer(
+            raw_product_id=raw_manual_unapproved.id, product_id=gemini_pro.id, shop_id=shop.id,
+            classification_confidence=88, approved=False, active=True, hidden_reason="",
+        )
+        o_hidden = Offer(
+            raw_product_id=raw_hidden.id, product_id=gemini_account.id, shop_id=shop.id,
+            classification_confidence=68, approved=False, active=True, hidden_reason="manual moderation",
+        )
+        db.add_all([o_upgrade, o_manual_unapproved, o_hidden])
+        db.commit()
+
+        reclassify(db)
+
+        for offer in (o_upgrade, o_manual_unapproved, o_hidden):
+            db.refresh(offer)
+        assert o_upgrade.product_id == gemini_pro.id
+        assert o_upgrade.classification_confidence == 88
+        assert o_upgrade.approved is True
+        assert o_manual_unapproved.approved is False
+        assert o_hidden.approved is False
+
+        # 4. Admin withdraws an approved offer (approved=False), then confidence drops to 68
+        # and later upgrades back to 88 -> must stay unapproved across reclassify.
+        from app.routers.admin import update_offer
+        from app.schemas import AdminOfferUpdate
+
+        update_offer(o_upgrade.id, AdminOfferUpdate(approved=False), db)
+        db.refresh(o_upgrade)
+        assert o_upgrade.approved is False
+        assert "manual_unapproved" in (o_upgrade.tags or [])
+
+        o_upgrade.product_id = gemini_account.id
+        o_upgrade.classification_confidence = 68
+        db.commit()
+
+        reclassify(db)
+        db.refresh(o_upgrade)
+        assert o_upgrade.product_id == gemini_pro.id
+        assert o_upgrade.classification_confidence == 88
+        assert o_upgrade.approved is False
+        assert "manual_unapproved" in (o_upgrade.tags or [])
+
+        # Re-approving clears the manual_unapproved marker.
+        update_offer(o_upgrade.id, AdminOfferUpdate(approved=True), db)
+        db.refresh(o_upgrade)
+        assert o_upgrade.approved is True
+        assert "manual_unapproved" not in (o_upgrade.tags or [])
+    engine.dispose()

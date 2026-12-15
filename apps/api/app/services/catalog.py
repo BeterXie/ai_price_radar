@@ -335,7 +335,23 @@ def clear_current_snapshot_cache() -> None:
     clear_public_read_caches()
 
 
+def begin_catalog_read(db: Session) -> None:
+    """Pin the published pointer and the mutable offers to one read transaction.
+
+    An importer moves existing offers when it publishes. A process-cached id
+    can therefore point at an empty catalog. READ COMMITTED can also mix two
+    publications between the group count and the representative offer lookup.
+    """
+    if db.get_bind().dialect.name == "postgresql":
+        db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
+    current = _query_current_snapshot(db)
+    db.info["catalog_read"] = (db.get_transaction(), current)
+
+
 def get_current_snapshot(db: Session) -> CatalogSnapshot | None:
+    pinned = db.info.get("catalog_read")
+    if pinned is not None and pinned[0] is db.get_transaction():
+        return pinned[1]
     return _current_snapshot_cache.get(db, get_settings().current_snapshot_cache_ttl_seconds)
 
 
@@ -2648,8 +2664,9 @@ def get_shop_detail(
 
     click_row = db.execute(
         select(
-            func.count(OfferClick.id).label("total_clicks"),
-            func.sum(case((OfferClick.created_at >= today_start_utc, 1), else_=0)).label("today_clicks"),
+            # Both counts can use the covering (shop_id, created_at) index.
+            func.count().label("total_clicks"),
+            func.count().filter(OfferClick.created_at >= today_start_utc).label("today_clicks"),
         ).where(OfferClick.shop_id == shop.id)
     ).one()
     total_clicks = int(click_row.total_clicks or 0)

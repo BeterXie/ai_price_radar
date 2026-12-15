@@ -27,7 +27,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   const hasQuery = Object.keys(params).length > 0;
   return {
     title: "AI 商品购买与使用教程中心",
-    description: "了解账号、代充、团队席位、卡密与 API 额度的区别，查看购买前检查、使用步骤、安全提示和售后材料准备指南。",
+    description: "系统讲解 AI 订阅成品账号、官方直充、团队席位、卡密兑换码与 API 额度的差异，覆盖购买前检查、安全使用步骤、状态核验与售后材料准备指南。",
     alternates: { canonical: `${SITE_URL}/guides` },
     robots: { index: !hasQuery, follow: true },
     openGraph: {

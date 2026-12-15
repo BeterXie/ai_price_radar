@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { InfoPage, SectionIntro } from "@/components/page-shell";
 
-export const metadata: Metadata = { title: "开发者与数据接入", description: "公开 API、Atom Feed、商家 JSON Feed 与 Connector 接入说明。", alternates: { canonical: "/developers" } };
+export const metadata: Metadata = {
+  title: "开发者与数据接入",
+  description: "提供只读公开 API、不可变静态快照协议、价格监控 Atom Feed、商家 JSON Feed 与数据源 Connector 接入说明，适合开发者与 AI Agent 集成。",
+  alternates: { canonical: "/developers" },
+};
 const endpoints = [
   ["GET /api/v1/products", "标准产品卡片、近期有货观测价、官方价格参考与信息覆盖情况。"],
   ["GET /api/v1/catalog/groups", "跨产品同款报价目录，支持交付、期限、质保、库存、更新时间和价格区间筛选。"],

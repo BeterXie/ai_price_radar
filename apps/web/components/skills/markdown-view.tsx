@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Lexer, type Token } from "marked";
-import { Check, Copy, Sparkle, TerminalWindow, Code as CodeIcon, WarningCircle, Lightbulb, Info } from "@phosphor-icons/react";
+import { Check, Copy, Play, Sparkle, TerminalWindow, Code as CodeIcon, WarningCircle, Lightbulb, Info } from "@phosphor-icons/react";
 
 function safeLinkHref(value: string): string | null {
   const href = value.trim();
@@ -14,6 +14,41 @@ function safeLinkHref(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+function ArticleVideo({ src, poster, title }: { src: string; poster: string; title: string }) {
+  const [started, setStarted] = useState(false);
+  const frame = "article-video relative my-4 block aspect-video w-full overflow-hidden rounded-xl bg-black";
+
+  // Keep the movie out of the media loader until the reader asks to play it.
+  if (started) {
+    return (
+      <video className={frame} src={src} poster={poster} controls playsInline autoPlay aria-label={title}>
+        <a href={src}>打开视频</a>
+      </video>
+    );
+  }
+
+  return (
+    <a
+      href={src}
+      className={`${frame} group focus-visible:outline-2 focus-visible:outline-offset-4`}
+      aria-label={`播放${title}`}
+      onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setStarted(true);
+      }}
+    >
+      <img src={poster} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+      <span className="absolute inset-0 flex items-center justify-center bg-linear-to-t from-black/85 via-black/10 to-transparent text-white">
+        <span className="rounded-full bg-white p-4 text-black shadow-lg motion-safe:transition-transform motion-safe:group-hover:scale-105 sm:p-5">
+          <Play size={28} weight="fill" aria-hidden />
+        </span>
+        <span className="absolute bottom-3 left-4 text-sm font-semibold sm:bottom-5 sm:left-6 sm:text-base">{title}</span>
+      </span>
+    </a>
+  );
 }
 
 function getLanguageMeta(rawLang: string) {
@@ -100,7 +135,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           <span>{copied ? "已复制" : copyFailed ? "复制失败" : "一键复制"}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto p-4 leading-relaxed font-mono select-all">
+      <pre className={`overflow-x-auto p-4 leading-relaxed font-mono select-all ${language === "prompt" ? "whitespace-pre-wrap break-words" : ""}`}>
         <code>{code}</code>
       </pre>
     </div>
@@ -285,7 +320,7 @@ export function MarkdownView({ content = "" }: { content: string }) {
           <img
             key={i}
             src={src}
-            alt={part.text}
+            alt={part.text || part.title || "文章配图"}
             title={part.title || undefined}
             loading="lazy"
             referrerPolicy="no-referrer"
@@ -297,6 +332,12 @@ export function MarkdownView({ content = "" }: { content: string }) {
         const href = safeLinkHref(part.href);
         if (!href) {
           return <span key={i}>{renderTokens(part.tokens)}</span>;
+        }
+        // A linked local poster is still a usable MP4 link in other Markdown readers.
+        const poster = part.tokens?.length === 1 ? part.tokens[0] : null;
+        if (poster?.type === "image" && /^\/article-media\/[\w-]+\.mp4$/.test(href)
+          && /^\/article-media\/[\w-]+\.(?:webp|jpg|png)$/.test(poster.href)) {
+          return <ArticleVideo key={`${i}-${href}`} src={href} poster={poster.href} title={poster.text || "视频"} />;
         }
         const external = /^https?:\/\//i.test(href);
         return (
@@ -422,36 +463,37 @@ export function MarkdownView({ content = "" }: { content: string }) {
       continue;
     }
 
-    // Headings
+    // Headings: page shells already render the primary <h1>, so demote body
+    // Markdown headings by one semantic level while preserving exact typography.
     if (line.startsWith("# ")) {
       nodes.push(
-        <h1 key={i} className="mt-8 mb-4 text-2xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-3xl">
+        <h2 key={i} className="md-h1 mt-8 mb-4 text-2xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-3xl">
           {formatInline(line.slice(2))}
-        </h1>
+        </h2>
       );
       continue;
     }
     if (line.startsWith("## ")) {
       nodes.push(
-        <h2 key={i} className="mt-6 mb-3 text-xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-2xl">
+        <h3 key={i} className="mt-6 mb-3 text-xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-2xl">
           {formatInline(line.slice(3))}
-        </h2>
+        </h3>
       );
       continue;
     }
     if (line.startsWith("### ")) {
       nodes.push(
-        <h3 key={i} className="mt-5 mb-2 text-lg font-bold text-[color:var(--foreground)] sm:text-xl">
+        <h4 key={i} className="mt-5 mb-2 text-lg font-bold text-[color:var(--foreground)] sm:text-xl">
           {formatInline(line.slice(4))}
-        </h3>
+        </h4>
       );
       continue;
     }
     if (line.startsWith("#### ")) {
       nodes.push(
-        <h4 key={i} className="mt-4 mb-2 text-base font-bold text-[color:var(--foreground)]">
+        <h5 key={i} className="mt-4 mb-2 text-base font-bold text-[color:var(--foreground)]">
           {formatInline(line.slice(5))}
-        </h4>
+        </h5>
       );
       continue;
     }

@@ -66,7 +66,7 @@ export function AlertBoard({ report, view, initialNow }: { report: AlertReport; 
       {items.slice(0, visibleCount).map((row, index) => <article className="alert-row" key={row.offer_id}>
         <span className="alert-rank" aria-label={`第 ${index + 1} 项`}>{String(index + 1).padStart(2, "0")}</span>
         <div className="alert-product">
-          <h2><Link href={`/offers/${row.offer_id}`}>{row.product_name}</Link></h2>
+          <h2><Link prefetch={false} rel="nofollow" href={`/offers/${row.offer_id}`}>{row.product_name}</Link></h2>
           <div className="alert-product-meta"><span>{row.shop_name}</span><span className="alert-stock">快照有货</span>{isTeam && <span>{row.is_head_car ? "头车" : "其他 Team 车"}</span>}</div>
         </div>
         <div className={`alert-change ${view}`}>
@@ -77,7 +77,7 @@ export function AlertBoard({ report, view, initialNow }: { report: AlertReport; 
           </>}
         </div>
         <div className="alert-price"><strong>{alertMoney(row.price, row.currency)}</strong>{!isTeam && <del>{alertMoney(row.old_price!, row.currency)}</del>}</div>
-        <Link className="alert-offer-link" href={`/offers/${row.offer_id}`} aria-label={`查看${row.product_name}商品详情`}><span>查看商品</span><ArrowUpRight size={18} aria-hidden="true" /></Link>
+        <Link prefetch={false} rel="nofollow" className="alert-offer-link" href={`/offers/${row.offer_id}`} aria-label={`查看${row.product_name}商品详情`}><span>查看商品</span><ArrowUpRight size={18} aria-hidden="true" /></Link>
       </article>)}
       {!items.length && <div className="alert-empty" role="status"><h2>{query ? "没有匹配的商品" : isTeam ? "暂时没有符合条件的 Team 车" : view === "drops" ? "最新一轮暂无降价商品" : "最新一轮暂无涨价商品"}</h2>
         <p>{query ? "试试其他商品名或商家名。" : isTeam ? "已结束或结束时间不明确的商品不进入提醒榜。" : "下一次报价更新后，这里会同步刷新。"}</p>

@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { FactLedger, InfoPage } from "@/components/page-shell";
 
-export const metadata: Metadata = { title: "安全说明", description: "安全报告范围与负责任披露说明。", alternates: { canonical: "/security" } };
+export const metadata: Metadata = {
+  title: "安全说明",
+  description: "了解 AI Price Memory 项目的安全漏洞报告范围、私密披露渠道、测试边界以及公开商家数据源采集的 SSRF 与安全隔离防护策略。",
+  alternates: { canonical: "/security" },
+};
 
 const items = [
   ["报告范围", "欢迎报告认证绕过、敏感信息泄露、服务端请求伪造、注入、跨站脚本、权限控制和依赖供应链问题。请不要访问他人数据、破坏服务或执行大规模扫描。"],

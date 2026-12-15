@@ -99,6 +99,7 @@ from ..services.auth import get_session_by_token, settle_session_activity
 from ..services.catalog import (
     OfferFilters,
     _base_public_offer_query,
+    begin_catalog_read,
     clear_click_read_caches,
     count_product_cards,
     get_cached_meta,
@@ -160,6 +161,11 @@ class _ClickRoute(APIRoute):
 
 _click_router = APIRouter(tags=["public"], route_class=_ClickRoute)
 settings = get_settings()
+
+
+def _catalog_db(db: Session = Depends(get_db)) -> Session:
+    begin_catalog_read(db)
+    return db
 
 
 def _snapshot_or_404(db: Session, snapshot_id: int | None):
@@ -309,7 +315,7 @@ def products(
     sort: str = Query(default="quality", pattern="^(quality|price|price_desc|updated|offers)$"),
     offset: int = Query(default=0, ge=0, le=10000),
     limit: int = Query(default=50, ge=1, le=100),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> CatalogResponse:
     product_slugs = tuple(dict.fromkeys(value.strip().casefold() for value in products.split(",") if value.strip()))
     if len(product_slugs) > 20 or any(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,159}", value) is None for value in product_slugs):
@@ -354,7 +360,7 @@ def products(
 
 
 @router.get("/snapshot", response_model=CatalogSnapshotPublic)
-def snapshot(db: Session = Depends(get_db)) -> CatalogSnapshotPublic:
+def snapshot(db: Session = Depends(_catalog_db)) -> CatalogSnapshotPublic:
     current = get_current_snapshot(db)
     return CatalogSnapshotPublic(
         id=current.id if current else None,
@@ -397,7 +403,7 @@ def catalog_activity(db: Session = Depends(get_db)) -> CatalogActivityResponse:
 def quote_activity(
     offer_id: list[int] = Query(min_length=1, max_length=100),
     grouped: bool = True,
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> QuoteActivityResponse:
     """Seven-day recorded outbound visits for the requested quotes or same-item groups."""
     if any(value < 1 for value in offer_id):
@@ -491,7 +497,7 @@ def catalog_groups(
     max_price: Decimal | None = Query(default=None, ge=0),
     sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> CatalogOfferGroupPageResponse:
     current = _snapshot_or_404(db, snapshot)
     items, total, offer_total, in_stock_count, comparable_offer_count, trusted_offer_count, last_updated_at = get_catalog_group_page(
@@ -547,7 +553,7 @@ def product_detail(
     max_price: Decimal | None = Query(default=None, ge=0),
     sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> ProductDetail:
     current = _snapshot_or_404(db, snapshot)
     result = get_product_detail(
@@ -579,7 +585,7 @@ def product_detail(
 def product_history(
     slug: str,
     source_platform: str = Query(default="", max_length=50),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> ProductHistoryResponse:
     result = get_product_history(
         db,
@@ -610,7 +616,7 @@ def product_offers(
     max_price: Decimal | None = Query(default=None, ge=0),
     sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> OfferPageResponse:
     current = _snapshot_or_404(db, snapshot)
     items = get_product_offer_page(
@@ -651,7 +657,7 @@ def product_groups(
     max_price: Decimal | None = Query(default=None, ge=0),
     sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> OfferGroupPageResponse:
     product = db.scalar(select(Product).where(Product.slug == canonical_product_slug(slug), Product.is_visible.is_(True)))
     if product is None:
@@ -705,7 +711,7 @@ def product_group_offers(
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
     snapshot: int | None = Query(default=None, ge=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> GroupOffersResponse:
     if snapshot is not None:
         _snapshot_or_404(db, snapshot)
@@ -757,7 +763,7 @@ def offer_description(offer_id: int, db: Session = Depends(get_db)) -> OfferDesc
 
 
 @router.get("/shops", response_model=list[str])
-def shops(db: Session = Depends(get_db)) -> list[str]:
+def shops(db: Session = Depends(_catalog_db)) -> list[str]:
     return list_public_shop_tokens(db)
 
 
@@ -768,7 +774,7 @@ def shop_cards(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     sort: str = Query("offer_count", description="Sort: offer_count | name | last_seen"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> ShopListResponse:
     return list_public_shops(
         db,
@@ -781,7 +787,7 @@ def shop_cards(
 
 
 @router.get("/shops/tokens", response_model=list[str])
-def shop_tokens(db: Session = Depends(get_db)) -> list[str]:
+def shop_tokens(db: Session = Depends(_catalog_db)) -> list[str]:
     """Return a flat list of shop tokens (used by sitemap and legacy callers)."""
     return list_public_shop_tokens(db)
 
@@ -791,7 +797,7 @@ def shop_detail(
     token: str,
     offer_offset: int = Query(default=0, ge=0, le=10000),
     offer_limit: int = Query(default=30, ge=1, le=100),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> ShopDetail:
     result = get_shop_detail(db, token, offer_offset=offer_offset, offer_limit=offer_limit)
     if result is None:
@@ -820,7 +826,7 @@ _META_SETTING_KEYS = (
 
 
 @router.get("/meta", response_model=MetaResponse)
-def meta(db: Session = Depends(get_db)) -> MetaResponse:
+def meta(db: Session = Depends(_catalog_db)) -> MetaResponse:
     current = get_current_snapshot(db)
     disabled_platforms = get_disabled_source_platforms()
     cache_key = (
