@@ -2422,7 +2422,9 @@ def get_product_offer_page(
                cast(func.avg(prices.c.price), Numeric(13, 3)).label("median_price"))
         .where(prices.c.pos * 2 >= prices.c.total, prices.c.pos * 2 <= prices.c.total + 2)
         .group_by(prices.c.delivery, prices.c.currency)
-        .subquery()
+        # PostgreSQL may estimate a single page row and re-run both windows
+        # once per quote in a nested loop. Compute the small result just once.
+        .cte("offer_medians").prefix_with("MATERIALIZED", dialect="postgresql")
     )
     page = (
         select(Offer, medians.c.median_price, *_raw_meta_columns(dialect_name)).select_from(ranked)

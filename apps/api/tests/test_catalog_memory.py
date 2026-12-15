@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine, event, text, update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.database import Base
@@ -97,6 +98,10 @@ def test_offer_sql_only_returns_the_requested_slice(large_catalog, monkeypatch):
             result = execute(statement, *args, **kwargs)
             if "Offer" not in result.keys():
                 return result
+            # Without materialization, PostgreSQL can execute the median
+            # windows once per output row when it misestimates page size.
+            pg_query = str(statement.compile(dialect=postgresql.dialect()))
+            assert "offer_medians AS MATERIALIZED" in pg_query
             frozen = result.freeze()
             sizes.append(len(frozen.data))
             return frozen()

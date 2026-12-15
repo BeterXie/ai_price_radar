@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.148] - 2026-12-15
+
+- Compute filtered price medians once per PostgreSQL offer page. The 3.9.147 query was held back after load testing showed repeated window scans on skewed product counts.
+
 ## [3.9.147] - 2026-12-15
 
 - Limit raw pagination concurrency and return only the requested rows from SQL while keeping exact per-currency and delivery medians across the filtered product.
