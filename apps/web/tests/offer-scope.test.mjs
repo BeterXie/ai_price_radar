@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { filterValues, offerQuery } from "../components/product-workspace.tsx";
 import { OfferScopeControls } from "../components/offer-scope-controls.tsx";
@@ -216,6 +217,105 @@ test("the catalog renders a sponsor only when the placement returns an active ca
   ads = [campaign];
   const placement = (await nodes()).find((node) => node.props?.items?.[0]?.placement === "catalog_top");
   assert.equal(placement?.props.items[0].id, campaign.id);
+});
+
+test("KMDian takes the first platform position and exclusively sponsors its own filtered views", async (context) => {
+  const placements = [];
+  const requests = [];
+  const campaign = {
+    id: 13, placement: "shop_submit", sponsor_name: "卡密小店", title: "专业数字卡密自动交易服务",
+    description: "专属费率\n新商户权益", link_url: "https://m.kmdian.com/register?ref=PRICEMEMORY",
+    image_url: "/sponsors/kmdian.svg", cta_text: "立即注册",
+  };
+  const other = { ...campaign, id: 14, sponsor_name: "Other", title: "Another campaign", link_url: "https://notkmdian.com/" };
+  const meta = mockCatalogMetadata();
+  meta.source_platforms.push({ id: "kmdian", label: "卡密小店" });
+  let live = [campaign];
+  let enabled = true;
+  context.mock.method(globalThis, "fetch", async (request, options) => {
+    const url = new URL(request);
+    if (url.pathname.endsWith("/meta")) return Response.json(meta);
+    if (url.pathname.endsWith("/ads")) {
+      const placement = url.searchParams.get("placement");
+      placements.push(placement);
+      if (placement === "shop_submit") {
+        assert.equal(url.searchParams.get("sponsor_domain"), "kmdian.com");
+        assert.equal(options.cache, "no-store");
+        return Response.json({ enabled, items: live });
+      }
+      return Response.json({ enabled, items: [{ ...other, placement }] });
+    }
+    requests.push(url);
+    if (url.pathname.endsWith("/products/chatgpt-plus")) {
+      return Response.json({ slug: "chatgpt-plus", brand: "OpenAI", display_name: "ChatGPT Plus", offer_group_count: 1 });
+    }
+    return Response.json({ items: [{ fingerprint: "test" }], total: 1, snapshot_id: 2 });
+  });
+  const selected = { source_platform: "kmdian", in_stock: "true" };
+  for (const props of [{}, { catalogBrand: "Claude" }, { productSlug: "chatgpt-plus" }]) {
+    placements.length = 0;
+    requests.length = 0;
+    const nodes = catalogDescendants(await ProductCatalogPage({ ...props, rawParams: selected }));
+    const quoteUrl = requests.find((url) => url.pathname === (props.productSlug ? "/api/v1/products/chatgpt-plus" : "/api/v1/catalog/groups"));
+    assert.ok(quoteUrl);
+    for (const [key, value] of Object.entries(selected)) assert.equal(quoteUrl.searchParams.get(key), value);
+    if (props.catalogBrand) assert.equal(quoteUrl.searchParams.get("brand"), props.catalogBrand);
+    const workspace = nodes.find((node) => node.type?.name === "ProductWorkspace");
+    const header = (workspace || nodes.find((node) => node.type?.name === "OfferScopeControls")).props.toolbarHeader;
+    const headerNodes = catalogDescendants(header);
+    const links = headerNodes.filter((node) => node.props?.href);
+    assert.deepEqual(links.map((link) => new URL(link.props.href, "https://example.test").searchParams.get("source_platform")), [null, "kmdian", "independent", "16688"]);
+    assert.equal(links[1].props["aria-current"], "page");
+    assert.equal(links[1].props.prefetch, false);
+    assertCatalogScope(links[1], selected);
+    const tab = renderToStaticMarkup(links[1]);
+    assert.match(tab, /kmdian\.svg/);
+    assert.match(tab, /卡密小店/);
+    assert.doesNotMatch(tab, /赞助/);
+    assert.deepEqual(placements, ["shop_submit"]);
+    const cards = headerNodes.filter((node) => node.type?.name === "SponsorCard");
+    assert.equal(cards.length, 1);
+    const contents = catalogDescendants(cards[0].type(cards[0].props));
+    const cta = contents.find((node) => node.props?.className === "sponsor-cta");
+    assert.equal(cta.props.id, campaign.id);
+    assert.equal(cta.props.href, campaign.link_url);
+    assert.equal(cta.props.children[0], campaign.cta_text);
+    assert.ok(contents.some((node) => node.props?.className === "sponsor-disclosure" && node.props.children === "赞助"));
+    const html = renderToStaticMarkup(header);
+    assert.match(html, /sponsor-intake/);
+    assert.match(html, /data-ad-id="13"/);
+    assert.match(html, /ref=PRICEMEMORY/);
+    assert.match(html, /nofollow sponsored/);
+    assert.doesNotMatch(html, /directory-sponsor-desktop|Another campaign/);
+    const quotes = workspace || nodes.find((node) => node.type?.name === "OfferGroupTable");
+    assert.equal(quotes.props.contextAds.toolbar, undefined);
+    assert.equal(quotes.props.contextAds.detail[0].id, 13);
+  }
+  placements.length = 0;
+  const restored = catalogDescendants(await ProductCatalogPage({ rawParams: { source_platform: "16688" } }));
+  assert.ok(restored.some((node) => node.props?.items?.[0]?.placement === "catalog_top"));
+  assert.deepEqual(placements, ["catalog_top"]);
+  const assertNoBanner = async () => {
+    const empty = catalogDescendants(await ProductCatalogPage({ rawParams: selected }));
+    assert.ok(!empty.some((node) => node.type?.name === "SponsorCard" || node.type?.name === "SponsorGroup"));
+    const quotes = empty.find((node) => node.type?.name === "OfferGroupTable");
+    assert.equal(quotes.props.contextAds.toolbar, undefined);
+    assert.equal(quotes.props.contextAds.detail, undefined);
+  };
+  live = [];
+  await assertNoBanner();
+  live = [{ ...campaign, link_url: "https://notkmdian.com/" }];
+  await assertNoBanner();
+  live = [{ ...campaign, sponsor_name: "KMDian", title: "New campaign title" }];
+  enabled = false;
+  await assertNoBanner();
+  enabled = true;
+  meta.ad_slots_enabled = false;
+  placements.length = 0;
+  const renewed = catalogDescendants(await ProductCatalogPage({ rawParams: selected }));
+  const current = renewed.find((node) => node.type?.name === "SponsorCard");
+  assert.deepEqual(current.props.item, live[0]);
+  assert.deepEqual(placements, ["shop_submit"]);
 });
 
 test("brand, source and product navigation retain the widened scope and intersecting filters", async (context) => {

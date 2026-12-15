@@ -7,6 +7,7 @@ re-validated at read time so a legacy unsafe value can never reach a page.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -73,7 +74,9 @@ def ad_slot_public(slot: AdSlot) -> AdSlotPublic:
     )
 
 
-def list_live_ad_slots(db: Session, *, placement: str = "", limit: int = 6) -> list[AdSlotPublic]:
+def list_live_ad_slots(
+    db: Session, *, placement: str = "", limit: int = 6, sponsor_domain: str = "",
+) -> list[AdSlotPublic]:
     stmt = select(AdSlot).where(AdSlot.is_enabled.is_(True))
     if placement:
         if placement not in AD_PLACEMENTS:
@@ -81,11 +84,17 @@ def list_live_ad_slots(db: Session, *, placement: str = "", limit: int = 6) -> l
         stmt = stmt.where(AdSlot.placement == placement)
     stmt = stmt.order_by(AdSlot.sort_order.asc(), AdSlot.id.asc())
     now = _utcnow()
+    domain = sponsor_domain.strip().lower()
     items: list[AdSlotPublic] = []
     for slot in db.scalars(stmt):
         if not is_ad_live(slot, now):
             continue
-        items.append(ad_slot_public(slot))
+        item = ad_slot_public(slot)
+        if domain:
+            host = urlsplit(item.link_url).hostname or ""
+            if host != domain and not host.endswith("." + domain):
+                continue
+        items.append(item)
         if len(items) >= limit:
             break
     return items

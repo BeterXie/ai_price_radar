@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.153] - 2026-12-15
+
+- Place KMDian first among source platforms, with a small logo and the standard selection underline. Show its live intake campaign below the rail when selected, preserving attribution and the sponsorship disclosure on the card.
+
 ## [3.9.152] - 2026-12-15
 
 - Reuse in-stock catalog rankings across large pages and reuse market medians across shop reads. Bound concurrency independently for shop directories and large catalog pages so interactive filters retain capacity.

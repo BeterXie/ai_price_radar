@@ -1653,11 +1653,15 @@ def record_shop_click(
 def public_ad_slots(
     placement: str = Query(default="", max_length=40),
     limit: int = Query(default=6, ge=1, le=20),
+    sponsor_domain: str = Query(default="", max_length=253),
     db: Session = Depends(get_db),
 ) -> AdSlotListOut:
     if not setting_enabled(db, AD_SLOTS_ENABLED_KEY, default=True):
         return AdSlotListOut(items=[], enabled=False)
-    return AdSlotListOut(items=list_live_ad_slots(db, placement=placement.strip(), limit=limit), enabled=True)
+    return AdSlotListOut(
+        items=list_live_ad_slots(db, placement=placement.strip(), limit=limit, sponsor_domain=sponsor_domain),
+        enabled=True,
+    )
 
 
 @router.post("/ads/{slot_id}/click", response_model=PromoClickResponse)

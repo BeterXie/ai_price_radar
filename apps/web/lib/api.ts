@@ -164,12 +164,17 @@ export const getMeta = cache(async function getMeta(): Promise<Meta> {
 });
 
 /** Live ad slots for a placement. Never throws: a failed ad read must not break a page. */
-export async function getAdSlots(placement: string, limit = 3): Promise<AdSlotListOut> {
+export async function getAdSlots(placement: string, limit = 3, sponsorDomain?: string): Promise<AdSlotListOut> {
   try {
+    const query = new URLSearchParams({ placement, limit: String(limit) });
+    if (sponsorDomain) query.set("sponsor_domain", sponsorDomain);
     return await apiFetch<AdSlotListOut>(
-      promoApiPath(`/ads?placement=${encodeURIComponent(placement)}&limit=${limit}`),
+      promoApiPath(`/ads?${query}`),
       0,
-      { next: { revalidate: 60 }, signal: AbortSignal.timeout(1500) },
+      {
+        ...(placement === "shop_submit" ? { cache: "no-store" as const } : { next: { revalidate: 60 } }),
+        signal: AbortSignal.timeout(1500),
+      },
     );
   } catch {
     return { items: [], enabled: false };
