@@ -429,6 +429,16 @@ def test_catalog_and_product_sort_modes_and_exclude_commas(description_client, m
     assert "desc-only-zhenji-cdk" in fps  # description says "绝非共享号", must NOT be falsely excluded
 
 
+def test_title_only_search_does_not_index_the_whole_description(monkeypatch):
+    from app.services import offer_text
+    def unexpected_map(_):
+        raise AssertionError("all search groups already match the title")
+    monkeypatch.setattr(offer_text, "_fold_with_source_map", unexpected_map)
+    assert offer_text.extract_match_snippet(
+        "long description " * 300, iter([("chatgpt", "gpt"), ("plus",)]), title="ＧＰＴ Plus",
+    ) == ("", [])
+
+
 def test_extract_match_snippet_keeps_exact_source_offsets_with_unicode_expansion():
     from app.services.offer_text import extract_match_snippet
 

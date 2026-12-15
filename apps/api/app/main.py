@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.155"
+VERSION = "3.9.156"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -243,12 +243,16 @@ class _PublicConcurrencyGuardMiddleware:
                                 # cache, never a response from a different transaction.
                                 if get_settings().public_read_cache_ttl_seconds > 0 and not product_groups and route != "/api/v1/watch.atom":
                                     key: tuple = (route, query)
-                                    if bulk_groups and params.get("in_stock") == "true" and params.get("sort", "") in ("", "default") and not (
-                                        params.get("q") or params.get("exclude") or params.get("updated_within_hours")
-                                    ):
+                                    sort = params.get("sort", "")
+                                    search_pages = groups and params.get("q") and sort in ("", "default", "relevance")
+                                    stock_pages = (
+                                        bulk_groups and params.get("in_stock") == "true"
+                                        and sort in ("", "default") and not (params.get("q") or params.get("exclude"))
+                                    )
+                                    if (search_pages or stock_pages) and not params.get("updated_within_hours"):
                                         # Pages share a ranking. Serialize cold fills before
                                         # taking the aggregate or DB budgets.
-                                        key = (route, tuple((k, v) for k, v in params.multi_items() if k != "offset"))
+                                        key = (route, tuple(sorted((k, v) for k, v in params.items() if k != "offset")))
                                     lock = gate.cold_reads.setdefault(key, asyncio.Lock())
                                     await slots.enter_async_context(lock)
                                 if bulk_groups:

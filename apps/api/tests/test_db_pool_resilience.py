@@ -511,6 +511,39 @@ def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkey
     asyncio.run(scenario())
 
 
+def test_parallel_search_offsets_only_share_a_cold_fill_for_identical_filters(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 24)
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        release = asyncio.Event()
+        first = b"q=plus&limit=100&offset=0"
+        more = b"offset=100&limit=100&q=plus"
+        narrowed = b"limit=30&q=plus&source_platform=16688"
+        entered = []
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if entered[-1] == first:
+                await release.wait()
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(query):
+            await guard({"type": "http", "path": "/api/v1/catalog/groups",
+                         "query_string": query}, None, None)
+        tasks = [asyncio.create_task(request(query)) for query in (first, more)]
+        await asyncio.sleep(0)
+        await asyncio.wait_for(request(narrowed), 1)
+        assert entered == [first, narrowed]
+        release.set()
+        await asyncio.gather(*tasks)
+        assert entered == [first, narrowed, more]
+        assert guard._gate().pending == 0
+
+    asyncio.run(scenario())
+
+
 def test_description_searches_have_a_separate_budget(monkeypatch):
     import asyncio
     from app.main import _PublicConcurrencyGuardMiddleware

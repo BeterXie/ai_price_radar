@@ -234,6 +234,65 @@ def test_interleaved_filtered_pages_keep_small_rankings_within_the_row_budget(la
         assert len(ranks) == 12
 
 
+def test_search_pages_share_one_scan_and_keep_counts_snippets_and_scope(large_catalog, monkeypatch):
+    from app.services import catalog
+    engine, _, _ = large_catalog
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        db.execute(update(Offer).where(Offer.id == 1).values(stock_status="out_of_stock"))
+        db.execute(update(Offer).where(Offer.id == 2).values(observed_at=now - timedelta(hours=4)))
+        db.execute(update(Offer).where(Offer.id == 3).values(observed_at=now - timedelta(hours=2)))
+        db.execute(update(Offer).where(Offer.id == 4).values(observed_at=now - timedelta(hours=70)))
+        db.commit()
+        catalog.begin_catalog_read(db)
+        calls = []
+        def record(_conn, _cur, sql, *_):
+            if "raw_products.description_text" in sql and "LIKE" in sql.upper():
+                calls.append(1)
+        event.listen(engine, "before_cursor_execute", record)
+        monkeypatch.setattr(catalog, "_stock_cutoff", lambda *_: now - timedelta(hours=3))
+        monkeypatch.setattr(catalog, "_snapshot_cutoff", lambda *_: now - timedelta(hours=72))
+        def search(offset, limit=100, q="description", **filters):
+            return get_catalog_group_page(db, offset=offset, limit=limit, q=q, filters=OfferFilters(**filters))
+
+        first, second = search(0), search(100)
+        assert first[1:] == second[1:] and first[1:5] == (160, 160, 157, 160)
+        assert len({g.representative.id for g in first[0] + second[0]}) == 160
+        assert all(g.representative.match_snippet for g in second[0])
+        assert search(100, 30)[0] == second[0][:30]
+        assert not search(300)[0]
+        assert len(calls) == 1
+        with monkeypatch.context() as disabled:
+            disabled.setattr(catalog.get_settings(), "public_read_cache_ttl_seconds", 0)
+            assert search(100) == second
+        assert len(calls) == 2
+        assert search(0, in_stock=True)[1] == 157
+        assert search(0, source_platform="16688")[1] == 0
+        assert search(0, q="notfound")[1] == 0
+        assert search(0, q="Quote")[0][0].representative.match_snippet == ""
+        assert len(calls) == 6
+        monkeypatch.setattr(catalog, "_stock_cutoff", lambda *_: now - timedelta(hours=1))
+        assert search(100)[3] == 156
+        monkeypatch.setattr(catalog, "_snapshot_cutoff", lambda *_: now - timedelta(hours=60))
+        assert search(100)[1] == 159
+        assert len(calls) == 8
+        catalog.clear_public_read_caches()
+        assert search(100)[1] == 159
+        db.rollback()
+        catalog.begin_catalog_read(db)
+        assert search(0)[1] == 159
+        assert len(calls) == 10
+        assert search(100)[1] == 159 and len(calls) == 10
+        new_snapshot = CatalogSnapshot(source="new", published_at=now)
+        db.add(new_snapshot)
+        db.flush()
+        db.execute(update(Offer).where(Offer.id > 100).values(snapshot_id=new_snapshot.id))
+        db.commit()
+        catalog.begin_catalog_read(db)
+        assert search(0)[1] == 60 and len(calls) == 11
+        event.remove(engine, "before_cursor_execute", record)
+
+
 def test_stock_page_cannot_outlive_the_earliest_observation(large_catalog, monkeypatch):
     from app.services import catalog
     engine, _, _ = large_catalog

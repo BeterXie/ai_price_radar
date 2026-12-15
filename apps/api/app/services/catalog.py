@@ -273,7 +273,7 @@ class _BoundedTTLCache:
 _RANKING_ROWS = 12_000
 
 
-class _StockRankingCache(_BoundedTTLCache):
+class _GroupRankingCache(_BoundedTTLCache):
     def _trim(self) -> None:
         # Interleaved product pages often have only a few hundred groups.
         # Keep their rankings together within the previous four full lists' budget.
@@ -287,8 +287,8 @@ class _StockRankingCache(_BoundedTTLCache):
 _meta_cache = _BoundedTTLCache(maxsize=32)
 _product_card_pages = _BoundedTTLCache(maxsize=128)
 _catalog_groups_cache = _BoundedTTLCache(maxsize=256)
-# Deep in-stock pagination shares rankings, never the expanded offer payloads.
-_stock_rankings = _StockRankingCache(maxsize=32)
+# Search and stock pages share compact rankings, never merchant descriptions.
+_group_rankings = _GroupRankingCache(maxsize=32)
 _market_prices = _BoundedTTLCache(maxsize=2)
 _product_detail_cache = _BoundedTTLCache(maxsize=256)
 _shop_detail_cache = _BoundedTTLCache(maxsize=256)
@@ -325,7 +325,7 @@ def clear_public_read_caches() -> None:
     _meta_cache.clear()
     _product_card_pages.clear()
     _catalog_groups_cache.clear()
-    _stock_rankings.clear()
+    _group_rankings.clear()
     _market_prices.clear()
     _product_detail_cache.clear()
     _shop_signals_cache.clear()
@@ -384,7 +384,7 @@ def begin_catalog_read(db: Session) -> None:
     generations = {cache: cache.generation() for cache in (
         _meta_cache, _product_card_pages, _catalog_groups_cache,
         _product_detail_cache, _shop_detail_cache, _offer_activity_cache,
-        _stock_rankings, _market_prices, _shop_signals_cache,
+        _group_rankings, _market_prices, _shop_signals_cache,
     )}
     if db.get_bind().dialect.name == "postgresql":
         db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
@@ -1671,15 +1671,18 @@ def _search_popularity(db: Session, search: str, sort: str) -> dict[tuple[int, s
 
 
 @dataclass(frozen=True, slots=True)
-class _StockRanking:
+class _GroupRanking:
     rows: list[Mapping[str, Any]]
     total_groups: int
     offer_total: int
+    in_stock_total: int
     comparable_total: int
     trusted_count: int
     first_observation: datetime
+    first_available: datetime | None
     last_observation: datetime
     medians: dict[tuple, Decimal]
+    snippet_groups: tuple[tuple[str, ...], ...]
 
 
 def get_catalog_group_page(
@@ -1695,16 +1698,21 @@ def get_catalog_group_page(
 ) -> tuple[list[OfferGroupPublic], int, int, int, int, int, datetime | None]:
     snapshot = snapshot or get_current_snapshot(db)
     ttl_seconds = float(get_settings().public_read_cache_ttl_seconds)
+    effective_search = q or filters.search
+    share_search = bool(effective_search) and filters.sort in ("", "default", "relevance")
+    share_stock = (
+        filters.in_stock and filters.sort in ("", "default") and limit == 100
+        and not (effective_search or filters.exclude)
+    )
     ranking_key = None
     if (
         ttl_seconds > 0 and snapshot is not None and _pinned_read(db)
-        and filters.in_stock and filters.sort in ("", "default")
-        and not (q or filters.search or filters.exclude or filters.updated_within_hours)
-        and limit == 100 and offset + limit <= _RANKING_ROWS
+        and (share_search or share_stock)
+        and filters.updated_within_hours is None and offset + limit <= _RANKING_ROWS
     ):
         ranking_key = (
             _engine_cache_key(db), snapshot.id, frozenset(get_disabled_source_platforms()),
-            platform, canonical_product_slug(product_slug) if product_slug else None, filters,
+            platform, product_slug, q, filters,
         )
     cacheable = ranking_key is None and ttl_seconds > 0 and offset <= 300 and len(q) <= 80 and len(filters.search) <= 80
     cache_key: tuple | None = None
@@ -1726,7 +1734,17 @@ def get_catalog_group_page(
             return cached
 
     cutoff = _snapshot_cutoff(db, snapshot)
-    effective_search = q or filters.search
+    stock_cutoff = _stock_cutoff(db, snapshot)
+    ranking = None
+    if ranking_key is not None:
+        ranking, ranking_generation = _group_rankings.get(ranking_key, ttl_seconds=ttl_seconds, db=db)
+        # Expired or sold-out rows may still match a search. Track the first
+        # public and first confirmed observation separately across all pages.
+        if ranking and (
+            ranking.first_observation < cutoff
+            or (ranking.first_available is not None and ranking.first_available < stock_cutoff)
+        ):
+            ranking = None
     needs_raw_join = bool(effective_search or filters.exclude)
     stmt = (
         _base_public_offer_query(
@@ -1739,30 +1757,24 @@ def get_catalog_group_page(
         stmt = stmt.where(Product.platform == platform)
     match_rank_expr = literal(0)
     snippet_groups: list[tuple[str, ...]] = []
-    if effective_search:
+    if effective_search and ranking is None:
         stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, effective_search, product_slug or platform, db=db)
     if product_slug:
         stmt = stmt.where(Product.slug == canonical_product_slug(product_slug))
-    stock_cutoff = _stock_cutoff(db, snapshot)
     filtered_stmt = _apply_offer_filters(
         stmt, filters, product_slug or platform, apply_search=False, stock_cutoff=stock_cutoff
     )
     sort_mode = _normalize_sort(filters.sort)
     use_relevance = bool(effective_search) and sort_mode in {"default", "relevance"}
 
-    ranking = None
-    if ranking_key is not None:
-        ranking, ranking_generation = _stock_rankings.get(ranking_key, ttl_seconds=ttl_seconds, db=db)
-        # A page may be requested after the first observation expires, even
-        # inside the normal read TTL. Recompute the entire ordering then.
-        if ranking and ranking.first_observation < max(cutoff, stock_cutoff):
-            ranking = None
     if ranking is not None:
         selected = ranking.rows[offset:offset + limit]
         total_groups = ranking.total_groups
-        offer_total = in_stock_total = ranking.offer_total
+        offer_total = ranking.offer_total
+        in_stock_total = ranking.in_stock_total
         comparable_total = ranking.comparable_total
         last_updated_at = ranking.last_observation
+        snippet_groups = list(ranking.snippet_groups)
     elif needs_raw_join or (ranking_key is not None and product_slug):
         # A product export can compute its counts, price samples and compact
         # ranking from the same narrow rows. Searches likewise scan text once.
@@ -1773,11 +1785,14 @@ def get_catalog_group_page(
         last_updated_at: datetime | None = None
         median_values: dict[tuple[int, str, str], list[Decimal]] = defaultdict(list)
         grouped_rows: dict[tuple[int, str], list[Any]] = defaultdict(list)
+        first_available = None
 
         for row in matched_rows:
             is_in_stock = _available(row, stock_cutoff)
             if is_in_stock:
                 in_stock_total += 1
+                if first_available is None or row.observed_at < first_available:
+                    first_available = row.observed_at
             if row.is_comparable:
                 comparable_total += 1
             if row.observed_at is not None and (last_updated_at is None or row.observed_at > last_updated_at):
@@ -1983,6 +1998,8 @@ def get_catalog_group_page(
             if bucket.prices:
                 key = (bucket.product_id, bucket.delivery_type, bucket.currency)
                 median_values[key] = bucket.prices if postgres else list(map(Decimal, bucket.prices))
+        # SQL-based cached rankings are exclusively for stock-only queries.
+        first_available = first_observation
 
     representative_ids = [int(row["representative_id"]) for row in selected]
     representatives = _load_slim_offers_by_ids(
@@ -2014,10 +2031,15 @@ def get_catalog_group_page(
             if is_trusted_price(price, medians.get(key))
         )
         if ranking_key is not None and rows and first_observation is not None:
-            _stock_rankings.put(
+            _group_rankings.put(
                 ranking_key,
-                _StockRanking(rows, total_groups, offer_total, comparable_total, trusted_count,
-                              _as_utc(first_observation), last_updated_at, medians),
+                _GroupRanking(
+                    rows=rows, total_groups=total_groups, offer_total=offer_total, in_stock_total=in_stock_total,
+                    comparable_total=comparable_total, trusted_count=trusted_count, last_observation=last_updated_at,
+                    first_observation=_as_utc(first_observation),
+                    first_available=_as_utc(first_available) if first_available is not None else None,
+                    medians=medians, snippet_groups=tuple(snippet_groups),
+                ),
                 expected_generation=ranking_generation,
             )
 
