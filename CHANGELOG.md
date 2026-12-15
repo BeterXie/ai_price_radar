@@ -5,6 +5,7 @@ All notable changes to AI Price Memory are documented in this file.
 ## [3.9.156] - 2026-12-16
 
 - Share the filtered search ranking across pages of the same snapshot. Recheck freshness and confirmed stock independently, preserve matching snippets, and avoid expanding long descriptions for terms already matched in the title.
+- Skip unused relevance scoring for explicit price, time and popularity sorts. Scope PostgreSQL price change calculations to each eligible offer at the requested shop.
 
 ## [3.9.155] - 2026-12-15
 

@@ -234,6 +234,23 @@ def test_interleaved_filtered_pages_keep_small_rankings_within_the_row_budget(la
         assert len(ranks) == 12
 
 
+def test_explicit_price_sort_matches_descriptions_without_relevance_sql(large_catalog):
+    engine, product_id, _ = large_catalog
+    with Session(engine) as db:
+        calls = []
+        def record(_conn, _cur, sql, *_):
+            if "raw_products.description_text" in sql and "LIKE" in sql.upper():
+                calls.append(sql)
+        event.listen(db.connection(), "before_cursor_execute", record)
+        opts = OfferFilters(search="description", sort="price_asc")
+        page, _, _ = get_product_group_page(db, product_id, offset=0, limit=30, filters=opts)
+        detail = get_product_detail(db, "memory-product", filters=opts)
+        directory = get_catalog_group_page(db, offset=0, limit=30, filters=opts)
+        assert page == detail.offer_groups == directory[0]
+        assert page[0].representative.price == Decimal("1") and page[0].representative.match_snippet
+        assert len(calls) == 3 and all("replace(lower(raw_products.original_name)" not in sql for sql in calls)
+
+
 def test_search_pages_share_one_scan_and_keep_counts_snippets_and_scope(large_catalog, monkeypatch):
     from app.services import catalog
     engine, _, _ = large_catalog

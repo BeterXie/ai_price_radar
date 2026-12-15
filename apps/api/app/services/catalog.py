@@ -1604,7 +1604,9 @@ def get_product_group_page(
         match_rank_expr = None
         snippet_groups = []
         if filters.search:
-            stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, filters.search, product.slug, db=db)
+            stmt, match_rank_expr, snippet_groups = _prepare_search(
+                stmt, filters.search, product.slug, db=db, rank=_normalize_sort(filters.sort) in {"default", "relevance"},
+            )
         stmt = _apply_offer_filters(stmt, filters, product.slug, apply_search=False, stock_cutoff=stock_cutoff)
         offers = _offer_statistics(db, stmt, match_rank_expr=match_rank_expr)
     medians = prefetched_medians if prefetched_medians is not None else _median_prices(
@@ -1758,7 +1760,9 @@ def get_catalog_group_page(
     match_rank_expr = literal(0)
     snippet_groups: list[tuple[str, ...]] = []
     if effective_search and ranking is None:
-        stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, effective_search, product_slug or platform, db=db)
+        stmt, match_rank_expr, snippet_groups = _prepare_search(
+            stmt, effective_search, product_slug or platform, db=db, rank=share_search,
+        )
     if product_slug:
         stmt = stmt.where(Product.slug == canonical_product_slug(product_slug))
     filtered_stmt = _apply_offer_filters(
@@ -2477,7 +2481,9 @@ def get_product_detail(
     match_rank_expr = None
     snippet_groups: list[tuple[str, ...]] = []
     if filters.search:
-        stmt, match_rank_expr, snippet_groups = _prepare_search(stmt, filters.search, product.slug, db=db)
+        stmt, match_rank_expr, snippet_groups = _prepare_search(
+            stmt, filters.search, product.slug, db=db, rank=_normalize_sort(filters.sort) in {"default", "relevance"},
+        )
     stmt = _apply_offer_filters(stmt, filters, product.slug, apply_search=False, stock_cutoff=stock_cutoff)
     offers = _offer_statistics(db, stmt, match_rank_expr=match_rank_expr, include_tags=True)
     in_stock = [x for x in offers if _available(x, stock_cutoff) and x.price is not None and x.price > 0]

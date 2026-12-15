@@ -247,6 +247,22 @@ def test_shop_signals_count_only_public_scope_with_counter_examples(catalog):
     assert signals.corrections.model_dump() == {"total": 2, "resolved": 1, "merchant_responded": 1}
 
 
+def test_shop_price_changes_keep_currency_anchors_nulls_and_tie_order(catalog):
+    db, _, items = catalog
+    offer = items["cheap"]
+    # First USD row has no anchor. A missing observation breaks the previous
+    # price chain. Rows with identical timestamps use insertion ID for ties.
+    for value in ("5", None, "7", "8", "8", "6"):
+        db.add(OfferHistory(offer_id=offer.id, price=Decimal(value) if value else None, currency="USD",
+                            observed_at=days_ago(3), stock_status="in_stock"))
+    db.flush()
+    changes = shop_signals._price_changes_by_offer(db, items["shop"].id, days_ago(30))
+    assert changes[offer.id] == 3  # one CNY and two USD changes
+    assert changes[items["normal"].id] == 1
+    assert sum(changes.values()) == 5
+    assert shop_signals._price_changes_by_offer(db, items["empty"].id, days_ago(30)) == {}
+
+
 def test_changes_already_prove_history_exists(catalog, monkeypatch):
     db, _client, items = catalog
     monkeypatch.setattr(shop_signals, "_has_any_history", lambda *_: pytest.fail("redundant history lookup"))

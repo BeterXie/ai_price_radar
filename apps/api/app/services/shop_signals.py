@@ -14,7 +14,7 @@ from statistics import median
 from threading import Lock
 from weakref import WeakValueDictionary
 
-from sqlalchemy import Numeric, and_, case, cast, func, or_, select
+from sqlalchemy import Numeric, and_, case, cast, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from ..core.config import get_settings
@@ -240,6 +240,11 @@ def _price_changes_by_offer(db: Session, shop_id: int, window_start: datetime) -
     row inside the window is compared with the latest row before the window,
     found through the (offer_id, currency, observed_at) index.
     """
+    # A large shop can otherwise pick a hash join over the entire market's
+    # last 30 days. PostgreSQL evaluates each lateral window on a single
+    # eligible offer's indexed history, keeping the same currency partitions.
+    postgres = db.get_bind().dialect.name == "postgresql"
+    eligible = _eligible_offer_ids(shop_id).cte("eligible").prefix_with("MATERIALIZED", dialect="postgresql")
     partition = (OfferHistory.offer_id, OfferHistory.currency)
     ordering = (OfferHistory.observed_at, OfferHistory.id)
     window_rows = (
@@ -251,9 +256,10 @@ def _price_changes_by_offer(db: Session, shop_id: int, window_start: datetime) -
             func.row_number().over(partition_by=partition, order_by=ordering).label("position"),
         )
         .where(
-            OfferHistory.offer_id.in_(_eligible_offer_ids(shop_id)),
+            OfferHistory.offer_id == eligible.c.id if postgres else OfferHistory.offer_id.in_(select(eligible.c.id)),
             OfferHistory.observed_at >= window_start,
         )
+        .correlate(eligible)
         .subquery("window_rows")
     )
     before = OfferHistory.__table__.alias("before_window")
@@ -277,16 +283,17 @@ def _price_changes_by_offer(db: Session, shop_id: int, window_start: datetime) -
         )
         .subquery("compared")
     )
-    stmt = (
-        select(compared.c.offer_id, func.count())
-        .where(
-            compared.c.price.is_not(None),
-            compared.c.compare_price.is_not(None),
-            compared.c.price != compared.c.compare_price,
+    # SQL inequality ignores NULL on either side, including missing anchors.
+    changed = compared.c.price != compared.c.compare_price
+    if postgres:
+        counts = (
+            select(func.count().label("changes"))
+            .select_from(compared).where(changed).lateral("per_offer")
         )
-        .group_by(compared.c.offer_id)
-    )
-    return {int(offer_id): int(count) for offer_id, count in db.execute(stmt)}
+        stmt = select(eligible.c.id, counts.c.changes).select_from(eligible.join(counts, true()))
+    else:
+        stmt = select(compared.c.offer_id, func.count()).where(changed).group_by(compared.c.offer_id)
+    return {int(offer_id): int(count) for offer_id, count in db.execute(stmt) if count}
 
 
 def _has_any_history(db: Session, shop_id: int) -> bool:
