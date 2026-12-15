@@ -1,7 +1,9 @@
 """Keep public reads proportional to the returned details, not merchant payload size."""
+import os
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, event, text, update
@@ -12,11 +14,87 @@ from app.database import Base
 from app.models import CatalogSnapshot, Offer, Product, RawProduct, Shop
 from app.services.catalog import (
     OfferFilters,
+    get_catalog_group_page,
+    get_product_card_page,
     get_product_detail,
     get_product_group_page,
     get_product_offer_page,
     list_product_cards,
 )
+
+
+@pytest.mark.parametrize("dialect", ["sqlite", "postgresql"])
+def test_grouped_cards_keep_exact_prices_counts_and_search_in_one_scan(dialect):
+    url = "sqlite://"
+    if dialect == "postgresql":
+        url = os.getenv("TEST_POSTGRES_URL") or os.getenv("SITE_TEST_DATABASE_URL")
+        if not url:
+            pytest.skip("Disposable PostgreSQL not configured")
+    engine = create_engine(url)
+    try:
+        with engine.connect() as connection:
+            if dialect == "postgresql":
+                # All DDL and fixtures roll back with this connection.
+                schema = "card_test_" + uuid4().hex
+                connection.exec_driver_sql(f"CREATE SCHEMA {schema}")
+                connection.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
+            Base.metadata.create_all(connection)
+            with Session(connection) as db:
+                _check_card_projection(db)
+    finally:
+        engine.dispose()
+
+
+def _check_card_projection(db):
+    now = datetime.now(timezone.utc)
+    snapshot = CatalogSnapshot(source="cards", published_at=now)
+    shop = Shop(token="card", name="Card", source_url="https://example.com")
+    product = Product(slug="card", display_name="Card", platform="Issuer")
+    db.add_all([shop, product, snapshot])
+    db.flush()
+    for i, (price, delivery, currency, hours, comparable) in enumerate([
+        ("3.00", "account", "CNY", 0, True),
+        ("10.01", "account", "CNY", 0, True),
+        ("10.02", "account", "CNY", 0, True),
+        ("17.00", "account", "CNY", 0, True),
+        ("1.25", "recharge", "CNY", 0, True),
+        ("1.00", "recharge", "USD", 0, True),
+        ("1.01", "account", "CNY", 4, True),
+        ("0.20", "account", "CNY", 0, False),
+        ("0.00", "account", "CNY", 0, True),
+    ]):
+        raw = RawProduct(shop_id=shop.id, source_product_key=str(i), original_name=f"Quote {i}",
+                         description_text="包含兑换码" if i else "Includes CDKey")
+        db.add(raw)
+        db.flush()
+        db.add(Offer(raw_product_id=raw.id, shop_id=shop.id, product_id=product.id,
+                     snapshot_id=snapshot.id, price=Decimal(price), currency=currency,
+                     delivery_type="finished_account" if delivery == "account" else "subscription_recharge",
+                     stock_status="in_stock", is_comparable=comparable,
+                     tags=["shared", delivery], observed_at=now - timedelta(hours=hours)))
+    db.flush()
+    statements = []
+    event.listen(db.connection(), "before_cursor_execute", lambda _, __, sql, *args: statements.append(sql))
+    opts = dict(sort="quality", limit=1, snapshot_id=snapshot.id, q="cdk")
+    cards, total = get_product_card_page(db, offset=0, **opts)
+    assert len([sql for sql in statements if "FROM offers" in sql]) == 1
+    assert total == len(cards) == 1
+    card = cards[0]
+    assert (card.offer_count, card.in_stock_count, card.comparable_offer_count, card.trusted_offer_count) == (8, 7, 7, 4)
+    assert (card.lowest_price, card.related_lowest_price, card.median_price) == (
+        Decimal("1.25"), Decimal("0.20"), Decimal("10.01"))
+    assert card.tags == ["account", "recharge", "shared"]
+    assert get_product_card_page(db, offset=2, **opts) == ([], 1)
+    groups = get_catalog_group_page(db, offset=0, limit=30, filters=OfferFilters())
+    assert groups[1:6] == (8, 8, 7, 7, 4)
+    assert not next(g for g in groups[0] if g.representative.price == Decimal("3")).representative.is_trusted_price
+    accounts, total = get_product_card_page(db, offset=0, sort="quality", limit=1, snapshot_id=snapshot.id,
+                                            filters=OfferFilters(delivery_type="account", in_stock=True))
+    assert total == 1 and accounts[0].offer_count == 5
+    assert accounts[0].median_price == Decimal("10.015")
+    first = get_product_card_page(db, offset=0, sort="quality", limit=1, snapshot_id=snapshot.id,
+                                   filters=OfferFilters(min_price=Decimal("17")))[0][0]
+    assert first.model_dump(mode="json")["lowest_price"] == "17.00"
 
 
 @pytest.fixture
@@ -76,6 +154,19 @@ def test_catalog_reads_bound_materialized_offer_details(large_catalog, endpoint,
         assert loaded['Offer'] <= detail_limit
 
 
+def test_product_cards_use_one_confirmation_cutoff_for_filter_and_prices(large_catalog, monkeypatch):
+    from app.services import catalog
+    engine, _, snapshot_id = large_catalog
+    now = datetime.now(timezone.utc)
+    cutoffs = iter([now - timedelta(hours=1), now + timedelta(hours=1)])
+    monkeypatch.setattr(catalog, "_stock_cutoff", lambda *_: next(cutoffs))
+    with Session(engine) as db:
+        cards, count = get_product_card_page(db, offset=0, limit=1, sort="quality", snapshot_id=snapshot_id,
+                                            filters=OfferFilters(in_stock=True))
+        assert count == 1 and cards[0].in_stock_count == 160
+        assert cards[0].lowest_price == 100
+
+
 def test_stock_rankings_are_shared_across_offsets_only_within_the_same_scope(large_catalog, monkeypatch):
     from app.services import catalog
     engine, _, snapshot_id = large_catalog
@@ -113,6 +204,34 @@ def test_stock_rankings_are_shared_across_offsets_only_within_the_same_scope(lar
         finally:
             event.remove(engine, "before_cursor_execute", rank)
             catalog.clear_public_read_caches()
+
+
+def test_interleaved_filtered_pages_keep_small_rankings_within_the_row_budget(large_catalog, monkeypatch):
+    from app.services import catalog
+
+    engine, _, _ = large_catalog
+    monkeypatch.setattr(catalog, "_RANKING_ROWS", 400)
+    with Session(engine) as db:
+        catalog.begin_catalog_read(db)
+        ranks = []
+        def record(_conn, _cur, sql, *_):
+            if "FROM offers" in sql and "JOIN raw_products" not in sql:
+                ranks.append(1)
+        event.listen(db.connection(), "before_cursor_execute", record)
+
+        def page(n, offset=0):
+            return get_catalog_group_page(db, product_slug="memory-product", limit=100, offset=offset,
+                                          filters=OfferFilters(in_stock=True, max_price=Decimal(100 + n)))
+
+        for i in range(10):
+            assert page(i)[1] == 160
+        assert len(page(0, 100)[0]) == 60 and len(ranks) == 10
+        # 10 x 160 rows fills the 4 x 400 budget. The oldest untouched entry is 1.
+        page(10)
+        page(0, 100)
+        assert len(ranks) == 11
+        page(1, 100)
+        assert len(ranks) == 12
 
 
 def test_stock_page_cannot_outlive_the_earliest_observation(large_catalog, monkeypatch):

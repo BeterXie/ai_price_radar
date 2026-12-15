@@ -393,6 +393,25 @@ class CatalogSnapshotPublic(BaseModel):
     published_at: datetime | None
 
 
+class SitemapSource(BaseModel):
+    offer_count: int
+    last_updated_at: datetime
+
+
+class SitemapProduct(BaseModel):
+    slug: str
+    brand: str
+    last_updated_at: datetime
+    sources: dict[str, SitemapSource] = Field(default_factory=dict)
+
+
+class CatalogSitemap(BaseModel):
+    snapshot_id: int | None
+    snapshot_at: datetime | None
+    items: list[SitemapProduct]
+    shop_tokens: list[str]
+
+
 class SourcePlatformMeta(BaseModel):
     id: str
     label: str

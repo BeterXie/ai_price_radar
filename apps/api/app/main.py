@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.154"
+VERSION = "3.9.155"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -145,7 +145,7 @@ _UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/
 
 class _LoopConcurrencyGate:
     __slots__ = ("sem", "max_pending", "pending", "offer_pages", "max_page_pending", "page_pending",
-                 "aggregates", "cold_reads", "shop_reads", "bulk_groups")
+                 "aggregates", "background_reads", "search_reads", "cold_reads", "shop_reads", "bulk_groups")
 
     def __init__(self, limit: int) -> None:
         self.sem = asyncio.Semaphore(limit)
@@ -154,13 +154,20 @@ class _LoopConcurrencyGate:
         # internal/admin/collector control paths.
         self.max_pending = limit * 3
         self.pending = 0
-        # Bulk clients walk many raw offer pages at once. Reserve capacity
-        # (both active and queued) for interactive filters, clicks and shops.
+        # Share the pending cap across bulk pages and background summaries.
+        # No combination of them can consume the whole public queue.
         self.offer_pages = asyncio.Semaphore(max(1, limit // 4))
         self.max_page_pending = limit * 2
         self.page_pending = 0
         # A burst of different cold summaries can saturate a two-core database.
-        self.aggregates = asyncio.Semaphore(max(1, limit // 6))
+        # A single-request configuration necessarily serializes all reads.
+        aggregate_slots = min(limit, max(2, limit // 6))
+        self.aggregates = asyncio.Semaphore(aggregate_slots)
+        # Product crawls and exports must leave a slot for a search or source switch.
+        self.background_reads = asyncio.Semaphore(max(1, aggregate_slots - 1))
+        # A description search can scan many long texts. Keep those scans
+        # from occupying all slots needed by ordinary source and page reads.
+        self.search_reads = asyncio.Semaphore(max(1, aggregate_slots // 2))
         self.shop_reads = asyncio.Semaphore(max(1, limit // 6))
         self.bulk_groups = asyncio.Semaphore(max(1, limit // 12))
         self.cold_reads: weakref.WeakValueDictionary[tuple, asyncio.Lock] = weakref.WeakValueDictionary()
@@ -205,14 +212,21 @@ class _PublicConcurrencyGuardMiddleware:
             "/api/v1/shops/cards", "/api/v1/shops/tokens",
         )
         query = scope.get("query_string", b"")
-        params = QueryParams(query) if route == "/api/v1/catalog/groups" else None
-        bulk_groups = params is not None and params.get("limit") == "100"
-        summary = route in ("/api/v1/meta", "/api/v1/catalog/groups", "/api/v1/products") or (
-            route.startswith("/api/v1/products/") and route.count("/") == 4
+        groups = route == "/api/v1/catalog/groups"
+        product_groups = route.startswith("/api/v1/products/") and route.count("/") == 5 and route.endswith("/groups")
+        product = route == "/api/v1/products" or (route.startswith("/api/v1/products/") and route.count("/") == 4)
+        background_route = route in ("/api/v1/catalog/sitemap", "/api/v1/meta", "/api/v1/watch.atom")
+        summary = groups or product_groups or product or background_route
+        params = QueryParams(query) if summary else QueryParams()
+        bulk_groups = (groups or product_groups) and params.get("limit") == "100"
+        large_page = raw_page or bulk_groups or (route == "/api/v1/products" and params.get("limit") == "100")
+        background = background_route or bulk_groups or (
+            product and not (params.get("q") or params.get("source_platform"))
         )
-        if gate.pending < gate.max_pending and (not raw_page or gate.page_pending < gate.max_page_pending):
+        limited_queue = large_page or background
+        if gate.pending < gate.max_pending and (not limited_queue or gate.page_pending < gate.max_page_pending):
             gate.pending += 1
-            if raw_page:
+            if limited_queue:
                 gate.page_pending += 1
             try:
                 async with AsyncExitStack() as slots:
@@ -227,7 +241,7 @@ class _PublicConcurrencyGuardMiddleware:
                                 # Wait outside the thread and connection pools. A follower
                                 # resolves its own current snapshot and reads the populated
                                 # cache, never a response from a different transaction.
-                                if get_settings().public_read_cache_ttl_seconds > 0:
+                                if get_settings().public_read_cache_ttl_seconds > 0 and not product_groups and route != "/api/v1/watch.atom":
                                     key: tuple = (route, query)
                                     if bulk_groups and params.get("in_stock") == "true" and params.get("sort", "") in ("", "default") and not (
                                         params.get("q") or params.get("exclude") or params.get("updated_within_hours")
@@ -239,6 +253,10 @@ class _PublicConcurrencyGuardMiddleware:
                                     await slots.enter_async_context(lock)
                                 if bulk_groups:
                                     await slots.enter_async_context(gate.bulk_groups)
+                                if params.get("q") or params.get("exclude"):
+                                    await slots.enter_async_context(gate.search_reads)
+                                if background:
+                                    await slots.enter_async_context(gate.background_reads)
                                 await slots.enter_async_context(gate.aggregates)
                             await slots.enter_async_context(gate.sem)
                     except TimeoutError:
@@ -247,7 +265,7 @@ class _PublicConcurrencyGuardMiddleware:
                         await self.app(scope, receive, send)
                         return
             finally:
-                if raw_page:
+                if limited_queue:
                     gate.page_pending -= 1
                 gate.pending -= 1
         response = JSONResponse(

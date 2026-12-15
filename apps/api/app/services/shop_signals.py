@@ -11,6 +11,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from statistics import median
+from threading import Lock
+from weakref import WeakValueDictionary
 
 from sqlalchemy import Numeric, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
@@ -35,6 +37,7 @@ from .catalog import (
     _base_public_offer_query,
     _engine_cache_key,
     _market_prices,
+    _not_hidden,
     _pinned_read,
     _shop_signals_cache,
     _snapshot_cutoff,
@@ -52,6 +55,8 @@ SHOP_SIGNALS_CACHE_TTL_SECONDS = 600.0
 
 _CST = timezone(timedelta(hours=8))
 _DAY_SECONDS = 86_400
+_signal_locks: WeakValueDictionary[tuple, Lock] = WeakValueDictionary()
+_signal_guard = Lock()
 
 
 def _ratio(numerator: int, denominator: int) -> float | None:
@@ -79,10 +84,19 @@ def get_shop_trust_signals(db: Session, shop: Shop, *, snapshot: CatalogSnapshot
     cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl(), db=db)
     if cached is not None:
         return cached
-    signals = compute_shop_trust_signals(db, shop, snapshot=snapshot)
-    if _cache_ttl() > 0:
+    if _cache_ttl() <= 0:
+        return compute_shop_trust_signals(db, shop, snapshot=snapshot)
+    # Only the cold history calculation is shared. Different pages can read
+    # and send their own quotes concurrently. Never cross an admin edit.
+    with _signal_guard:
+        lock = _signal_locks.setdefault((key, generation), Lock())
+    with lock:
+        cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl(), db=db)
+        if cached is not None:
+            return cached
+        signals = compute_shop_trust_signals(db, shop, snapshot=snapshot)
         _shop_signals_cache.put(key, signals, expected_generation=generation)
-    return signals
+        return signals
 
 
 def get_shop_trust_signals_for_token(db: Session, token: str) -> ShopTrustSignals | None:
@@ -90,7 +104,7 @@ def get_shop_trust_signals_for_token(db: Session, token: str) -> ShopTrustSignal
     snapshot = get_current_snapshot(db)
     disabled = get_disabled_source_platforms()
     key = _cache_key(db, token, snapshot, disabled)
-    cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl(), db=db)
+    cached, _ = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl(), db=db)
     if cached is not None:
         return cached
     conditions = [Shop.token == token, Shop.is_visible.is_(True)]
@@ -99,10 +113,7 @@ def get_shop_trust_signals_for_token(db: Session, token: str) -> ShopTrustSignal
     shop = db.scalar(select(Shop).where(*conditions))
     if shop is None:
         return None
-    signals = compute_shop_trust_signals(db, shop, snapshot=snapshot)
-    if _cache_ttl() > 0:
-        _shop_signals_cache.put(key, signals, expected_generation=generation)
-    return signals
+    return get_shop_trust_signals(db, shop, snapshot=snapshot)
 
 
 def _eligible_offer_conditions(shop_id: int) -> list:
@@ -116,7 +127,7 @@ def _eligible_offer_conditions(shop_id: int) -> list:
         Offer.shop_id == shop_id,
         Offer.active.is_(True),
         Offer.approved.is_(True),
-        or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),
+        _not_hidden(),
         Offer.product_id.is_not(None),
         or_(Offer.price.is_(None), Offer.price > 0),
         Product.is_visible.is_(True),

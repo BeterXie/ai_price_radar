@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 from fastapi.routing import APIRoute
-from sqlalchemy import Text, and_, cast, false, func, literal, or_, select, text, tuple_, update
+from sqlalchemy import JSON, Text, and_, cast, false, func, literal, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session, contains_eager
 
 from ..core.config import get_settings
@@ -50,7 +50,10 @@ from ..schemas import (
     RelayPelicanArtworkOut,
     RelayStationListOut,
     CatalogResponse,
+    CatalogSitemap,
     CatalogSnapshotPublic,
+    SitemapProduct,
+    SitemapSource,
     GroupOffersResponse,
     MetaResponse,
     SiteNoticeOut,
@@ -98,7 +101,10 @@ from ..services.weekly_reports import WEEK_PATTERN, get_weekly_report, list_week
 from ..services.auth import get_session_by_token, settle_session_activity
 from ..services.catalog import (
     OfferFilters,
+    _as_utc,
     _base_public_offer_query,
+    _fresh_cutoff,
+    _not_hidden,
     begin_catalog_read,
     clear_click_read_caches,
     get_product_card_page,
@@ -132,6 +138,7 @@ from ..services.source_platform import (
     kmdian_identity,
     public_https_url_or_empty,
     source_platform_group,
+    source_platform_filter_values,
     source_platform_label,
     public_source_platform_column,
     workflow_status,
@@ -365,6 +372,59 @@ def snapshot(db: Session = Depends(_catalog_db)) -> CatalogSnapshotPublic:
         id=current.id if current else None,
         published_at=current.published_at if current else None,
     )
+
+
+@router.get("/catalog/sitemap", response_model=CatalogSitemap)
+def catalog_sitemap(db: Session = Depends(_catalog_db)) -> CatalogSitemap:
+    """Resolve all product and source URLs from one public snapshot, without pricing cards."""
+    current = get_current_snapshot(db)
+    if current is None:
+        return CatalogSitemap(snapshot_id=None, snapshot_at=None, items=[], shop_tokens=[])
+    cutoff = _fresh_cutoff()
+    key = ("sitemap", current.id, frozenset(get_disabled_source_platforms()))
+    cached, generation = get_cached_meta(db, key)
+    if cached is not None and cached[0] >= cutoff:
+        return cached[1]
+
+    source = public_source_platform_column(Shop.platform, Shop.source_url)
+    collect = func.json_agg if db.get_bind().dialect.name == "postgresql" else func.json_group_array
+    rows = (
+        _base_public_offer_query(db, include_details=False, join_raw_product=False, snapshot=current, cutoff=cutoff)
+        .join(Product, Offer.product_id == Product.id)
+        .where(Product.is_visible.is_(True))
+        .with_only_columns(
+            Product.slug, Product.platform, source, func.count(), func.max(Offer.observed_at),
+            func.min(Offer.observed_at), collect(Shop.token.distinct(), type_=JSON),
+        )
+        .group_by(Product.slug, Product.platform, source)
+        .order_by(Product.slug)
+    )
+    products: dict[str, SitemapProduct] = {}
+    oldest = None
+    shop_tokens: set[str] = set()
+    for slug, brand, platform, count, latest, first, tokens in db.execute(rows):
+        shop_tokens.update(tokens)
+        oldest = min(oldest or first, first)
+        if slug not in products:
+            products[slug] = SitemapProduct(slug=slug, brand=brand, last_updated_at=latest)
+        product = products[slug]
+        product.last_updated_at = max(product.last_updated_at, latest)
+        group = source_platform_group(platform)
+        if group not in SOURCE_PLATFORM_GROUP_LABELS or platform not in source_platform_filter_values(group):
+            continue
+        # Several independent connectors can contribute to one indexable page.
+        if group in product.sources:
+            previous = product.sources[group]
+            count += previous.offer_count
+            latest = max(latest, previous.last_updated_at)
+        product.sources[group] = SitemapSource(offer_count=count, last_updated_at=latest)
+    result = CatalogSitemap(
+        snapshot_id=current.id, snapshot_at=current.published_at, items=list(products.values()),
+        shop_tokens=sorted(shop_tokens),
+    )
+    if oldest is not None:
+        put_cached_meta(db, key, (_as_utc(oldest), result), generation=generation)
+    return result
 
 
 @router.get("/catalog/activity", response_model=CatalogActivityResponse)
@@ -857,7 +917,7 @@ def meta(db: Session = Depends(_catalog_db)) -> MetaResponse:
     offer_conditions = [
         Offer.active.is_(True),
         Offer.approved.is_(True),
-        (Offer.hidden_reason.is_(None) | (func.trim(Offer.hidden_reason) == "")),
+        _not_hidden(),
         (Offer.price.is_(None) | (Offer.price > 0)),
         Shop.is_visible.is_(True),
         Product.is_visible.is_(True),
@@ -1032,7 +1092,7 @@ def watch_feed(
         max_length=1000,
         description="逗号分隔的关注目标，格式为 product-slug[:目标价]，例如 chatgpt-plus:16",
     ),
-    db: Session = Depends(get_db),
+    db: Session = Depends(_catalog_db),
 ) -> Response:
     parsed = _watch_targets(targets)
     if not parsed:
@@ -1040,11 +1100,12 @@ def watch_feed(
     now = datetime.now(timezone.utc)
     entries: list[str] = []
     latest: datetime | None = None
+    slugs = tuple(dict.fromkeys(slug for slug, _ in parsed))
+    cards = {card.slug: card for card in list_product_cards(db, product_slugs=slugs)}
     for slug, threshold in parsed:
-        cards = list_product_cards(db, product_slug=slug, sort="quality")
-        if not cards:
+        card = cards.get(slug)
+        if card is None:
             continue
-        card = cards[0]
         updated = card.last_updated_at or now
         updated = updated if updated.tzinfo is not None else updated.replace(tzinfo=timezone.utc)
         latest = updated if latest is None else max(latest, updated)

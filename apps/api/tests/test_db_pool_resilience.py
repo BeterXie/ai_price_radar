@@ -366,6 +366,89 @@ def test_bulk_group_pages_and_shop_lists_leave_room_for_interactive_reads(monkey
     asyncio.run(scenario())
 
 
+def test_cached_shop_pages_can_send_concurrently_without_blocking_other_shops(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        entered = []
+        release = asyncio.Event()
+
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["query_string"] == b"offer_offset=60":
+                await release.wait()
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(shop, query):
+            await guard({"type": "http", "path": "/api/v1/shops/" + shop, "query_string": query}, None, None)
+
+        first = asyncio.create_task(request("store", b"offer_offset=60"))
+        await asyncio.sleep(0)
+        second = asyncio.create_task(request("store", b"offer_offset=90"))
+        await asyncio.sleep(0)
+        await asyncio.wait_for(request("elsewhere", b"offer_offset=30"), 1)
+        assert entered == [b"offer_offset=60", b"offer_offset=90", b"offer_offset=30"]
+        release.set()
+        await asyncio.gather(first, second)
+        assert guard._gate().pending == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("limit,occupied_slots", [(24, 3), (6, 1)])
+def test_parallel_exports_and_detail_reads_cannot_queue_a_search_behind_them(monkeypatch, limit, occupied_slots):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", limit)
+
+    async def scenario():
+        release = asyncio.Event()
+        occupied = asyncio.Event()
+        entered = []
+
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if len(entered) == occupied_slots:
+                occupied.set()
+            if scope["query_string"] not in (b"q=gpt", b"source_platform=kmdian", b"source_platform=ldxp&sort=quality&limit=100"):
+                await release.wait()
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(path, query):
+            await guard({"type": "http", "method": "GET", "path": path, "query_string": query}, None, None)
+
+        route = "/api/v1/catalog/groups"
+        work = [
+            asyncio.create_task(request(route, b"limit=100&product=a")),
+            asyncio.create_task(request("/api/v1/products/b/groups", b"limit=100")),
+            asyncio.create_task(request("/api/v1/catalog/sitemap", b"")),
+        ]
+        await asyncio.wait_for(occupied.wait(), 1)
+        queued = [asyncio.create_task(request("/api/v1/products/c", b"comparable=true")),
+                  asyncio.create_task(request("/api/v1/meta", b""))]
+        await asyncio.sleep(0)
+        assert len(entered) == occupied_slots and guard._gate().page_pending == 5
+        await asyncio.wait_for(request(route, b"q=gpt"), 1)
+        await asyncio.wait_for(request("/api/v1/products/c", b"source_platform=kmdian"), 1)
+        await asyncio.wait_for(request("/api/v1/products", b"source_platform=ldxp&sort=quality&limit=100"), 1)
+        assert entered[occupied_slots:] == [b"q=gpt", b"source_platform=kmdian", b"source_platform=ldxp&sort=quality&limit=100"]
+        for task in queued:
+            task.cancel()
+        release.set()
+        await asyncio.gather(*work)
+        for task in queued:
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert guard._gate().pending == guard._gate().page_pending == 0
+        assert not guard._gate().background_reads.locked()
+
+    asyncio.run(scenario())
+
+
 def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkeypatch):
     import asyncio
     from app.main import _PublicConcurrencyGuardMiddleware
@@ -386,12 +469,12 @@ def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkey
 
         guard = _PublicConcurrencyGuardMiddleware(handler)
 
-        async def request(url):
+        async def request(url, query=b""):
             result = []
             async def send(message):
                 if message["type"] == "http.response.start":
                     result.append(message["status"])
-            await guard({"type": "http", "path": url}, None, send)
+            await guard({"type": "http", "path": url, "query_string": query}, None, send)
             return result[0]
 
         first = asyncio.create_task(request(path))
@@ -399,6 +482,10 @@ def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkey
         queued = [asyncio.create_task(request(path)) for _ in range(7)]
         await asyncio.sleep(0)
         assert await request(path) == 503
+        assert await request("/api/v1/products/background") == 503
+        assert await request("/api/v1/products", b"source_platform=kmdian&limit=100") == 503
+        assert await request("/api/v1/products/background/groups", b"limit=100") == 503
+        assert await request("/api/v1/catalog/sitemap") == 503
         assert await request("/api/v1/catalog/groups") == 200
         first.cancel()
         await asyncio.gather(first, return_exceptions=True)
@@ -420,6 +507,33 @@ def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkey
         finally:
             for _ in range(4):
                 gate.sem.release()
+
+    asyncio.run(scenario())
+
+
+def test_description_searches_have_a_separate_budget(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 24)
+
+    async def scenario():
+        release = asyncio.Event()
+        entered = []
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["query_string"].startswith(b"q="):
+                await release.wait()
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(query):
+            await guard({"type": "http", "path": "/api/v1/catalog/groups",
+                         "query_string": query}, None, None)
+        searches = [asyncio.create_task(request(f"q=term{i}".encode())) for i in range(4)]
+        await asyncio.sleep(0)
+        await asyncio.wait_for(request(b"source_platform=kmdian"), 1)
+        assert entered == [b"q=term0", b"q=term1", b"source_platform=kmdian"]
+        release.set()
+        await asyncio.gather(*searches)
+        assert len(entered) == 5 and not guard._gate().search_reads.locked()
 
     asyncio.run(scenario())
 
@@ -517,8 +631,10 @@ def test_time_filtered_product_card_pages_recheck_availability(monkeypatch, fiel
     with _sqlite_session() as db:
         calls = []
         totals = iter([1, 0])
-        monkeypatch.setattr(catalog, "count_product_cards", lambda *_a, **_kw: next(totals))
-        monkeypatch.setattr(catalog, "list_product_cards", lambda *_a, **_kw: calls.append(1) or [])
+        def load(*_args, **_kwargs):
+            calls.append(1)
+            return [], next(totals)
+        monkeypatch.setattr(catalog, "_load_product_cards", load)
         opts = dict(sort="price", offset=0, limit=1, snapshot_id=1,
                     filters=catalog.OfferFilters(**{field: True if field == "in_stock" else 3}))
         assert catalog.get_product_card_page(db, **opts)[1] == 1

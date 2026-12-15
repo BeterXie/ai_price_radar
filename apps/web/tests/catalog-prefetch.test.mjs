@@ -5,6 +5,7 @@ import SourcePage from "../app/sources/[source]/page.tsx";
 import SourcesPage from "../app/sources/page.tsx";
 import ShopsPage from "../app/shops/page.tsx";
 import ShopPage from "../app/shops/[token]/page.tsx";
+import { PaginationNav } from "../components/pagination-nav.tsx";
 import { generateMetadata as brandMetadata } from "../app/brands/[slug]/page.tsx";
 
 function links(node) {
@@ -14,6 +15,13 @@ function links(node) {
     ...[node.props?.children].flat(Infinity).flatMap(links),
   ];
 }
+
+test("shop pagination keeps both links without preloading adjacent price histories", () => {
+  const nav = PaginationNav({ page: 2, totalPages: 4, hrefForPage: (n) => "/shops/demo?page=" + n });
+  assert.deepEqual(links(nav).map(({ href, prefetch }) => [href, prefetch]), [
+    ["/shops/demo?page=1", false], ["/shops/demo?page=3", false],
+  ]);
+});
 
 test("source and shop lists keep crawlable URLs without preloading every quote page", async (context) => {
   const product = { slug: "chatgpt-plus", display_name: "ChatGPT Plus", offer_count: 10 };

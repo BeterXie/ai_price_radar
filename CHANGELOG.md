@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.155] - 2026-12-15
+
+- Generate sitemap entries and source-specific counts from one snapshot query. Keep product URLs, source thresholds and last modification dates.
+- Aggregate price samples and card totals in the database, reuse interleaved product rankings within the same row budget, and leave capacity for searches and source filters during bulk reads.
+- Page large shops before reading merchant data and share the first history calculation across simultaneous requests for the same shop.
+
 ## [3.9.154] - 2026-12-15
 
 - Halve the KMDian mobile catalog banner with a compact two-column layout. Keep the disclosure and promotion visible and use the original CTA on wider screens.
