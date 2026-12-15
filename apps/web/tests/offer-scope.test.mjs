@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { filterValues, offerQuery } from "../components/product-workspace.tsx";
 import { OfferScopeControls } from "../components/offer-scope-controls.tsx";
 import { hasNarrowingFilters, ProductCatalogPage } from "../components/product-catalog-page.tsx";
+import { scheduleCatalogRecovery } from "../components/catalog-timeout-recovery.tsx";
 import { BRAND_TABS, PRODUCT_TABS, ALL_PRODUCTS } from "../lib/catalog.ts";
 import { buildSearchHref } from "../lib/search.ts";
 import RelaysPage from "../app/relays/page.tsx";
@@ -350,9 +351,101 @@ test("catalog failure retry retains the complete current scope", async (context)
   const nodes = catalogDescendants(await ProductCatalogPage({ rawParams: widenedCatalogScope }));
   const alert = nodes.find((node) => node.props?.role === "alert");
   assert.ok(alert, "catalog failure must expose an error state");
+  assert.ok(!nodes.some((node) => node.type?.name === "CatalogTimeoutRecovery"));
   const retryLink = catalogLink(catalogDescendants(alert), (url) => url.pathname === "/brands/claude");
   const { brand, ...scope } = widenedCatalogScope;
   assertCatalogScope(retryLink, scope);
+});
+
+test("catalog recovery waits for visibility, refreshes once and cancels on navigation", () => {
+  const original = { window: globalThis.window, document: globalThis.document };
+  const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  let timer;
+  const location = { pathname: "/products", search: "?q=Plus&source_platform=16688" };
+  const browser = Object.assign(new EventTarget(), {
+    location,
+    setTimeout(fn) { timer = fn; return 1; },
+    clearTimeout() { timer = null; },
+  });
+  globalThis.window = browser;
+  globalThis.document = page;
+  let attempts = 0;
+  const schedule = () => scheduleCatalogRecovery(() => { attempts += 1; });
+  try {
+    const cleanup = schedule();
+    timer();
+    assert.equal(attempts, 0);
+    location.hash = "#page-content";
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+    page.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(attempts, 1);
+    cleanup();
+    const unmount = schedule();
+    const unmounted = timer;
+    unmount();
+    assert.equal(timer, null);
+    unmounted();
+    assert.equal(attempts, 1);
+    for (const [kind, selector] of [["click", "a[href]"], ["click", ".search-clear"], ["submit", ""], ["change", "select[name=sort]"]]) {
+      page.closest = (key) => key === selector ? { getAttribute: (attr) => attr === "href" ? "/products" : null } : null;
+      page.matches = (key) => key === selector;
+      const cancel = schedule();
+      const stale = timer;
+      page.dispatchEvent(new Event(kind));
+      stale();
+      assert.equal(attempts, 1, kind);
+      cancel();
+    }
+    schedule();
+    location.search = "?q=Plus";
+    timer();
+    assert.equal(attempts, 1);
+    page.closest = () => null;
+    page.matches = () => false;
+    schedule();
+    page.dispatchEvent(new Event("click"));
+    page.dispatchEvent(new Event("change"));
+    timer();
+    assert.equal(attempts, 2);
+  } finally {
+    for (const [k, v] of Object.entries(original)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
+test("only a timed-out catalog can recover without user input; empty filters stay empty", async (context) => {
+  let failure = "TimeoutError";
+  const reads = [];
+  context.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url).includes("/meta")) return Response.json(mockCatalogMetadata());
+    if (String(url).includes("/catalog/groups")) reads.push(new URL(url).searchParams);
+    if (String(url).includes("/catalog/groups") && failure) {
+      if (typeof failure === "number") return new Response(null, { status: failure });
+      throw new DOMException("read failed", failure);
+    }
+    return Response.json({ items: [], total: 0, snapshot_id: 12 });
+  });
+  const rawParams = { source_platform: "16688", q: "Plus", comparable: "true" };
+  const pending = catalogDescendants(await ProductCatalogPage({ rawParams }));
+  assert.equal(reads.length, 1);
+  assert.equal(pending.filter((node) => node.type?.name === "CatalogTimeoutRecovery").length, 1);
+  for (failure of ["AbortError", 422, 429]) {
+    reads.length = 0;
+    const failed = catalogDescendants(await ProductCatalogPage({ rawParams }));
+    assert.equal(reads.length, 1);
+    assert.ok(failed.some((node) => node.props?.role === "alert"));
+    assert.ok(!failed.some((node) => node.type?.name === "CatalogTimeoutRecovery"));
+  }
+  failure = null;
+  reads.length = 0;
+  const empty = catalogDescendants(await ProductCatalogPage({ rawParams }));
+  assert.equal(reads.length, 1);
+  for (const [key, value] of Object.entries(rawParams)) assert.equal(reads[0].get(key), value);
+  assert.ok(empty.some((node) => node.props?.className === "catalog-empty"));
+  assert.ok(!empty.some((node) => node.type?.name === "CatalogTimeoutRecovery" || node.props?.role === "alert"));
 });
 
 test("empty brand catalog keeps its brand when opening related offers", async (context) => {

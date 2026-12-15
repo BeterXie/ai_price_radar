@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.157] - 2026-12-16
+
+- Filter by the shop connector directly so the database can estimate source sizes during searches. Handle the shared LDXP and Yunmao connector explicitly and keep platform identities unchanged.
+- Skip lowercasing long descriptions for plain Chinese and numeric terms. After a catalog read timeout, retry the same visible filter once and keep the manual retry link.
+
 ## [3.9.156] - 2026-12-16
 
 - Share the filtered search ranking across pages of the same snapshot. Recheck freshness and confirmed stock independently, preserve matching snippets, and avoid expanding long descriptions for terms already matched in the title.

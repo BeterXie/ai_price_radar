@@ -62,14 +62,22 @@ export async function apiFetch<T>(path: string, retries = 1, init?: RequestInit,
       const retryAfter = Number(response.headers?.get("retry-after"));
       if (Number.isFinite(retryAfter) && retryAfter > 0) delayMs = retryAfter * 1000;
       await response.body?.cancel();
-      if (!(response.status === 429 || response.status >= 500) ||
+      const retryable429 = response.status === 429 && path.split("?", 1)[0] !== "/api/v1/catalog/groups";
+      if (!(retryable429 || response.status >= 500) ||
           attempt >= maxRetries || delayMs >= expiresAt - Date.now()) {
         throw new ApiError(response.status, path);
       }
     } catch (error) {
-      if (error instanceof ApiError || attempt >= maxRetries || budget.aborted) throw error;
+      // Fetch may surface a generic AbortError while reading a response body.
+      // Preserve the actual deadline or caller cancellation reason.
+      budget.throwIfAborted();
+      if (error instanceof ApiError || attempt >= maxRetries ||
+          (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError"))) throw error;
     }
-    await delay(delayMs, undefined, { signal: budget });
+    await delay(delayMs, undefined, { signal: budget }).catch((error) => {
+      budget.throwIfAborted();
+      throw error;
+    });
   }
 }
 

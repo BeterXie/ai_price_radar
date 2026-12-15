@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
+import { CatalogTimeoutRecovery } from "@/components/catalog-timeout-recovery";
 import { BrandCatalogFrame } from "@/components/brand-catalog";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { notFound } from "next/navigation";
@@ -90,10 +91,12 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   if (activeBrand) catalogQuery.set("brand", activeBrand);
   if (searchQuery) catalogQuery.set("q", searchQuery);
   let catalogLoadFailed = false;
+  let catalogTimedOut = false;
   const [brandAds, initialCatalog, jevRelays, kmdianSponsor] = await Promise.all([
     isJevCatalog || kmdianSelected ? Promise.resolve<ContextualAds>({}) : getContextualAds(activeBrand, IS_PRIMARY_SITE ? (product ? "product_offers" : "catalog_top") : undefined),
-    product || isJevCatalog ? Promise.resolve(null) : getCatalogGroups(catalogQuery.toString()).catch(() => {
+    product || isJevCatalog ? Promise.resolve(null) : getCatalogGroups(catalogQuery.toString()).catch((error: unknown) => {
       catalogLoadFailed = true;
+      catalogTimedOut = error instanceof Error && error.name === "TimeoutError";
       return null;
     }),
     isJevCatalog ? getRelayStations().catch(() => null) : Promise.resolve(null),
@@ -298,7 +301,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
               ) : catalogLoadFailed ? (
                 <section className="catalog-empty" role="alert">
                   <h2>报价暂时无法加载</h2>
-                  <p>筛选条件已保留，请稍后重试。</p>
+                  {catalogTimedOut ? <CatalogTimeoutRecovery key={catalogQuery.toString()} /> : <p>筛选条件已保留，请稍后重试。</p>}
                   <Link prefetch={false} href={catalogHref(activeBrand)} className="button-primary">重新读取报价</Link>
                 </section>
               ) : null}

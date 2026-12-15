@@ -48,10 +48,9 @@ from .source_platform import (
     get_disabled_source_platforms,
     public_https_url_or_empty,
     public_source_platform,
-    public_source_platform_column,
+    source_platform_condition,
     source_kind,
     source_kind_label,
-    source_platform_filter_values,
     source_platform_label,
 )
 
@@ -754,10 +753,16 @@ def _search_term_conditions(term: str, variants: tuple[str, ...], *, db: Session
             brand_matches.append(compact_match(Product.platform))
     if term in _BRAND_SEARCH_ALIASES:
         brand_matches.append(Product.platform == _BRAND_SEARCH_ALIASES[term])
-    raw_title = or_(*(RawProduct.original_name.ilike(_literal_pattern(variant), escape="\\") for variant in variants))
+    # CJK and numeric searches have no case variants. PostgreSQL ILIKE would
+    # otherwise lowercase every long description even for a two-character term.
+    def contains(column, variant: str):
+        compare = column.like if re.fullmatch(r"[\u4e00-\u9fff0-9]+", variant) else column.ilike
+        return compare(_literal_pattern(variant), escape="\\")
+
+    raw_title = or_(*(contains(RawProduct.original_name, variant) for variant in variants))
     title_hit = or_(*(_title_hit_condition(variant) for variant in variants))
     description = or_(*(
-        RawProduct.description_text.ilike(_literal_pattern(variant), escape="\\")
+        contains(RawProduct.description_text, variant)
         for variant in variants
     ))
     if db is None:
@@ -899,7 +904,7 @@ def _apply_offer_filters(
     if apply_search and filters.search:
         stmt = _apply_search(stmt, filters.search, search_scope, db=db)
     if filters.source_platform:
-        stmt = stmt.where(public_source_platform_column(Shop.platform, Shop.source_url).in_(source_platform_filter_values(filters.source_platform)))
+        stmt = stmt.where(source_platform_condition(Shop.platform, Shop.source_url, filters.source_platform))
     if filters.delivery_type == "account":
         stmt = stmt.where(Offer.delivery_type.in_(("finished_account", "semi_finished_account")))
     elif filters.delivery_type:
@@ -1429,7 +1434,7 @@ def _public_history_conditions(*, currency: str = PRICE_CURRENCY, source_platfor
         OfferHistory.currency == currency,
     ]
     if source_platform:
-        conditions.append(public_source_platform_column(Shop.platform, Shop.source_url).in_(source_platform_filter_values(source_platform)))
+        conditions.append(source_platform_condition(Shop.platform, Shop.source_url, source_platform))
     disabled_platforms = get_disabled_source_platforms()
     if disabled_platforms:
         conditions.append(Shop.platform.notin_(disabled_platforms))
@@ -3035,7 +3040,7 @@ def list_public_shops(
     base = base.where(Offer.snapshot_id == snapshot.id if snapshot is not None else false())
 
     if platform_filter:
-        base = base.where(public_source_platform_column(Shop.platform, Shop.source_url).in_(source_platform_filter_values(platform_filter)))
+        base = base.where(source_platform_condition(Shop.platform, Shop.source_url, platform_filter))
 
     if q:
         normalized_q = _normalize_text_query(q)

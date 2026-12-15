@@ -36,6 +36,36 @@ def _offer(db: Session, *, snapshot: CatalogSnapshot, product: Product, shop: Sh
     ))
 
 
+def test_source_filter_matches_public_identity_and_uses_plain_connector_column():
+    from sqlalchemy import select
+    from sqlalchemy.dialects import postgresql
+    from app.services.source_platform import (
+        public_source_platform_column, source_platform_condition, source_platform_filter_values,
+    )
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        for i, (connector, url) in enumerate((
+            ("ldxp", "https://wzyp.cn/shop/1"), ("ldxp", " HTTPS://CATFK.COM/shop/test "),
+            ("ldxp", "https://catfk.com.example/shop/1"), ("yunmao", "https://catfk.com/shop/2"),
+            ("16688", "https://catfk.com/shop/3"), ("kmdian", "https://example.com"),
+            ("woocommerce", "https://example.com"), ("merchant_json", "https://example.com"),
+        )):
+            db.add(Shop(token=f"sample-{i}", name="Sample", platform=connector, source_url=url))
+        db.flush()
+        identity = public_source_platform_column(Shop.platform, Shop.source_url)
+        for key in ("16688", "kmdian", "ldxp", "yunmao", "independent", "merchant-feed", "unknown"):
+            expected = select(Shop.id).where(identity.in_(source_platform_filter_values(key)))
+            actual = select(Shop.id).where(source_platform_condition(Shop.platform, Shop.source_url, key))
+            assert set(db.scalars(actual)) == set(db.scalars(expected))
+            sql = str(actual.compile(dialect=postgresql.dialect()))
+            assert "CASE" not in sql
+            if key not in {"ldxp", "yunmao"}:
+                assert "shops.source_url" not in sql
+    engine.dispose()
+
+
 def test_sitemap_tracks_visibility_and_snapshot_without_loading_prices(monkeypatch):
     from sqlalchemy import event, update
     from app.routers.public import catalog_sitemap
