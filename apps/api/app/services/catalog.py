@@ -799,9 +799,16 @@ def _search_term_conditions(term: str, variants: tuple[str, ...], *, db: Session
         # With a product/shop OR or a short alias PostgreSQL must check the
         # candidate text. Lower each long description once for the whole set.
         # Keep standalone, indexable predicates on the existing trigram indexes.
-        patterns = array([_literal_pattern(v) for v in variants])
-        raw_title = func.lower(RawProduct.original_name).like(any_(patterns))
-        description = func.lower(RawProduct.description_text).like(any_(patterns))
+        plain = [v for v in variants if re.fullmatch(r"[\u4e00-\u9fff0-9]+", v)]
+        folded = [_literal_pattern(v) for v in variants if v not in plain]
+        def match_aliases(column):
+            clauses = [contains(column, v) for v in plain]
+            if folded:
+                clauses.append(func.lower(column).like(any_(array(folded))))
+            return or_(*clauses)
+
+        raw_title = match_aliases(RawProduct.original_name)
+        description = match_aliases(RawProduct.description_text)
     whens: list[tuple[Any, Any]] = []
     if name_hit is not None:
         whens.append((name_hit, case((title_hit, 0), else_=1)))

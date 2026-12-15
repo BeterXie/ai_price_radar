@@ -361,7 +361,7 @@ test("catalog recovery waits for visibility, refreshes once and cancels on navig
   const original = { window: globalThis.window, document: globalThis.document };
   const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
   let timer;
-  const location = { pathname: "/products", search: "?q=Plus&source_platform=16688" };
+  const location = { origin: "https://example.test", pathname: "/products", search: "?q=Plus&source_platform=16688" };
   const browser = Object.assign(new EventTarget(), {
     location,
     setTimeout(fn) { timer = fn; return 1; },
@@ -388,7 +388,7 @@ test("catalog recovery waits for visibility, refreshes once and cancels on navig
     unmounted();
     assert.equal(attempts, 1);
     for (const [kind, selector] of [["click", "a[href]"], ["click", ".search-clear"], ["submit", ""], ["change", "select[name=sort]"]]) {
-      page.closest = (key) => key === selector ? { getAttribute: (attr) => attr === "href" ? "/products" : null } : null;
+      page.closest = (key) => key === selector ? { pathname: "/products", search: "", hasAttribute: () => false } : null;
       page.matches = (key) => key === selector;
       const cancel = schedule();
       const stale = timer;
@@ -406,6 +406,14 @@ test("catalog recovery waits for visibility, refreshes once and cancels on navig
     schedule();
     page.dispatchEvent(new Event("click"));
     page.dispatchEvent(new Event("change"));
+    for (const link of [
+      { ...location, hash: "#section", hasAttribute: () => false },
+      { target: "separate", hasAttribute: () => false },
+      { hasAttribute: (attr) => attr === "download" },
+    ]) {
+      page.closest = (key) => key === "a[href]" ? link : null;
+      page.dispatchEvent(new Event("click"));
+    }
     timer();
     assert.equal(attempts, 2);
   } finally {

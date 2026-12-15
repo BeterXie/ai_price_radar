@@ -25,9 +25,11 @@ export function scheduleCatalogRecovery(refresh: () => void) {
   document.addEventListener("click", (event) => {
     const target = event.target as Element | null;
     if (target?.closest?.(".search-clear")) return cancel();
-    const link = target?.closest?.("a[href]");
-    if (link && !link.getAttribute("href")?.startsWith("#") && link.getAttribute("target") !== "_blank"
-        && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) cancel();
+    const link = target?.closest?.<HTMLAnchorElement>("a[href]");
+    if (!link || link.hasAttribute("download") || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (link.target && !["_self", "_top", "_parent"].includes(link.target.toLowerCase())) return;
+    if (link.origin === window.location.origin && link.pathname === pathname && link.search === search && link.hash) return;
+    cancel();
   }, options);
   document.addEventListener("submit", cancel, options);
   document.addEventListener("change", (event) => {
