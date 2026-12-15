@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.150] - 2026-12-15
+
+- Keep discovery submissions within the 100-candidate API limit. Isolate rejected URLs on HTTP 422, record partial results and fail the job on incomplete delivery or persistent transport problems.
+
 ## [3.9.149] - 2026-12-15
 
 - Start hourly HTTP scans on the hour and browser inventory at half past. Coalesce missed runs and keep one active batch per lane.

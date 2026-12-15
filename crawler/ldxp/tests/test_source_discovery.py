@@ -9,6 +9,7 @@ import pytest
 import requests
 
 from ldxp_crawler.source_discovery import (
+    DiscoveredCandidate,
     DiscoveryBridge,
     DiscoveryBridgeError,
     DiscoveryBudget,
@@ -18,6 +19,7 @@ from ldxp_crawler.source_discovery import (
     platform_hint_for_candidate,
 )
 from ldxp_crawler.source_discovery.bing import BingAdapter, extract_bing_result_urls
+from ldxp_crawler.source_discovery.bridge import RejectedCandidates
 from ldxp_crawler.source_discovery.commoncrawl import CommonCrawlAdapter
 from ldxp_crawler.source_discovery.github import GitHubAdapter, normalize_github_homepage
 from ldxp_crawler.source_discovery.keywords import all_keywords, bing_16688_queries, bing_woocommerce_queries
@@ -554,6 +556,90 @@ def test_runner_retries_a_failed_batch_without_dropping_candidates():
     assert bridge.batch_attempts == 2
     assert stats.new_candidate_count == 1
     assert len(bridge.upserts) == 1
+
+
+class ManyCandidates:
+    name = "bing"
+
+    def __init__(self, size=227):
+        self.size = size
+
+    def discover(self, *, keywords, budget):
+        for i in range(self.size):
+            yield DiscoveredCandidate(f"https://shop.example.com/{i}", "bing:" + "q" * 120, matched_query="a" * 350)
+        yield DiscoveredCandidate("https://shop.example.com/" + "x" * 2001, "bing")
+
+
+def test_rejected_candidate_does_not_poison_the_current_or_next_batch():
+    invalid = set(range(102, 190, 2))
+    class Bridge(FakeBridge):
+        def batch_upsert(self, items):
+            assert 1 <= len(items) <= 100
+            assert all(len(row["discovered_by"]) == 100 and len(row["matched_query"]) == 300 for row in items)
+            indices = {i for i, row in enumerate(items) if int(row["discovered_url"].rsplit("/", 1)[-1]) in invalid}
+            if indices:
+                raise RejectedCandidates(indices)
+            return super().batch_upsert(items)
+
+    bridge = Bridge()
+    stats = make_runner(bridge, [ManyCandidates()]).run()
+    accepted = [i["discovered_url"] for batch in bridge.upserts for i in batch]
+    assert accepted == [f"https://shop.example.com/{i}" for i in range(227) if i not in invalid]
+    assert stats.new_candidate_count == 227 - len(invalid)
+    assert stats.failure_stats == {"candidate_rejected": len(invalid), "normalize": 1}
+    assert bridge.finished[0]["status"] == "partial"
+
+
+def test_first_batch_all_rejected_then_duplicates_still_count_as_delivered():
+    class Bridge(FakeBridge):
+        def batch_upsert(self, items):
+            if items[0]["discovered_url"].endswith("/0"):
+                raise RejectedCandidates(set(range(len(items))))
+            return [{"is_new": False} for _ in items]
+
+    stats = make_runner(Bridge(), [ManyCandidates()]).run()
+    assert stats.failure_stats == {"candidate_rejected": 100, "normalize": 1}
+    assert stats.duplicate_count == 127
+    assert stats.new_candidate_count == 0
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_repeated_failures_are_bounded_and_reported_as_batch_failures(rejected):
+    attempts = []
+
+    class Bridge(FakeBridge):
+        def batch_upsert(self, items):
+            attempts.append(len(items))
+            if rejected:
+                raise RejectedCandidates(set(range(len(items))))
+            raise DiscoveryBridgeError("API failure")
+
+    stats = make_runner(Bridge(), [ManyCandidates()]).run()
+    assert stats.failure_stats["batch_upsert"] > 0
+    assert attempts == ([100, 100, 27] if rejected else [100, 100, 100, 100, 27, 27])
+
+
+def test_bridge_surfaces_validation_status_and_rejects_short_success(monkeypatch):
+    import io
+    from urllib.error import HTTPError
+    from urllib import request
+
+    bridge = DiscoveryBridge("https://gateway.example/", "test-only")
+    body = {"detail": {"invalid_candidate_indices": [0]}}
+    def invalid(*_args, **_kwargs):
+        raise HTTPError("https://gateway.example/", 422, "invalid", {}, io.BytesIO(json.dumps(body).encode()))
+    monkeypatch.setattr(request, "urlopen", invalid)
+    with pytest.raises(RejectedCandidates) as ex:
+        bridge.batch_upsert([{}])
+    assert ex.value.indices == {0}
+    for detail in ("unknown error", [], {"invalid_candidate_indices": [1]}, {"invalid_candidate_indices": [True]}):
+        body["detail"] = detail
+        with pytest.raises(DiscoveryBridgeError, match="HTTP 422") as ex:
+            bridge.batch_upsert([{}])
+        assert not isinstance(ex.value, RejectedCandidates)
+    monkeypatch.setattr(bridge, "_request", lambda *_: {"items": []})
+    with pytest.raises(DiscoveryBridgeError, match="incomplete"):
+        bridge.batch_upsert([{}])
 
 
 def test_runner_survives_run_create_failure():
