@@ -225,7 +225,7 @@ test("KMDian takes the first platform position and exclusively sponsors its own 
   const campaign = {
     id: 13, placement: "shop_submit", sponsor_name: "卡密小店", title: "专业数字卡密自动交易服务",
     description: "专属费率\n新商户权益", link_url: "https://m.kmdian.com/register?ref=PRICEMEMORY",
-    image_url: "/sponsors/kmdian.svg", cta_text: "立即注册",
+    image_url: "/sponsors/kmdian.svg", cta_text: "立即注册 · 免费获得流量曝光",
   };
   const other = { ...campaign, id: 14, sponsor_name: "Other", title: "Another campaign", link_url: "https://notkmdian.com/" };
   const meta = mockCatalogMetadata();
@@ -279,10 +279,13 @@ test("KMDian takes the first platform position and exclusively sponsors its own 
     const cta = contents.find((node) => node.props?.className === "sponsor-cta");
     assert.equal(cta.props.id, campaign.id);
     assert.equal(cta.props.href, campaign.link_url);
-    assert.equal(cta.props.children[0], campaign.cta_text);
+    assert.equal(cta.props.ariaLabel, `${campaign.cta_text} · ${campaign.sponsor_name}`);
+    assert.equal(contents.find((node) => node.props?.className === "sponsor-cta-full").props.children, campaign.cta_text);
+    assert.equal(contents.find((node) => node.props?.className === "sponsor-cta-short").props.children, "立即注册");
     assert.ok(contents.some((node) => node.props?.className === "sponsor-disclosure" && node.props.children === "赞助"));
     const html = renderToStaticMarkup(header);
     assert.match(html, /sponsor-intake/);
+    assert.match(html, /专属费率<span class="sponsor-extra">\s*新商户权益/);
     assert.match(html, /data-ad-id="13"/);
     assert.match(html, /ref=PRICEMEMORY/);
     assert.match(html, /nofollow sponsored/);

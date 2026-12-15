@@ -186,11 +186,37 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
   .catalog-kmdian-sponsor .sponsor-name { font-size: 16px; }
   .catalog-kmdian-sponsor :is(.sponsor-logo, .sponsor-logo img) { width: 32px; height: 32px; }
 }
-@container (max-width: 460px) {
-  .catalog-kmdian-sponsor .sponsor-intake { grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 12px 14px; }
-  .catalog-kmdian-sponsor .sponsor-cta { grid-area: auto; width: 100%; min-height: 42px; }
-  .catalog-kmdian-sponsor .sponsor-copy h3 { font-size: 15px; }
-  .catalog-kmdian-sponsor .sponsor-copy p { font-size: 12px; text-wrap: balance; }
+.catalog-kmdian-sponsor .sponsor-cta-short { display: none; }
+@container (max-width: 700px) {
+  .catalog-kmdian-sponsor .sponsor-intake {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 10px;
+    padding: 9px 12px;
+    border-radius: 10px;
+  }
+  .catalog-kmdian-sponsor .sponsor-identity { gap: 7px; }
+  .catalog-kmdian-sponsor :is(.sponsor-logo, .sponsor-logo img) { width: 24px; height: 24px; }
+  .catalog-kmdian-sponsor .sponsor-name { font-size: 15px; line-height: 22px; }
+  .catalog-kmdian-sponsor .sponsor-disclosure { padding: 1px 5px; line-height: 14px; }
+  .catalog-kmdian-sponsor .sponsor-copy { display: contents; }
+  .catalog-kmdian-sponsor .sponsor-copy h3 { grid-area: 2 / 1; font-size: 13px; line-height: 19px; min-width: 0; }
+  .catalog-kmdian-sponsor .sponsor-copy h3 a { display: block; }
+  .catalog-kmdian-sponsor .sponsor-copy h3 a:has(.sponsor-rate) { display: flex; gap: 4px; }
+  .catalog-kmdian-sponsor .sponsor-rate { flex: none; color: inherit; }
+  .catalog-kmdian-sponsor .sponsor-copy p { grid-area: 3 / 1 / 4 / -1; margin-top: 0; font-size: 12px; line-height: 18px; }
+  .catalog-kmdian-sponsor :is(.sponsor-name, .sponsor-title-text, .sponsor-copy h3 a, .sponsor-copy p) {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .catalog-kmdian-sponsor .sponsor-cta { grid-area: 1 / 2 / 3 / 3; gap: 4px; padding: 7px 11px; min-height: 40px; font-size: 13px; }
+  .catalog-kmdian-sponsor :is(.sponsor-cta-full, .sponsor-extra) { display: none; }
+  .catalog-kmdian-sponsor .sponsor-cta-short { display: inline; }
+}
+@container (max-width: 320px) {
+  .catalog-kmdian-sponsor .sponsor-intake { padding-inline: 9px; column-gap: 6px; }
+  .catalog-kmdian-sponsor .sponsor-cta { padding-inline: 7px; font-size: 12px; }
 }
 .directory-sponsor { flex: 1 1 100%; min-width: 0; max-width: none; container-type: inline-size; }
 .directory-sponsor.sponsor-group { gap: 12px; }

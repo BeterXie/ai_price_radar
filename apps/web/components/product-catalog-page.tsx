@@ -190,7 +190,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
       {sourceNavigation}
       {kmdianSponsor ? (
         <aside className="directory-sponsor catalog-kmdian-sponsor" aria-label="卡密小店赞助" data-placement={kmdianSponsor.placement}>
-          <SponsorCard item={kmdianSponsor} variant="intake" />
+          <SponsorCard item={kmdianSponsor} variant="intake" shortCta={kmdianSponsor.cta_text?.startsWith("立即注册") ? "立即注册" : "了解详情"} />
         </aside>
       ) : sponsor && <SponsorGroup items={sponsor} className="directory-sponsor directory-sponsor-desktop" />}
     </div>

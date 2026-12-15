@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.154] - 2026-12-15
+
+- Halve the KMDian mobile catalog banner with a compact two-column layout. Keep the disclosure and promotion visible and use the original CTA on wider screens.
+
 ## [3.9.153] - 2026-12-15
 
 - Place KMDian first among source platforms, with a small logo and the standard selection underline. Show its live intake campaign below the rail when selected, preserving attribution and the sponsorship disclosure on the card.
