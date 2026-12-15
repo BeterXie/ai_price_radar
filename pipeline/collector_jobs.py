@@ -217,6 +217,7 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
         db.rollback()
         from common import publication_lock
         from export_snapshot import DEFAULT_OUTPUT_DIR, export_public_snapshot
+        from app.services.snapshot_catalog import read_public_snapshot
         from export_alerts import export_snapshot_alerts, _encoded_report
         with publication_lock(db):
             if _current_snapshot_id(db) == snapshot_id:
@@ -229,8 +230,10 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                         return
                     from app.services.alert_reports import build_alert_report, public_offer_prices
                     baseline = job.result_summary.get('public_baseline_snapshot_id')
-                    previous = json.loads((DEFAULT_OUTPUT_DIR / 'v1' / 'snapshots' / f'{baseline}.json').read_text(encoding='utf-8')) if baseline is not None else None
-                    reports.append(build_alert_report(snapshot, [], previous_prices=public_offer_prices(previous) if previous else {}, compare_all=True))
+                    previous_prices = public_offer_prices(read_public_snapshot(
+                        DEFAULT_OUTPUT_DIR / 'v1' / 'snapshots' / f'{baseline}.json'
+                    )) if baseline is not None else {}
+                    reports.append(build_alert_report(snapshot, [], previous_prices=previous_prices, compare_all=True))
                     _encoded_report(reports[-1])
                 export_public_snapshot(db, snapshot_id, before_publish=before_publish)
                 export_snapshot_alerts(db, snapshot_id, [], output_dir=DEFAULT_OUTPUT_DIR, prepared_report=reports[0])

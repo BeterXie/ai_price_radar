@@ -2394,36 +2394,56 @@ def get_product_offer_page(
     ordering = _offer_ordering(
         filters.sort, match_rank_expr, stock_cutoff=stock_cutoff, popularity_expr=_popularity_sql(popularity),
     )
-    # One SQL statement keeps prices and details in the same read view even
-    # when publication moves offers to a new snapshot. Only page rows join
-    # lightweight scalar metadata; large raw_json blobs are deferred.
+    # Rank narrow rows once. Both the page and its market medians must see the
+    # same publication, but only the page should cross the database connection.
     ranked = scope.with_only_columns(
         Offer.id.label("quote_id"),
-        Offer.product_id, Offer.delivery_type, Offer.currency,
-        Offer.stock_status, Offer.observed_at, Offer.price, Offer.is_comparable,
+        func.coalesce(func.nullif(Offer.delivery_type, ""), "unknown").label("delivery"),
+        func.coalesce(func.nullif(Offer.currency, ""), PRICE_CURRENCY).label("currency"),
+        case((and_(_available_sql(stock_cutoff), Offer.is_comparable.is_(True), Offer.price > 0),
+              Offer.price)).label("comparable_price"),
         func.row_number().over(order_by=ordering).label("position"),
         maintain_column_froms=True,
-    ).subquery("ranked_offer_prices")
+    ).cte("ranked_offer_prices")
+    peers = (ranked.c.delivery, ranked.c.currency)
+    prices = (
+        select(
+            *peers,
+            ranked.c.comparable_price.label("price"),
+            func.row_number().over(partition_by=peers, order_by=ranked.c.comparable_price).label("pos"),
+            func.count().over(partition_by=peers).label("total"),
+        )
+        .where(ranked.c.comparable_price.is_not(None))
+        .subquery()
+    )
+    # The middle one or two prices, including half-cent medians, as in get_offer_detail.
+    medians = (
+        select(prices.c.delivery, prices.c.currency,
+               cast(func.avg(prices.c.price), Numeric(13, 3)).label("median_price"))
+        .where(prices.c.pos * 2 >= prices.c.total, prices.c.pos * 2 <= prices.c.total + 2)
+        .group_by(prices.c.delivery, prices.c.currency)
+        .subquery()
+    )
     page = (
-        select(ranked, Offer, *_raw_meta_columns(dialect_name)).select_from(ranked)
-        .outerjoin(Offer, and_(Offer.id == ranked.c.quote_id, ranked.c.position > offset, ranked.c.position <= offset + limit))
-        .outerjoin(Shop, Offer.shop_id == Shop.id)
-        .outerjoin(RawProduct, Offer.raw_product_id == RawProduct.id)
+        select(Offer, medians.c.median_price, *_raw_meta_columns(dialect_name)).select_from(ranked)
+        .where(ranked.c.position > offset, ranked.c.position <= offset + limit)
+        .join(Offer, Offer.id == ranked.c.quote_id)
+        .join(Shop, Offer.shop_id == Shop.id)
+        .join(RawProduct, Offer.raw_product_id == RawProduct.id)
+        .outerjoin(medians, and_(medians.c.delivery == ranked.c.delivery, medians.c.currency == ranked.c.currency))
         .options(contains_eager(Offer.shop), _slim_raw_product_option(need_description_text=bool(snippet_groups)))
         .order_by(ranked.c.position)
     )
-    rows = list(db.execute(page).unique())
-    medians = _median_prices(rows, comparable_only=True, stock_cutoff=stock_cutoff)
     return [
         _offer_public(
             row.Offer,
-            median_price=medians.get(_median_key(row.Offer)),
+            median_price=row.median_price,
             search_term_groups=snippet_groups,
             direct_context_extra=product.display_name,
             raw_meta=_extract_raw_meta(row),
             stock_cutoff=stock_cutoff,
         )
-        for row in rows if row.Offer is not None
+        for row in db.execute(page).unique()
     ]
 
 

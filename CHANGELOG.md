@@ -2,6 +2,12 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.147] - 2026-12-15
+
+- Limit raw pagination concurrency and return only the requested rows from SQL while keeping exact per-currency and delivery medians across the filtered product.
+- Avoid loading full merchant descriptions and duplicate Unicode copies when publishing or recovering public quote files.
+- Support an independent Guangzhou collection node with host-specific network restrictions, dedicated SSH identity and separate browser and HTTP workers.
+
 ## [3.9.146] - 2026-12-15
 
 - Keep the source selector, offer groups and product and shop pages on a consistent database snapshot while the importer publishes new quotes. Preserve explicit historical queries and genuine empty filter results.

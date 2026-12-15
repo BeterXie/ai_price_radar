@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.147 优化报价分页、并发及快照导出，接入广州独立采集节点。无数据库结构变更。主站保留 collector-control 与 collector-local 叠加文件，按 v3.9.146 的调度清单记录并暂停所有原本启用的定时器（含已启用的 collector-inventory），等刷新锁释放，备份数据库、镜像、源码、调度及采集状态。重建 API、source-detector、Web、importer、collector-gateway 和本地备用 collector-http。独立节点按 [COLLECTOR_DEPLOY.md](COLLECTOR_DEPLOY.md) 分阶段验收，不让本地和远程 HTTP worker 竞争同一队列。切换前验证新镜像分页及 600 MiB 内存预算，切换后重建文章缓存并核对完整多来源批次、公开快照、摘要和提醒版本。若采集节点版本独立固定，后续发布沿用已验证的 COLLECTOR_RELEASE，不能自动拉起旧主站采集进程。
+
 v3.9.146 修复发布报价时切换来源平台偶发空列表。无迁移、采集逻辑或检测器变更。主站保留 collector-control 和 collector-local 叠加文件，构建 API、Web、importer 与使用 VERSION 的 collector-http，切换 API、collector-http 和 Web。为避免后台发布或备份阻塞 API 启动，暂停三个基础定时器时一并暂停已启用的 collector-publish、collector-scan、collector-discover、snapshot-retention 和 backup 定时器，记录原状态。确认既有任务已完成并按下文等待刷新锁。切换前复核没有进行中的发布或备份。切换后按 ARTICLE_PUBLICATION.md 重建文章缓存，验证同一筛选条件下切换来源、商品详情和有效空结果，恢复原有定时器。
 
 v3.9.145 修复店铺详情冷查询超时、文章初始 HTML 正文隐藏和搜索标题截断。无数据库迁移或采集逻辑变更。沿用 collector-control 与 collector-local 两个叠加文件，同步构建 API、Web、importer 和跟随 VERSION 的 collector-http，保留现有 detector，不重建 db 或 crawler。切换 Web 后按 ARTICLE_PUBLICATION.md 重建文章缓存并等待队列清空，检查店铺详情、无脚本文章正文和含数字的搜索标题，然后恢复调度。

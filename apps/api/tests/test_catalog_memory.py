@@ -88,6 +88,48 @@ def test_page_trust_uses_prices_beyond_the_page_and_keeps_all_details(large_cata
         assert get_product_offer_page(db, 'memory-product', offset=160, limit=30, snapshot_id=snapshot_id) == []
 
 
+def test_offer_sql_only_returns_the_requested_slice(large_catalog, monkeypatch):
+    engine, _, snapshot_id = large_catalog
+    sizes = []
+    with Session(engine) as db:
+        execute = db.execute
+        def capture(statement, *args, **kwargs):
+            result = execute(statement, *args, **kwargs)
+            if "Offer" not in result.keys():
+                return result
+            frozen = result.freeze()
+            sizes.append(len(frozen.data))
+            return frozen()
+        monkeypatch.setattr(db, "execute", capture)
+        rows = get_product_offer_page(db, "memory-product", offset=151, limit=7, snapshot_id=snapshot_id)
+        assert len(rows) == 7
+        assert sizes == [7]
+        assert get_product_offer_page(db, "memory-product", offset=160, limit=7, snapshot_id=snapshot_id) == []
+        assert sizes == [7, 0]
+
+
+def test_offer_page_medians_keep_half_cents_and_scope(large_catalog):
+    engine, _, snapshot_id = large_catalog
+    with Session(engine) as db:
+        items = db.query(Offer).order_by(Offer.id).all()
+        for item, price in zip(items, ("10.00", "40.01", "500.00", "600.00", "600.00", "600.00")):
+            item.price = Decimal(price)
+        items[2].stock_status = "out_of_stock"
+        items[3].is_comparable = False
+        items[4].currency = "USD"
+        items[5].delivery_type = "subscription_recharge"
+        for item in items[6:]:
+            item.approved = False
+        db.commit()
+        # 40% of 25.005 is 10.002. Rounding the median to cents too early
+        # would incorrectly promote the first quote.
+        first = get_product_offer_page(db, "memory-product", offset=0, limit=1, snapshot_id=snapshot_id)
+        assert first[0].price == Decimal("10") and not first[0].is_trusted_price
+        scoped = get_product_offer_page(db, "memory-product", offset=0, limit=1,
+                                        filters=OfferFilters(max_price=Decimal("10")), snapshot_id=snapshot_id)
+        assert scoped[0].is_trusted_price
+
+
 def test_publish_during_quote_read_cannot_turn_the_page_empty(tmp_path):
     engine = create_engine('sqlite:///' + str(tmp_path / 'publication.db'))
     with engine.connect() as connection:

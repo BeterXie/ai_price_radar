@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from common import CatalogSnapshot, Offer, Product, RawProduct, Shop, session_for, publication_lock
 from app.services.catalog_vocabulary import (
     BRAND_GROUPS, account_access, normalize_search, product_search_aliases,
 )
 from app.services.source_platform import public_source_platform
+from app.services.snapshot_catalog import read_public_snapshot
 from app.services.stock_state import (
     is_stock_available, stock_confirm_cutoff, stock_confirm_hours_from_env, stock_rank, stock_state,
 )
@@ -256,10 +257,6 @@ def _export_public_snapshot(
             "pass allow_historical=True to archive-export without touching latest.json"
         )
 
-    products = db.scalars(
-        select(Product).where(Product.is_visible == True).order_by(Product.id)
-    ).all()
-
     now_utc = datetime.now(timezone.utc)
     published_dt = _as_utc(snapshot.published_at or snapshot.created_at) or now_utc
     fresh_cutoff = _fresh_cutoff(published_dt)
@@ -277,11 +274,23 @@ def _export_public_snapshot(
     total_comparable_count = 0
     total_trusted_count = 0
 
+    # A retry after a committed import must reuse the immutable file. Do not
+    # rebuild the full catalog only to discard it while loading the same bytes.
+    snapshot_file = snapshots_dir / f"{snapshot_id}.json"
+    existing = snapshot_file.exists()
+    products = [] if existing else db.scalars(
+        select(Product).where(Product.is_visible == True).order_by(Product.id)
+    ).all()
     for product in products:
         stmt = (
             select(Offer, Shop, RawProduct)
             .join(Shop, Offer.shop_id == Shop.id)
             .join(RawProduct, Offer.raw_product_id == RawProduct.id)
+            .options(
+                load_only(Shop.id, Shop.token, Shop.name, Shop.platform, Shop.source_url, raiseload=True),
+                load_only(RawProduct.id, RawProduct.original_name, RawProduct.original_category,
+                          RawProduct.source_url, raiseload=True),
+            )
             .where(
                 and_(
                     Offer.snapshot_id == snapshot_id,
@@ -476,15 +485,14 @@ def _export_public_snapshot(
 
     # Write immutable snapshot file. Consumers cache these URLs for a year, so an
     # existing file must never be replaced with different content.
-    snapshot_file = snapshots_dir / f"{snapshot_id}.json"
-    if snapshot_file.exists():
+    if existing or snapshot_file.exists():
         logger.info("Snapshot file %s already exists; keeping existing immutable content", snapshot_file)
         # Re-export summaries from the published bytes, not a changed database.
-        snapshot_data = json.loads(snapshot_file.read_text(encoding="utf-8"))
+        snapshot_data = read_public_snapshot(snapshot_file)
     else:
         temp_snapshot = snapshots_dir / f".tmp_{snapshot_id}_{os.getpid()}.json"
         with open(temp_snapshot, "w", encoding="utf-8") as f:
-            json.dump(snapshot_data, f, ensure_ascii=False, indent=2)
+            json.dump(snapshot_data, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         temp_snapshot.replace(snapshot_file)
 
     if before_publish is not None:
@@ -501,7 +509,7 @@ def _export_public_snapshot(
         "ranking_policy_version": "available-non-shared-first.v1",
         "snapshot_url": f"{base_url}/data/v1/snapshots/{snapshot_id}.json",
         "catalog_url": f"{base_url}/data/v1/catalogs/{snapshot_id}.json",
-        "product_count": len(product_snapshots),
+        "product_count": len(snapshot_data["products"]),
     }
 
     if is_current_snapshot:

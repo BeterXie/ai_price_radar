@@ -11,6 +11,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from pydantic_core import from_json
+
 from .catalog_vocabulary import BRAND_ALIASES, normalize_search
 from .stock_state import is_stock_available, stock_rank, stock_state, stock_confirm_hours_from_env
 
@@ -195,6 +197,15 @@ class SnapshotCatalog:
         return list(grouped.values())
 
 
+def read_public_snapshot(path: Path) -> dict[str, Any]:
+    # A single emoji can widen an entire decoded 50 MiB JSON string to UTF-32.
+    # Parse UTF-8 bytes directly and share the repeated field names.
+    data = from_json(path.read_bytes(), cache_strings="keys", allow_inf_nan=False)
+    if not isinstance(data, dict) or str(data.get("snapshot_id")) != path.stem:
+        raise SnapshotUnavailable("报价快照版本不一致。")
+    return data
+
+
 class SnapshotStore:
     def __init__(self):
         self._key: tuple | None = None
@@ -218,9 +229,7 @@ class SnapshotStore:
                 snapshot_id = str(latest["snapshot_id"])
                 if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", snapshot_id):
                     raise SnapshotUnavailable("报价快照标识无效。")
-                data = json.loads((directory / "v1" / "snapshots" / f"{snapshot_id}.json").read_text(encoding="utf-8"))
-                if str(data["snapshot_id"]) != snapshot_id:
-                    raise SnapshotUnavailable("报价快照版本不一致。")
+                data = read_public_snapshot(directory / "v1" / "snapshots" / f"{snapshot_id}.json")
                 catalog = SnapshotCatalog(data)
                 self._catalog, self._key = catalog, key
                 return catalog

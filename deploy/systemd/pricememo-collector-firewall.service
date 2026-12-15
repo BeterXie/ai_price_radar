@@ -5,6 +5,7 @@ Requires=docker.service
 PartOf=docker.service
 [Service]
 Type=oneshot
+EnvironmentFile=-/opt/pricememo-collector/config/release.env
 ExecStart=/usr/bin/python3 /opt/pricememo-collector/current/scripts/collector_firewall.py
 RemainAfterExit=yes
 [Install]

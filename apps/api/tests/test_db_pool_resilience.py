@@ -284,6 +284,64 @@ def test_public_concurrency_guard_sheds_excess_load_while_keeping_health_instant
     asyncio.run(scenario())
 
 
+def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 4)
+    monkeypatch.setattr(get_settings(), "api_concurrency_wait_seconds", 0.1)
+
+    async def scenario():
+        started = asyncio.Event()
+        release = asyncio.Event()
+        path = "/api/v1/products/chatgpt-plus/offers"
+
+        async def handler(scope, receive, send):
+            if scope["path"] == path:
+                started.set()
+                await release.wait()
+            await send({"type": "http.response.start", "status": 200})
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+
+        async def request(url):
+            result = []
+            async def send(message):
+                if message["type"] == "http.response.start":
+                    result.append(message["status"])
+            await guard({"type": "http", "path": url}, None, send)
+            return result[0]
+
+        first = asyncio.create_task(request(path))
+        await asyncio.wait_for(started.wait(), 1)
+        queued = [asyncio.create_task(request(path)) for _ in range(7)]
+        await asyncio.sleep(0)
+        assert await request(path) == 503
+        assert await request("/api/v1/catalog/groups") == 200
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        release.set()
+        assert await asyncio.gather(*queued) == [200] * len(queued)
+        assert guard._gate().pending == guard._gate().page_pending == 0
+        assert await request(path) == 200
+
+        gate = guard._gate()
+        for _ in range(4):
+            await gate.sem.acquire()
+        async def stalled_send(message):
+            if message["type"] == "http.response.start":
+                assert message["status"] == 503
+                assert not gate.offer_pages.locked()
+                assert gate.pending == gate.page_pending == 0
+        try:
+            await guard({"type": "http", "path": path}, None, stalled_send)
+        finally:
+            for _ in range(4):
+                gate.sem.release()
+
+    asyncio.run(scenario())
+
+
 def test_app_cors_wraps_concurrency_guard_503_responses(monkeypatch):
     """Saturated 503 responses on the real app must still carry CORS headers for web_origin."""
     import asyncio

@@ -4,8 +4,7 @@ import asyncio
 import logging
 import threading
 import weakref
-from contextlib import asynccontextmanager
-from contextlib import suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 import anyio
 from fastapi import FastAPI, Request
@@ -21,7 +20,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.146"
+VERSION = "3.9.147"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -144,7 +143,7 @@ _UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/
 
 
 class _LoopConcurrencyGate:
-    __slots__ = ("sem", "max_pending", "pending")
+    __slots__ = ("sem", "max_pending", "pending", "offer_pages", "max_page_pending", "page_pending")
 
     def __init__(self, limit: int) -> None:
         self.sem = asyncio.Semaphore(limit)
@@ -153,6 +152,11 @@ class _LoopConcurrencyGate:
         # internal/admin/collector control paths.
         self.max_pending = limit * 3
         self.pending = 0
+        # Bulk clients walk many raw offer pages at once. Reserve capacity
+        # (both active and queued) for interactive filters, clicks and shops.
+        self.offer_pages = asyncio.Semaphore(max(1, limit // 4))
+        self.max_page_pending = limit * 2
+        self.page_pending = 0
 
 
 class _PublicConcurrencyGuardMiddleware:
@@ -188,38 +192,34 @@ class _PublicConcurrencyGuardMiddleware:
             await self.app(scope, receive, send)
             return
         gate = self._gate()
-        if gate.pending >= gate.max_pending:
-            response = JSONResponse(
-                status_code=503,
-                content={"detail": "Service temporarily busy, please retry shortly."},
-                headers={"Retry-After": "6"},
-            )
-            await response(scope, receive, send)
-            return
-        gate.pending += 1
-        acquired = False
-        wait_seconds = float(get_settings().api_concurrency_wait_seconds)
-        try:
+        raw_page = path.startswith("/api/v1/products/") and path.rstrip("/").endswith("/offers")
+        if gate.pending < gate.max_pending and (not raw_page or gate.page_pending < gate.max_page_pending):
+            gate.pending += 1
+            if raw_page:
+                gate.page_pending += 1
             try:
-                async with asyncio.timeout(wait_seconds):
-                    await gate.sem.acquire()
-                    acquired = True
-            except TimeoutError:
-                if acquired:
-                    gate.sem.release()
-                    acquired = False
-                response = JSONResponse(
-                    status_code=503,
-                    content={"detail": "Service temporarily busy, please retry shortly."},
-                    headers={"Retry-After": "6"},
-                )
-                await response(scope, receive, send)
-                return
-            await self.app(scope, receive, send)
-        finally:
-            if acquired:
-                gate.sem.release()
-            gate.pending -= 1
+                async with AsyncExitStack() as slots:
+                    try:
+                        async with asyncio.timeout(float(get_settings().api_concurrency_wait_seconds)):
+                            # Wait before reserving a shared slot or a DB connection.
+                            if raw_page:
+                                await slots.enter_async_context(gate.offer_pages)
+                            await slots.enter_async_context(gate.sem)
+                    except TimeoutError:
+                        pass  # Release both budgets before sending a potentially slow 503.
+                    else:
+                        await self.app(scope, receive, send)
+                        return
+            finally:
+                if raw_page:
+                    gate.page_pending -= 1
+                gate.pending -= 1
+        response = JSONResponse(
+            status_code=503,
+            content={"detail": "Service temporarily busy, please retry shortly."},
+            headers={"Retry-After": "6"},
+        )
+        await response(scope, receive, send)
 
 
 # Starlette executes middleware added last as outermost; register CORS last so
