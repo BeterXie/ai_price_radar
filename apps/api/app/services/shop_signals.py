@@ -34,7 +34,10 @@ from .catalog import (
     _available_sql,
     _base_public_offer_query,
     _engine_cache_key,
+    _market_prices,
+    _pinned_read,
     _shop_signals_cache,
+    _snapshot_cutoff,
     _stock_cutoff,
     get_current_snapshot,
 )
@@ -73,7 +76,7 @@ def get_shop_trust_signals(db: Session, shop: Shop, *, snapshot: CatalogSnapshot
     """Return cached signals for an already resolved public shop."""
     disabled = get_disabled_source_platforms()
     key = _cache_key(db, shop.token, snapshot, disabled)
-    cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl())
+    cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl(), db=db)
     if cached is not None:
         return cached
     signals = compute_shop_trust_signals(db, shop, snapshot=snapshot)
@@ -87,7 +90,7 @@ def get_shop_trust_signals_for_token(db: Session, token: str) -> ShopTrustSignal
     snapshot = get_current_snapshot(db)
     disabled = get_disabled_source_platforms()
     key = _cache_key(db, token, snapshot, disabled)
-    cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl())
+    cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl(), db=db)
     if cached is not None:
         return cached
     conditions = [Shop.token == token, Shop.is_visible.is_(True)]
@@ -162,16 +165,26 @@ def _market_medians(db: Session, snapshot: CatalogSnapshot | None, product_ids: 
     """
     if not product_ids:
         return {}
+    cutoff = _stock_cutoff(db, snapshot)
+    ttl = float(get_settings().public_read_cache_ttl_seconds)
+    cache_key = None
+    if ttl > 0 and snapshot is not None and _pinned_read(db):
+        cache_key = (_engine_cache_key(db), snapshot.id, frozenset(get_disabled_source_platforms()))
+        entry, generation = _market_prices.get(cache_key, ttl_seconds=ttl, db=db)
+        if entry and entry[0] >= max(cutoff, _snapshot_cutoff(db, snapshot)):
+            return {k: v for k, v in entry[1].items() if k[0] in product_ids}
     delivery = func.coalesce(func.nullif(Offer.delivery_type, ""), "unknown")
     currency = func.coalesce(func.nullif(Offer.currency, ""), PRICE_CURRENCY)
     partition = (Offer.product_id, delivery, currency)
     peers = (
         _base_public_offer_query(db, include_details=False, join_raw_product=False, snapshot=snapshot)
         .where(
-            Offer.product_id.in_(sorted(product_ids)),
+            # A directory walk needs the same public market for every shop.
+            # Compute it once per pinned snapshot, not once per shop.
+            Offer.product_id.in_(sorted(product_ids)) if cache_key is None else Offer.product_id.is_not(None),
             Shop.status != "closed",
             Offer.is_comparable.is_(True),
-            _available_sql(_stock_cutoff(db, snapshot)),
+            _available_sql(cutoff),
             Offer.price > 0,
         )
         .with_only_columns(
@@ -181,6 +194,7 @@ def _market_medians(db: Session, snapshot: CatalogSnapshot | None, product_ids: 
             Offer.price.label("price"),
             func.row_number().over(partition_by=partition, order_by=(Offer.price, Offer.id)).label("position"),
             func.count().over(partition_by=partition).label("total"),
+            func.min(Offer.observed_at).over(partition_by=partition).label("oldest"),
             maintain_column_froms=True,
         )
         .subquery()
@@ -191,15 +205,20 @@ def _market_medians(db: Session, snapshot: CatalogSnapshot | None, product_ids: 
             peers.c.delivery,
             peers.c.currency,
             cast(func.avg(peers.c.price), Numeric(13, 3)),
+            func.min(peers.c.oldest),
         )
         .where(peers.c.position * 2 >= peers.c.total, peers.c.position * 2 <= peers.c.total + 2)
         .group_by(peers.c.product_id, peers.c.delivery, peers.c.currency)
     )
     medians: dict[tuple, Decimal] = {}
-    for product_id, delivery_value, currency_value, value in db.execute(stmt):
+    oldest = None
+    for product_id, delivery_value, currency_value, value, first in db.execute(stmt):
         if value is not None:
             medians[_median_key(product_id, delivery_value, currency_value)] = Decimal(str(value))
-    return medians
+            oldest = first if oldest is None else min(oldest, first)
+    if cache_key is not None and oldest is not None:
+        _market_prices.put(cache_key, (_as_utc(oldest), medians), expected_generation=generation)
+    return {k: v for k, v in medians.items() if k[0] in product_ids}
 
 
 def _price_changes_by_offer(db: Session, shop_id: int, window_start: datetime) -> dict[int, int]:

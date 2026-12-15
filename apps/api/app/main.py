@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import QueryParams
 
 from .core.config import get_settings
 from .core.runtime_safety import validate_api_runtime_settings
@@ -20,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.151"
+VERSION = "3.9.152"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -144,7 +145,7 @@ _UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/
 
 class _LoopConcurrencyGate:
     __slots__ = ("sem", "max_pending", "pending", "offer_pages", "max_page_pending", "page_pending",
-                 "aggregates", "cold_reads")
+                 "aggregates", "cold_reads", "shop_reads", "bulk_groups")
 
     def __init__(self, limit: int) -> None:
         self.sem = asyncio.Semaphore(limit)
@@ -160,7 +161,9 @@ class _LoopConcurrencyGate:
         self.page_pending = 0
         # A burst of different cold summaries can saturate a two-core database.
         self.aggregates = asyncio.Semaphore(max(1, limit // 6))
-        self.cold_reads: weakref.WeakValueDictionary[tuple[str, bytes], asyncio.Lock] = weakref.WeakValueDictionary()
+        self.shop_reads = asyncio.Semaphore(max(1, limit // 6))
+        self.bulk_groups = asyncio.Semaphore(max(1, limit // 12))
+        self.cold_reads: weakref.WeakValueDictionary[tuple, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
 class _PublicConcurrencyGuardMiddleware:
@@ -198,6 +201,12 @@ class _PublicConcurrencyGuardMiddleware:
         gate = self._gate()
         raw_page = path.startswith("/api/v1/products/") and path.rstrip("/").endswith("/offers")
         route = path.rstrip("/")
+        shop = route.startswith("/api/v1/shops/") and route.count("/") == 4 and route not in (
+            "/api/v1/shops/cards", "/api/v1/shops/tokens",
+        )
+        query = scope.get("query_string", b"")
+        params = QueryParams(query) if route == "/api/v1/catalog/groups" else None
+        bulk_groups = params is not None and params.get("limit") == "100"
         summary = route in ("/api/v1/meta", "/api/v1/catalog/groups", "/api/v1/products") or (
             route.startswith("/api/v1/products/") and route.count("/") == 4
         )
@@ -212,14 +221,24 @@ class _PublicConcurrencyGuardMiddleware:
                             # Wait before reserving a shared slot or a DB connection.
                             if raw_page:
                                 await slots.enter_async_context(gate.offer_pages)
+                            if shop:
+                                await slots.enter_async_context(gate.shop_reads)
                             if summary:
                                 # Wait outside the thread and connection pools. A follower
                                 # resolves its own current snapshot and reads the populated
                                 # cache, never a response from a different transaction.
                                 if get_settings().public_read_cache_ttl_seconds > 0:
-                                    key = (route, scope.get("query_string", b""))
+                                    key: tuple = (route, query)
+                                    if bulk_groups and params.get("in_stock") == "true" and params.get("sort", "") in ("", "default") and not (
+                                        params.get("q") or params.get("exclude") or params.get("updated_within_hours")
+                                    ):
+                                        # Pages share a ranking. Serialize cold fills before
+                                        # taking the aggregate or DB budgets.
+                                        key = (route, tuple((k, v) for k, v in params.multi_items() if k != "offset"))
                                     lock = gate.cold_reads.setdefault(key, asyncio.Lock())
                                     await slots.enter_async_context(lock)
+                                if bulk_groups:
+                                    await slots.enter_async_context(gate.bulk_groups)
                                 await slots.enter_async_context(gate.aggregates)
                             await slots.enter_async_context(gate.sem)
                     except TimeoutError:

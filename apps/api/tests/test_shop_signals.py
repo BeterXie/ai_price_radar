@@ -299,6 +299,31 @@ def test_shop_and_offer_endpoints_expose_signals_without_private_report_fields(c
     assert empty["trust_signals"]["price_changes"]["change_count"] is None
 
 
+def test_pinned_shop_reads_share_medians_with_price_and_visibility_boundaries(catalog, monkeypatch):
+    from app.services import catalog as reads
+    db, _, items = catalog
+    db.rollback()
+    reads.clear_public_read_caches()
+    begin_catalog_read(db)
+    snapshot = get_current_snapshot(db)
+    product = items["normal"].product_id
+    calls = []
+    original = db.execute
+    def execute(query, *args, **kwargs):
+        if "row_number" in str(query):
+            calls.append(1)
+        return original(query, *args, **kwargs)
+    monkeypatch.setattr(db, "execute", execute)
+    expected = {(product, "finished_account", "CNY"): Decimal("100.00")}
+    assert shop_signals._market_medians(db, snapshot, {product}) == expected
+    assert shop_signals._market_medians(db, snapshot, {product + 10}) == {}
+    assert len(calls) == 1
+    monkeypatch.setattr(shop_signals, "_stock_cutoff", lambda *_: NOW + timedelta(hours=1))
+    assert shop_signals._market_medians(db, snapshot, {product}) == {}
+    assert len(calls) == 2
+    reads.clear_public_read_caches()
+
+
 def test_signals_are_cached_apart_from_paginated_and_click_sensitive_shop_cache(catalog, monkeypatch):
     db, _client, _items = catalog
     calls = []

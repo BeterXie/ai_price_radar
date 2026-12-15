@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.152] - 2026-12-15
+
+- Reuse in-stock catalog rankings across large pages and reuse market medians across shop reads. Bound concurrency independently for shop directories and large catalog pages so interactive filters retain capacity.
+
 ## [3.9.151] - 2026-12-15
 
 - Keep crawlable source, shop and brand links while loading their catalog data only on navigation. Brand metadata skips filtered pages and checks a single matching product on canonical pages.

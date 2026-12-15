@@ -323,6 +323,49 @@ def test_identical_cold_reads_wait_outside_database_slots_and_release_on_cancell
     asyncio.run(scenario())
 
 
+def test_bulk_group_pages_and_shop_lists_leave_room_for_interactive_reads(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 24)
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        entered = []
+        release = asyncio.Event()
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["query_string"] != b"source_platform=ldxp":
+                await release.wait()
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(path, query):
+            await guard({"type": "http", "method": "GET", "path": path, "query_string": query}, None, None)
+
+        route = "/api/v1/catalog/groups"
+        queries = [
+            b"in_stock=true&limit=100&offset=0",
+            b"in_stock=true&limit=100&offset=100",
+            b"in_stock=true&limit=100&offset=200&product=x",
+            b"in_stock=true&limit=100&offset=300&product=y",
+        ]
+        tasks = [asyncio.create_task(request(route, query)) for query in queries]
+        tasks += [asyncio.create_task(request(f"/api/v1/shops/s{i}", b"shop")) for i in range(10)]
+        await asyncio.sleep(0)
+        assert entered[:2] == [queries[0], queries[2]]
+        assert entered.count(b"shop") == 4
+        await asyncio.wait_for(request(route, b"source_platform=ldxp"), 1)
+        tasks[0].cancel()
+        tasks[4].cancel()
+        release.set()
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        assert sum(isinstance(v, asyncio.CancelledError) for v in outcomes) == 2
+        assert all(v is None or isinstance(v, asyncio.CancelledError) for v in outcomes)
+        assert len(entered) == len(tasks) + 1 and guard._gate().pending == 0
+        assert not guard._gate().bulk_groups.locked() and not guard._gate().shop_reads.locked()
+
+    asyncio.run(scenario())
+
+
 def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkeypatch):
     import asyncio
     from app.main import _PublicConcurrencyGuardMiddleware

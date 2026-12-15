@@ -1,6 +1,6 @@
 """Keep public reads proportional to the returned details, not merchant payload size."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -74,6 +74,64 @@ def test_catalog_reads_bound_materialized_offer_details(large_catalog, endpoint,
             assert result[0].trusted_offer_count == 159
         assert loaded['RawProduct'] <= detail_limit
         assert loaded['Offer'] <= detail_limit
+
+
+def test_stock_rankings_are_shared_across_offsets_only_within_the_same_scope(large_catalog, monkeypatch):
+    from app.services import catalog
+    engine, _, snapshot_id = large_catalog
+    catalog.clear_public_read_caches()
+    opts = dict(limit=100, filters=OfferFilters(in_stock=True))
+    with Session(engine) as db:
+        catalog.begin_catalog_read(db)
+        calls = []
+        def rank(_connection, _cursor, sql, *_):
+            if "representative_rank" in sql:
+                calls.append(1)
+        event.listen(engine, "before_cursor_execute", rank)
+        try:
+            page = catalog.get_catalog_group_page(db, offset=0, **opts)
+            more = catalog.get_catalog_group_page(db, offset=100, **opts)
+            beyond = catalog.get_catalog_group_page(db, offset=200, **opts)
+            assert page[1:] == more[1:] == beyond[1:]
+            assert page[1:5] == (160, 160, 160, 160)
+            assert [len(p[0]) for p in (page, more, beyond)] == [100, 60, 0]
+            assert len({g.representative.id for g in page[0] + more[0]}) == 160
+            assert len(calls) == 1
+            assert not page[0][0].representative.is_trusted_price
+            assert catalog.get_catalog_group_page(db, offset=0, platform="Other", **opts)[1] == 0
+            assert catalog.get_catalog_group_page(db, offset=0, limit=100,
+                filters=OfferFilters(in_stock=True, source_platform="16688"))[1] == 0
+            assert len(calls) == 3
+            with monkeypatch.context() as scoped:
+                scoped.setattr(catalog.get_settings(), "public_read_cache_ttl_seconds", 0)
+                assert catalog.get_catalog_group_page(db, offset=100, **opts) == more
+            assert len(calls) == 4
+            catalog.clear_public_read_caches()
+            catalog.get_catalog_group_page(db, offset=100, **opts)
+            assert len(calls) == 5
+            assert db.get(CatalogSnapshot, snapshot_id).id == snapshot_id
+        finally:
+            event.remove(engine, "before_cursor_execute", rank)
+            catalog.clear_public_read_caches()
+
+
+def test_stock_page_cannot_outlive_the_earliest_observation(large_catalog, monkeypatch):
+    from app.services import catalog
+    engine, _, _ = large_catalog
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        db.execute(update(Offer).where(Offer.price == 1).values(observed_at=now - timedelta(hours=2)))
+        db.commit()
+        catalog.clear_public_read_caches()
+        catalog.begin_catalog_read(db)
+        opts = dict(offset=0, limit=100, filters=OfferFilters(in_stock=True))
+        monkeypatch.setattr(catalog, "_stock_cutoff", lambda *_: now - timedelta(hours=3))
+        assert catalog.get_catalog_group_page(db, **opts)[1] == 160
+        monkeypatch.setattr(catalog, "_stock_cutoff", lambda *_: now - timedelta(hours=1))
+        fresh = catalog.get_catalog_group_page(db, **opts)
+        assert fresh[1] == 159
+        assert fresh[0][0].representative.price == 100
+        catalog.clear_public_read_caches()
 
 
 def test_page_trust_uses_prices_beyond_the_page_and_keeps_all_details(large_catalog):

@@ -5,7 +5,7 @@ import threading
 import time
 import re
 from collections import OrderedDict, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 import unicodedata
@@ -269,6 +269,10 @@ class _BoundedTTLCache:
 _meta_cache = _BoundedTTLCache(maxsize=32)
 _product_card_pages = _BoundedTTLCache(maxsize=128)
 _catalog_groups_cache = _BoundedTTLCache(maxsize=256)
+# Deep in-stock pagination shares rankings, never the expanded offer payloads.
+_stock_rankings = _BoundedTTLCache(maxsize=4)
+_market_prices = _BoundedTTLCache(maxsize=2)
+_RANKING_ROWS = 12_000
 _product_detail_cache = _BoundedTTLCache(maxsize=256)
 _shop_detail_cache = _BoundedTTLCache(maxsize=256)
 _offer_activity_cache = _BoundedTTLCache(maxsize=512)
@@ -304,6 +308,8 @@ def clear_public_read_caches() -> None:
     _meta_cache.clear()
     _product_card_pages.clear()
     _catalog_groups_cache.clear()
+    _stock_rankings.clear()
+    _market_prices.clear()
     _product_detail_cache.clear()
     _shop_signals_cache.clear()
     _weekly_report_cache.clear()
@@ -361,6 +367,7 @@ def begin_catalog_read(db: Session) -> None:
     generations = {cache: cache.generation() for cache in (
         _meta_cache, _product_card_pages, _catalog_groups_cache,
         _product_detail_cache, _shop_detail_cache, _offer_activity_cache,
+        _stock_rankings, _market_prices, _shop_signals_cache,
     )}
     if db.get_bind().dialect.name == "postgresql":
         db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
@@ -1604,6 +1611,18 @@ def _search_popularity(db: Session, search: str, sort: str) -> dict[tuple[int, s
     return query_popularity(db, normalize_search_key(search))
 
 
+@dataclass(frozen=True, slots=True)
+class _StockRanking:
+    rows: list[Mapping[str, Any]]
+    total_groups: int
+    offer_total: int
+    comparable_total: int
+    trusted_count: int
+    first_observation: datetime
+    last_observation: datetime
+    medians: dict[tuple, Decimal]
+
+
 def get_catalog_group_page(
     db: Session,
     *,
@@ -1617,7 +1636,18 @@ def get_catalog_group_page(
 ) -> tuple[list[OfferGroupPublic], int, int, int, int, int, datetime | None]:
     snapshot = snapshot or get_current_snapshot(db)
     ttl_seconds = float(get_settings().public_read_cache_ttl_seconds)
-    cacheable = ttl_seconds > 0 and offset <= 300 and len(q) <= 80 and len(filters.search) <= 80
+    ranking_key = None
+    if (
+        ttl_seconds > 0 and snapshot is not None and _pinned_read(db)
+        and filters.in_stock and filters.sort in ("", "default")
+        and not (q or filters.search or filters.exclude or filters.updated_within_hours)
+        and limit == 100 and offset + limit <= _RANKING_ROWS
+    ):
+        ranking_key = (
+            _engine_cache_key(db), snapshot.id, frozenset(get_disabled_source_platforms()),
+            platform, product_slug, filters,
+        )
+    cacheable = ranking_key is None and ttl_seconds > 0 and offset <= 300 and len(q) <= 80 and len(filters.search) <= 80
     cache_key: tuple | None = None
     cache_generation: int | None = None
     if cacheable:
@@ -1661,7 +1691,20 @@ def get_catalog_group_page(
     sort_mode = _normalize_sort(filters.sort)
     use_relevance = bool(effective_search) and sort_mode in {"default", "relevance"}
 
-    if needs_raw_join:
+    ranking = None
+    if ranking_key is not None:
+        ranking, ranking_generation = _stock_rankings.get(ranking_key, ttl_seconds=ttl_seconds, db=db)
+        # A page may be requested after the first observation expires, even
+        # inside the normal read TTL. Recompute the entire ordering then.
+        if ranking and ranking.first_observation < max(cutoff, stock_cutoff):
+            ranking = None
+    if ranking is not None:
+        selected = ranking.rows[offset:offset + limit]
+        total_groups = ranking.total_groups
+        offer_total = in_stock_total = ranking.offer_total
+        comparable_total = ranking.comparable_total
+        last_updated_at = ranking.last_observation
+    elif needs_raw_join:
         # Execute search/exclude predicates once against raw_products instead of
         # scanning the TOASTed text columns three separate times (selected,
         # medians, metrics).
@@ -1835,15 +1878,16 @@ def get_catalog_group_page(
                 grouped.c.representative_id,
             )
 
-        selected = list(db.execute(
+        rows = list(db.execute(
             select(grouped, func.count().over().label("_total_groups"))
             .order_by(*group_order)
-            .offset(offset)
-            .limit(limit)
+            .offset(0 if ranking_key is not None else offset)
+            .limit(_RANKING_ROWS if ranking_key is not None else limit)
         ).mappings())
-        if selected:
-            total_groups = int(selected[0]["_total_groups"] or 0)
-        elif offset > 0:
+        selected = rows[offset:offset + limit] if ranking_key is not None else rows
+        if rows:
+            total_groups = int(rows[0]["_total_groups"] or 0)
+        elif offset > 0 and ranking_key is None:
             total_groups = int(db.scalar(select(func.count()).select_from(grouped)) or 0)
         else:
             total_groups = 0
@@ -1872,6 +1916,7 @@ def get_catalog_group_page(
                 func.sum(case((_available_sql(stock_cutoff), 1), else_=0)).label("in_stock_count"),
                 func.sum(case((Offer.is_comparable.is_(True), 1), else_=0)).label("comparable_count"),
                 func.max(Offer.observed_at).label("last_updated_at"),
+                func.min(Offer.observed_at).label("first_observation"),
                 maintain_column_froms=True,
             )
         ).one()
@@ -1894,18 +1939,28 @@ def get_catalog_group_page(
         for product in db.scalars(select(Product).where(Product.id.in_(product_ids)))
     } if product_ids else {}
 
-    medians = {
-        key: median_price
-        for key, prices in median_values.items()
-        if (median_price := price_median(prices)) is not None
-    }
-    trusted_count = sum(
-        1
-        for key, prices in median_values.items()
-        if key[2] == PRICE_CURRENCY
-        for price in prices
-        if is_trusted_price(price, medians.get(key))
-    )
+    if ranking is not None:
+        medians, trusted_count = ranking.medians, ranking.trusted_count
+    else:
+        medians = {
+            key: median_price
+            for key, prices in median_values.items()
+            if (median_price := price_median(prices)) is not None
+        }
+        trusted_count = sum(
+            1
+            for key, prices in median_values.items()
+            if key[2] == PRICE_CURRENCY
+            for price in prices
+            if is_trusted_price(price, medians.get(key))
+        )
+        if ranking_key is not None and rows and metrics.first_observation is not None:
+            _stock_rankings.put(
+                ranking_key,
+                _StockRanking(rows, total_groups, offer_total, comparable_total, trusted_count,
+                              _as_utc(metrics.first_observation), last_updated_at, medians),
+                expected_generation=ranking_generation,
+            )
 
     items: list[OfferGroupPublic] = []
     for row in selected:
