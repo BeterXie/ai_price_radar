@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.146] - 2026-12-15
+
+- Keep the source selector, offer groups and product and shop pages on a consistent database snapshot while the importer publishes new quotes. Preserve explicit historical queries and genuine empty filter results.
+
 ## [3.9.145] - 2026-12-15
 
 - Scope price history checks to eligible offers in the current shop, reuse a single paginated shop fetch per render, and count clicks using the existing shop and date index.

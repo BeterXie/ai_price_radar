@@ -335,7 +335,23 @@ def clear_current_snapshot_cache() -> None:
     clear_public_read_caches()
 
 
+def begin_catalog_read(db: Session) -> None:
+    """Pin the published pointer and the mutable offers to one read transaction.
+
+    An importer moves existing offers when it publishes. A process-cached id
+    can therefore point at an empty catalog. READ COMMITTED can also mix two
+    publications between the group count and the representative offer lookup.
+    """
+    if db.get_bind().dialect.name == "postgresql":
+        db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
+    current = _query_current_snapshot(db)
+    db.info["catalog_read"] = (db.get_transaction(), current)
+
+
 def get_current_snapshot(db: Session) -> CatalogSnapshot | None:
+    pinned = db.info.get("catalog_read")
+    if pinned is not None and pinned[0] is db.get_transaction():
+        return pinned[1]
     return _current_snapshot_cache.get(db, get_settings().current_snapshot_cache_ttl_seconds)
 
 

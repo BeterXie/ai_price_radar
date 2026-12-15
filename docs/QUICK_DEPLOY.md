@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.146 修复发布报价时切换来源平台偶发空列表。无迁移、采集逻辑或检测器变更。主站保留 collector-control 和 collector-local 叠加文件，构建 API、Web、importer 与使用 VERSION 的 collector-http，切换 API、collector-http 和 Web。为避免后台发布或备份阻塞 API 启动，暂停三个基础定时器时一并暂停已启用的 collector-publish、collector-scan、collector-discover、snapshot-retention 和 backup 定时器，记录原状态。确认既有任务已完成并按下文等待刷新锁。切换前复核没有进行中的发布或备份。切换后按 ARTICLE_PUBLICATION.md 重建文章缓存，验证同一筛选条件下切换来源、商品详情和有效空结果，恢复原有定时器。
+
 v3.9.145 修复店铺详情冷查询超时、文章初始 HTML 正文隐藏和搜索标题截断。无数据库迁移或采集逻辑变更。沿用 collector-control 与 collector-local 两个叠加文件，同步构建 API、Web、importer 和跟随 VERSION 的 collector-http，保留现有 detector，不重建 db 或 crawler。切换 Web 后按 ARTICLE_PUBLICATION.md 重建文章缓存并等待队列清空，检查店铺详情、无脚本文章正文和含数字的搜索标题，然后恢复调度。
 
 v3.9.144 无数据库结构迁移及 `crawler/`、`shared_http/` 变更，包含零 UI 影响的前端 SEO 卫生优化（正文 Markdown 标题降级为 `h2..h5` 并通过 `.md-h1` 保持多品牌站视觉一致、`<title>` 60 字以内与代理对安全截断、全站 65–155 字 `<meta description>`、`/account` 与筛选 `/skills` `noindex`、规范 `/relays` 链接及共享来源商品索引阈值）以及商品分类器与重分类自动审核修复（Muse 成品号 CDK、Gemini Pro/Ultra 5x/20x 与多规格 SKU 后缀、ChatGPT Pro 50x、词边界 `oai`、`x平台`、`需要手机接码`/`充你的号`、低置信度升级自动通过及人工撤回 `manual_unapproved` 持久化）。主站部署时 **Compose 必须同时叠加 `-f docker-compose.collector-control.yml -f docker-compose.collector-local.yml`**，同步构建并切换 `api`、`source-detector`、`web`、`importer` 与 **`collector-http`**（因 `.env` 清空 `COLLECTOR_RELEASE` 后调度器默认按 `VERSION` 下发任务，必须确保 `collector-http` 与主站同版本；不重建 `db` 与 `crawler`）。切换后先用新 `api` 镜像执行 `scripts/reclassify_account_offers.py` 预览并重分类、触发一次新版非 LDXP 采集发布完成目录刷新，再重建历史文章缓存、核验线上 SEO/页面渲染与纠错单状态，全部通过后恢复既有 systemd timer。

@@ -65,6 +65,69 @@ def test_unpublished_snapshot_never_exposes_offers(catalog_client):
     assert client.get("/api/v1/products/review-product/history").json()["trend"] == []
 
 
+@pytest.mark.parametrize("endpoint", [
+    "catalog/groups", "products", "products/review-product", "products/review-product/groups",
+    "products/review-product/offers", "meta", "snapshot", "shops/cards", "shops/review-shop",
+    "offers/activity", "products/review-product/history",
+])
+def test_source_switch_after_publication_uses_new_offers(catalog_client, endpoint):
+    client, engine, (old_id, _, shop_id, offer_id) = catalog_client
+    with Session(engine) as db:
+        shop = db.get(Shop, shop_id)
+        shop.platform = "16688"
+        shop.source_url = "https://www.16688.store/shop/S123"
+        db.commit()
+        assert get_current_snapshot(db).id == old_id
+
+    filters = {"comparable": "true", "in_stock": "true"}
+    path = "/api/v1/catalog/groups"
+    assert client.get(path, params=filters).json()["total"] == 1
+    if endpoint.endswith("/history"):
+        assert sum(day["observation_count"] for day in client.get("/api/v1/" + endpoint).json()["trend"]) == 1
+    # A separate importer reassigns existing offers, leaving the old snapshot
+    # published but empty while the process pointer is still warm.
+    with Session(engine) as db:
+        new = CatalogSnapshot(source="kmdian", published_at=datetime.now(timezone.utc))
+        db.add(new)
+        db.flush()
+        new_id = new.id
+        db.get(Offer, offer_id).snapshot_id = new_id
+        db.add(OfferHistory(offer_id=offer_id, price=Decimal("11"), stock_status="in_stock"))
+        db.commit()
+        assert get_current_snapshot(db).id == old_id
+
+    params = {**filters, "source_platform": "16688"}
+    if endpoint == "offers/activity":
+        params = {"offer_id": offer_id}
+    elif endpoint.endswith("/history"):
+        params = {}
+    response = client.get("/api/v1/" + endpoint, params=params)
+    assert response.status_code == 200
+    data = response.json()
+    if endpoint == "meta":
+        assert [source["id"] for source in data["source_platforms"]] == ["16688"]
+    elif endpoint == "snapshot":
+        assert data["id"] == new_id
+    elif endpoint == "shops/cards":
+        assert [shop["token"] for shop in data["items"]] == ["review-shop"]
+    elif endpoint == "shops/review-shop":
+        assert data["offer_count"] == 1
+    elif endpoint == "offers/activity":
+        assert [row["offer_id"] for row in data["items"]] == [offer_id]
+    elif endpoint.endswith("/history"):
+        assert sum(day["observation_count"] for day in data["trend"]) == 2
+    elif endpoint.endswith("/offers"):
+        assert [row["id"] for row in data["items"]] == [offer_id]
+    else:
+        assert data["snapshot_id"] == new_id
+        assert len(data.get("items", data.get("offer_groups"))) == 1
+    if endpoint == "catalog/groups":
+        assert data["items"][0]["representative"]["source_platform"] == "16688"
+        assert client.get(path, params={**params, "snapshot": old_id}).json()["items"] == []
+        assert client.get(path, params={**params, "source_platform": "ldxp"}).json()["items"] == []
+        assert client.get(path, params={**params, "max_price": 1}).json()["items"] == []
+
+
 @pytest.mark.parametrize("resource", ["description", "shops"])
 def test_quote_details_follow_publication_before_pointer_cache_expires(catalog_client, resource):
     client, engine, (snapshot_id, _, _, offer_id) = catalog_client
