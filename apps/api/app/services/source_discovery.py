@@ -114,6 +114,18 @@ def _existing_candidate(db: Session, candidate_key: str) -> SourceCandidate | No
     )
 
 
+def candidate_identity(discovered_url: str, platform_hint: str) -> tuple[str, str, str, str]:
+    hint = canonical_source_platform(platform_hint)
+    if hint not in DETECTED_PLATFORMS:
+        raise ValueError("invalid platform hint")
+    normalized = normalize_candidate_url(discovered_url)
+    key = candidate_key_for(normalized, hint)
+    origin = candidate_origin(normalized)
+    if len(key) > 300 or len(normalized) > 2000:
+        raise ValueError("candidate identity exceeds storage limits")
+    return hint, normalized, key, origin
+
+
 def upsert_candidate(
     db: Session,
     *,
@@ -123,12 +135,7 @@ def upsert_candidate(
     matched_query: str = "",
     run_id: int | None = None,
 ) -> dict[str, object]:
-    hint = canonical_source_platform(platform_hint)
-    if hint not in DETECTED_PLATFORMS:
-        raise ValueError("invalid platform hint")
-    normalized = normalize_candidate_url(discovered_url)
-    key = candidate_key_for(normalized, hint)
-    origin = candidate_origin(normalized)
+    hint, normalized, key, origin = candidate_identity(discovered_url, platform_hint)
     now = utcnow()
     _lock_identity(db, key)
     existing = _existing_candidate(db, key)

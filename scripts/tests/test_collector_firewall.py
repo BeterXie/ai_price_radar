@@ -33,3 +33,16 @@ def test_empty_ldxp_proxy_file_is_rejected(tmp_path):
     path.write_text('# nothing\n', encoding='utf-8')
     with pytest.raises(RuntimeError):
         firewall.ldxp_proxy_rules(str(path))
+
+
+def test_additional_collector_public_address_is_blocked(monkeypatch, tmp_path):
+    monkeypatch.setenv('COLLECTOR_NODE_IPV4', '8.8.8.8')
+    assert firewall.host_endpoints() == firewall.HOST_ENDPOINTS + ['8.8.8.8/32']
+    path = tmp_path / 'proxies.txt'
+    path.write_text('8.8.8.8:8080', encoding='utf-8')
+    with pytest.raises(RuntimeError):
+        firewall.ldxp_proxy_rules(str(path))
+    for invalid in ('', '10.0.0.1', '::1', '192.0.2.1/32'):
+        monkeypatch.setenv('COLLECTOR_NODE_IPV4', invalid)
+        with pytest.raises(ValueError):
+            firewall.host_endpoints()

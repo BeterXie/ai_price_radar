@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from sqlalchemy import event
 
 from common import (
     Base,
@@ -17,6 +18,7 @@ from common import (
     utcnow,
 )
 from export_snapshot import export_public_snapshot
+from app.services.snapshot_catalog import SnapshotUnavailable, read_public_snapshot
 
 
 @pytest.fixture
@@ -28,6 +30,50 @@ def db(tmp_path: Path):
         yield session
     finally:
         session.close()
+
+
+def test_snapshot_reader_accepts_frozen_utf8_bytes_and_rejects_mismatches(tmp_path, monkeypatch):
+    path = tmp_path / "7.json"
+    payload = {"snapshot_id": "7", "products": [{"slug": "月付🚀", "price": 99.01}]}
+    path.write_bytes(json.dumps(payload, ensure_ascii=False).encode())
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", lambda *args, **kwargs: pytest.fail("whole-file Unicode copy"))
+        assert read_public_snapshot(path) == payload
+    path.write_bytes(b'{"snapshot_id":"8","products":[]}')
+    with pytest.raises(SnapshotUnavailable):
+        read_public_snapshot(path)
+    path.write_bytes(b'{"snapshot_id":"7","products":[')
+    with pytest.raises(ValueError):
+        read_public_snapshot(path)
+
+
+def test_snapshot_export_omits_raw_merchant_payloads(db, tmp_path):
+    product = ensure_products(db)["chatgpt-plus"]
+    shop = Shop(token="small", name="Shop", source_url="https://example.com")
+    snapshot = CatalogSnapshot(source="test", published_at=utcnow())
+    db.add_all([shop, snapshot])
+    db.flush()
+    raw = RawProduct(shop_id=shop.id, source_product_key="1", original_name="报价 🚀",
+                     raw_json={"description": "商家描述" * 8000})
+    db.add(raw)
+    db.flush()
+    db.add(Offer(raw_product_id=raw.id, product_id=product.id, shop_id=shop.id,
+                 snapshot_id=snapshot.id, price=Decimal("5.01"), observed_at=utcnow()))
+    db.commit()
+    identity = snapshot.id
+    db.expunge_all()
+    statements = []
+    def capture(conn, cursor, statement, params, context, many):
+        if "raw_products" in statement.lower():
+            statements.append(statement.lower())
+    event.listen(db.get_bind(), "before_cursor_execute", capture)
+    try:
+        export_public_snapshot(db, snapshot_id=identity, output_dir=tmp_path)
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", capture)
+    assert statements and all("raw_json" not in q and "description_text" not in q for q in statements)
+    output = read_public_snapshot(tmp_path / "v1" / "snapshots" / f"{identity}.json")
+    assert output["offer_count"] == 1
 
 
 def test_export_sorts_sub_yuan_quotes_and_preserves_yunmao_identity(db, tmp_path):
@@ -156,7 +202,17 @@ def test_export_public_snapshot(db, tmp_path: Path, source_platform):
     catalog_file.unlink()
     offer.price = Decimal("999.00")
     db.commit()
-    export_public_snapshot(db, snapshot_id=snapshot.id, output_dir=output_dir)
+    queries = []
+    def record_sql(conn, cursor, statement, params, context, many):
+        queries.append(statement.lower())
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", record_sql)
+    try:
+        retry = export_public_snapshot(db, snapshot_id=snapshot.id, output_dir=output_dir)
+    finally:
+        event.remove(engine, "before_cursor_execute", record_sql)
+    assert retry["product_count"] == len(snapshot_data["products"])
+    assert not any("raw_products" in query or "from offers" in query for query in queries)
     assert json.loads(catalog_file.read_text(encoding="utf-8")) == catalog
 
 

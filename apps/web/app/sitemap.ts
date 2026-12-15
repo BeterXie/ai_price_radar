@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
-import { getMeta, getProducts, getRelayStations, getShopTokens, getSkills, getWeeklyReports } from "@/lib/api";
-import type { CatalogResponse, CommunitySkillPage, ProductCard } from "@/lib/types";
+import { apiFetch, getMeta, getRelayStations, getSkills, getWeeklyReports } from "@/lib/api";
+import type { CommunitySkillPage } from "@/lib/types";
+import { standaloneProduct } from "@/lib/product-identity";
 import { SITE_URL } from "@/lib/site";
 import { isIndexableSourceProduct } from "@/lib/seo-text";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
@@ -16,39 +17,19 @@ export const dynamic = "force-dynamic";
 
 const GUIDE_LAST_MODIFIED = new Date("2026-08-03");
 const API_PAGE_SIZE = 100;
-const MAX_API_OFFSET = 10000;
 const MAX_SITEMAP_URLS = 50000;
 
-async function getAllProducts(
-  base: URLSearchParams = new URLSearchParams(),
-  requiredSnapshotId: number | null = null,
-): Promise<CatalogResponse> {
-  const items: ProductCard[] = [];
-  let offset = 0;
-  let snapshotId = requiredSnapshotId;
-  let firstPage: CatalogResponse | null = null;
-
-  while (true) {
-    const query = new URLSearchParams(base);
-    query.set("sort", "quality");
-    query.set("offset", String(offset));
-    query.set("limit", String(API_PAGE_SIZE));
-    if (snapshotId !== null) query.set("snapshot", String(snapshotId));
-    const page = await getProducts(query.toString());
-    firstPage ||= page;
-    if (snapshotId === null) snapshotId = page.snapshot_id;
-    if (page.snapshot_id !== snapshotId) throw new Error("Sitemap product pages crossed catalog snapshots");
-    items.push(...page.items);
-    if (items.length >= page.total) break;
-    if (page.items.length === 0 || offset + page.items.length > MAX_API_OFFSET) {
-      throw new Error("Sitemap product catalog exceeds the supported API pagination range");
-    }
-    offset += page.items.length;
-  }
-
-  if (!firstPage) throw new Error("Sitemap product catalog returned no page");
-  return { ...firstPage, items, total: items.length, snapshot_id: snapshotId };
-}
+type SitemapCatalog = {
+  snapshot_id: number | null;
+  snapshot_at: string | null;
+  shop_tokens: string[];
+  items: Array<{
+    slug: string;
+    brand: string;
+    last_updated_at: string;
+    sources: Record<string, { offer_count: number; last_updated_at: string }>;
+  }>;
+};
 
 async function getAllSkills(): Promise<CommunitySkillPage> {
   let pageNumber = 1;
@@ -63,22 +44,6 @@ async function getAllSkills(): Promise<CommunitySkillPage> {
     if (page.items.length === 0) throw new Error("Sitemap skills pagination stopped before total");
     pageNumber += 1;
   }
-}
-
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  concurrency: number,
-  worker: (value: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(values.length);
-  let nextIndex = 0;
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, async () => {
-    while (nextIndex < values.length) {
-      const index = nextIndex++;
-      results[index] = await worker(values[index]);
-    }
-  }));
-  return results;
 }
 
 function validDate(value: string | null | undefined) {
@@ -128,9 +93,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...Object.keys(workflowGuides).map((slug) => ({ url: `${SITE_URL}/guides/workflows/${encodeURIComponent(slug)}`, lastModified: GUIDE_LAST_MODIFIED })),
   ];
 
-  const [catalog, shopTokens, meta, skillsData, weeklyReports] = await Promise.all([
-    getAllProducts(),
-    getShopTokens(),
+  const [catalog, meta, skillsData, weeklyReports] = await Promise.all([
+    apiFetch<SitemapCatalog>("/api/v1/catalog/sitemap"),
     getMeta(),
     IS_PRIMARY_SITE ? getAllSkills() : Promise.resolve({ items: [] } as unknown as CommunitySkillPage),
     getWeeklyReports().catch(() => []),
@@ -139,7 +103,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const snapshotAt = validDate(catalog?.snapshot_at);
   const brandPages: MetadataRoute.Sitemap = BRAND_TABS
-    .filter((brand) => catalog.items.some((product) => product.brand === brand && product.offer_count > 0))
+    .filter((brand) => catalog.items.some((product) => (standaloneProduct(product.slug)?.brand ?? product.brand) === brand))
     .map((brand) => ({ url: `${SITE_URL}${brandCatalogPath(brand)}`, lastModified: snapshotAt }));
   staticPages.push({ url: `${SITE_URL}/compare`, lastModified: snapshotAt });
   if (IS_PRIMARY_SITE) {
@@ -160,43 +124,31 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     staticPages.push({ url: `${SITE_URL}/relays`, lastModified: snapshotAt });
   }
 
-  // All brands share one API. Serialize source aggregates so simultaneous cold
-  // sitemap requests do not each fan out into four expensive database reads.
-  const sourceCatalogs = await mapWithConcurrency(meta.source_platforms, 1, async (platform) => {
-    const query = new URLSearchParams({ source_platform: platform.id });
-    const sourceCatalog = await getAllProducts(query, catalog.snapshot_id);
-    return { platform, catalog: sourceCatalog };
-  });
-
-  // Source platform pages – only include platforms with active offers.
-  const sourcePlatformPages: MetadataRoute.Sitemap = sourceCatalogs
-    .filter(({ catalog: sourceCatalog }) => sourceCatalog.offer_count > 0)
-    .map(({ platform }) => ({
-      url: `${SITE_URL}/sources/${encodeURIComponent(platform.id)}`,
-      lastModified: snapshotAt,
-    }));
+  // Counts and dates share the same pinned snapshot as the global product list.
+  const sources = new Set(meta.source_platforms.map(({ id }) => id)
+    .filter((id) => catalog.items.some(({ sources }) => Object.hasOwn(sources, id))));
+  const sourcePlatformPages: MetadataRoute.Sitemap = Array.from(sources, (source) => ({
+    url: `${SITE_URL}/sources/${encodeURIComponent(source)}`,
+    lastModified: snapshotAt,
+  }));
 
   // Shop pages – only shops with public offers.
-  const shopPages: MetadataRoute.Sitemap = shopTokens.map((token) => ({
+  const shopPages: MetadataRoute.Sitemap = catalog.shop_tokens.map((token) => ({
     url: `${SITE_URL}/shops/${encodeURIComponent(token)}`,
     lastModified: snapshotAt,
   }));
 
-  // Product pages are emitted only when the global catalog request succeeded.
-  const productPages: MetadataRoute.Sitemap = catalog.items
-    .filter((product) => product.offer_count > 0)
-    .map((product) => ({
-      url: `${SITE_URL}/products/${encodeURIComponent(product.slug)}`,
-      lastModified: validDate(product.last_updated_at) || snapshotAt,
-    }));
+  const productPages: MetadataRoute.Sitemap = catalog.items.map((product) => ({
+    url: `${SITE_URL}/products/${encodeURIComponent(product.slug)}`,
+    lastModified: validDate(product.last_updated_at) || snapshotAt,
+  }));
 
-  // Only emit source/product URLs that exist in that source's own catalog.
-  const sourceProductPages: MetadataRoute.Sitemap = sourceCatalogs.flatMap(({ platform, catalog: sourceCatalog }) =>
-    sourceCatalog.items
-      .filter((product) => isIndexableSourceProduct(product.offer_count))
-      .map((product) => ({
-        url: `${SITE_URL}/sources/${encodeURIComponent(platform.id)}/products/${encodeURIComponent(product.slug)}`,
-        lastModified: validDate(product.last_updated_at) || snapshotAt,
+  const sourceProductPages: MetadataRoute.Sitemap = catalog.items.flatMap((product) =>
+    Object.entries(product.sources)
+      .filter(([source, info]) => sources.has(source) && isIndexableSourceProduct(info.offer_count))
+      .map(([source, info]) => ({
+        url: `${SITE_URL}/sources/${encodeURIComponent(source)}/products/${encodeURIComponent(product.slug)}`,
+        lastModified: validDate(info.last_updated_at) || snapshotAt,
       })),
   );
 

@@ -19,6 +19,7 @@ from ..schemas import (
 )
 from ..security import require_discovery_worker
 from ..services.source_discovery import (
+    candidate_identity,
     claim_candidates,
     report_candidate_result,
     upsert_candidate,
@@ -154,6 +155,16 @@ def batch_upsert_source_candidates(
     payload: DiscoveryCandidateBatch,
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
+    # Reject before taking locks or writing. The worker may submit the valid
+    # subset once. Never echo candidate URLs or treat a generic 422 as skippable.
+    rejected = []
+    for index, item in enumerate(payload.items):
+        try:
+            candidate_identity(item.discovered_url, item.platform_hint)
+        except ValueError:
+            rejected.append(index)
+    if rejected:
+        raise HTTPException(status_code=422, detail={"invalid_candidate_indices": rejected})
     items: list[dict[str, object]] = []
     try:
         _lock_running_runs(db, {item.run_id for item in payload.items if item.run_id is not None})

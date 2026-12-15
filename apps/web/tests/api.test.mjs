@@ -94,14 +94,28 @@ test("a healthy cold query uses its full budget without being aborted and replay
   assert.equal(calls, 1);
 });
 
-test("an exhausted total budget aborts a stalled read without replaying it", async (context) => {
+test("an exhausted budget reports TimeoutError without replaying the stalled request", async (context) => {
   let calls = 0;
   context.mock.method(globalThis, "fetch", async (_url, { signal }) => {
     calls += 1;
     await delay(10000, undefined, { signal });
     return Response.json({ ok: true });
   });
-  await assert.rejects(() => apiFetch("/stalled-catalog"), (error) => error.name === "AbortError");
+  await assert.rejects(() => apiFetch("/stalled-catalog"), { name: "TimeoutError" });
+  assert.equal(calls, 1);
+});
+
+test("an explicit cancellation is not a timeout and is not replayed", async (context) => {
+  const caller = new AbortController();
+  let calls = 0;
+  context.mock.method(globalThis, "fetch", async (_url, { signal }) => {
+    calls += 1;
+    await delay(500, undefined, { signal });
+    return Response.json({ ok: true });
+  });
+  const pending = apiFetch("/cancelled", 1, { signal: caller.signal });
+  caller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
   assert.equal(calls, 1);
 });
 

@@ -247,6 +247,22 @@ def test_shop_signals_count_only_public_scope_with_counter_examples(catalog):
     assert signals.corrections.model_dump() == {"total": 2, "resolved": 1, "merchant_responded": 1}
 
 
+def test_shop_price_changes_keep_currency_anchors_nulls_and_tie_order(catalog):
+    db, _, items = catalog
+    offer = items["cheap"]
+    # First USD row has no anchor. A missing observation breaks the previous
+    # price chain. Rows with identical timestamps use insertion ID for ties.
+    for value in ("5", None, "7", "8", "8", "6"):
+        db.add(OfferHistory(offer_id=offer.id, price=Decimal(value) if value else None, currency="USD",
+                            observed_at=days_ago(3), stock_status="in_stock"))
+    db.flush()
+    changes = shop_signals._price_changes_by_offer(db, items["shop"].id, days_ago(30))
+    assert changes[offer.id] == 3  # one CNY and two USD changes
+    assert changes[items["normal"].id] == 1
+    assert sum(changes.values()) == 5
+    assert shop_signals._price_changes_by_offer(db, items["empty"].id, days_ago(30)) == {}
+
+
 def test_changes_already_prove_history_exists(catalog, monkeypatch):
     db, _client, items = catalog
     monkeypatch.setattr(shop_signals, "_has_any_history", lambda *_: pytest.fail("redundant history lookup"))
@@ -297,6 +313,31 @@ def test_shop_and_offer_endpoints_expose_signals_without_private_report_fields(c
 
     empty = client.get("/api/v1/shops/empty-shop").json()
     assert empty["trust_signals"]["price_changes"]["change_count"] is None
+
+
+def test_pinned_shop_reads_share_medians_with_price_and_visibility_boundaries(catalog, monkeypatch):
+    from app.services import catalog as reads
+    db, _, items = catalog
+    db.rollback()
+    reads.clear_public_read_caches()
+    begin_catalog_read(db)
+    snapshot = get_current_snapshot(db)
+    product = items["normal"].product_id
+    calls = []
+    original = db.execute
+    def execute(query, *args, **kwargs):
+        if "row_number" in str(query):
+            calls.append(1)
+        return original(query, *args, **kwargs)
+    monkeypatch.setattr(db, "execute", execute)
+    expected = {(product, "finished_account", "CNY"): Decimal("100.00")}
+    assert shop_signals._market_medians(db, snapshot, {product}) == expected
+    assert shop_signals._market_medians(db, snapshot, {product + 10}) == {}
+    assert len(calls) == 1
+    monkeypatch.setattr(shop_signals, "_stock_cutoff", lambda *_: NOW + timedelta(hours=1))
+    assert shop_signals._market_medians(db, snapshot, {product}) == {}
+    assert len(calls) == 2
+    reads.clear_public_read_caches()
 
 
 def test_signals_are_cached_apart_from_paginated_and_click_sensitive_shop_cache(catalog, monkeypatch):

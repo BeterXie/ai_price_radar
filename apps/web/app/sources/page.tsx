@@ -61,6 +61,7 @@ export default async function SourcesPage() {
         {platforms.map((platform) => (
           <Link
             key={platform.id}
+            prefetch={false}
             href={`/sources/${encodeURIComponent(platform.id)}`}
             className="rounded-xl border border-black/10 p-5 hover:border-black/30 transition-colors"
           >

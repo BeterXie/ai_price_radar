@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
+import { CatalogTimeoutRecovery } from "@/components/catalog-timeout-recovery";
 import { BrandCatalogFrame } from "@/components/brand-catalog";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { notFound } from "next/navigation";
 import { ArrowRight, ArrowUpRight } from "@phosphor-icons/react/ssr";
 import { AdSlot } from "@/components/ad-slot";
+import { SponsorCard } from "@/components/sponsor-card";
 import { SponsorGroup } from "@/components/sponsor-group";
 import { OfferGroupTable } from "@/components/offer-table";
 import { OfferScopeControls } from "@/components/offer-scope-controls";
@@ -13,7 +15,7 @@ import { filterValues, offerQuery, ProductWorkspace, single, type RawSearchParam
 import { ReportForm } from "@/components/report-form";
 import { RelayCatalogPage } from "@/components/relay-catalog-page";
 import { getCatalogGroups, getMeta, getProduct, getRelayStations } from "@/lib/api";
-import { getContextualAds } from "@/lib/contextual-ads";
+import { getContextualAds, getKmdianSponsor } from "@/lib/contextual-ads";
 import { exactTime, relativeTime } from "@/lib/format";
 import { normalizeSearchQuery } from "@/lib/search";
 import { getBrandSeoContent } from "@/lib/brand-seo";
@@ -79,19 +81,30 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const activeBrand = product?.brand || single(rawParams, "brand") || single(rawParams, "platform");
   const isJevCatalog = IS_PRIMARY_SITE && catalogBrand === "JEV" && !product;
   const activeSourcePlatform = single(rawParams, "source_platform");
+  const kmdian = IS_PRIMARY_SITE && !isJevCatalog
+    ? meta.source_platforms.find((source) => source.id === "kmdian")
+    : undefined;
+  const sources = kmdian ? [kmdian, ...meta.source_platforms.filter((source) => source.id !== "kmdian")] : meta.source_platforms;
+  const kmdianSelected = IS_PRIMARY_SITE && !isJevCatalog && activeSourcePlatform === "kmdian";
   let catalogQuery = new URLSearchParams(detailQuery);
   catalogQuery.delete("platform");
   if (activeBrand) catalogQuery.set("brand", activeBrand);
   if (searchQuery) catalogQuery.set("q", searchQuery);
   let catalogLoadFailed = false;
-  const [contextAds, initialCatalog, jevRelays] = await Promise.all([
-    isJevCatalog ? Promise.resolve<ContextualAds>({}) : getContextualAds(activeBrand, IS_PRIMARY_SITE ? (product ? "product_offers" : "catalog_top") : undefined),
-    product || isJevCatalog ? Promise.resolve(null) : getCatalogGroups(catalogQuery.toString()).catch(() => {
+  let catalogTimedOut = false;
+  const [brandAds, initialCatalog, jevRelays, kmdianSponsor] = await Promise.all([
+    isJevCatalog || kmdianSelected ? Promise.resolve<ContextualAds>({}) : getContextualAds(activeBrand, IS_PRIMARY_SITE ? (product ? "product_offers" : "catalog_top") : undefined),
+    product || isJevCatalog ? Promise.resolve(null) : getCatalogGroups(catalogQuery.toString()).catch((error: unknown) => {
       catalogLoadFailed = true;
+      catalogTimedOut = error instanceof Error && error.name === "TimeoutError";
       return null;
     }),
     isJevCatalog ? getRelayStations().catch(() => null) : Promise.resolve(null),
+    kmdianSelected ? getKmdianSponsor() : undefined,
   ]);
+  // This campaign sits directly below the source rail on all screen sizes.
+  // Omit toolbar so the mobile quote table does not insert a second banner.
+  const contextAds: ContextualAds = kmdianSponsor ? { detail: [kmdianSponsor] } : brandAds;
   let catalog = initialCatalog;
   let catalogScopeExpanded = false;
   if (
@@ -164,8 +177,12 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const sourceNavigation = <div className="catalog-source-row">
     <CatalogScrollNav className="catalog-sources" label="来源平台筛选" activeKey={activeSourcePlatform || "all"}>
       <Link prefetch={false} rel={scopedRel} href={sourceHref()} aria-current={!activeSourcePlatform ? "page" : undefined}>全部来源</Link>
-      {meta.source_platforms.map((source) => (
-        <Link prefetch={false} rel="nofollow" key={source.id} href={sourceHref(source.id)} aria-current={activeSourcePlatform === source.id ? "page" : undefined}>{source.label}</Link>
+      {sources.map((source) => (
+        <Link prefetch={false} rel="nofollow" key={source.id} href={sourceHref(source.id)} aria-current={activeSourcePlatform === source.id ? "page" : undefined}
+          className={source === kmdian ? "catalog-kmdian" : undefined}>
+          {source === kmdian && <img src="/sponsors/kmdian.svg" width={17} height={17} alt="" />}
+          {source.label}
+        </Link>
       ))}
     </CatalogScrollNav>
     {!metaResult ? <span className="catalog-source-error" role="status">来源选项暂不可用</span> : null}
@@ -174,9 +191,11 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const toolbarHeader = IS_PRIMARY_SITE && (
     <div className="directory-source-line">
       {sourceNavigation}
-      {sponsor && (
-        <SponsorGroup items={sponsor} className="directory-sponsor directory-sponsor-desktop" />
-      )}
+      {kmdianSponsor ? (
+        <aside className="directory-sponsor catalog-kmdian-sponsor" aria-label="卡密小店赞助" data-placement={kmdianSponsor.placement}>
+          <SponsorCard item={kmdianSponsor} variant="intake" shortCta={kmdianSponsor.cta_text?.startsWith("立即注册") ? "立即注册" : "了解详情"} />
+        </aside>
+      ) : sponsor && <SponsorGroup items={sponsor} className="directory-sponsor directory-sponsor-desktop" />}
     </div>
   );
 
@@ -282,7 +301,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
               ) : catalogLoadFailed ? (
                 <section className="catalog-empty" role="alert">
                   <h2>报价暂时无法加载</h2>
-                  <p>筛选条件已保留，请稍后重试。</p>
+                  {catalogTimedOut ? <CatalogTimeoutRecovery key={catalogQuery.toString()} /> : <p>筛选条件已保留，请稍后重试。</p>}
                   <Link prefetch={false} href={catalogHref(activeBrand)} className="button-primary">重新读取报价</Link>
                 </section>
               ) : null}

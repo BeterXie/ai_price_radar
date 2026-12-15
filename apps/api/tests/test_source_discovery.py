@@ -190,6 +190,22 @@ def test_batch_upsert_caps_payload_and_returns_each_result(client):
     assert len(response.json()["items"]) == 3
 
 
+def test_discovery_batch_rejects_all_invalid_indices_without_a_partial_commit(client):
+    path = "/api/v1/internal/source-candidates/batch"
+    items = [
+        {"discovered_url": "https://one.example.com", "discovered_by": "seed"},
+        {"discovered_url": "https://localhost/shop", "discovered_by": "bing"},
+        {"discovered_url": "https://two.example.com", "discovered_by": "seed"},
+        {"discovered_url": "https://shop.example.com", "discovered_by": "bing", "platform_hint": "bad-hint"},
+    ]
+    response = client.post(path, headers=DISCOVERY_HEADERS, json={"items": items})
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"invalid_candidate_indices": [1, 3]}}
+    response = client.post(path, headers=DISCOVERY_HEADERS, json={"items": items[::2]})
+    assert response.status_code == 200
+    assert [row["is_new"] for row in response.json()["items"]] == [True, True]
+
+
 def test_claim_returns_each_candidate_once_and_increments_attempt(client):
     upsert(client, "https://one.example.com", hint="dujiao_next")
     upsert(client, "https://two.example.com", hint="woocommerce")

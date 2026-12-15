@@ -36,6 +36,90 @@ def _offer(db: Session, *, snapshot: CatalogSnapshot, product: Product, shop: Sh
     ))
 
 
+def test_source_filter_matches_public_identity_and_uses_plain_connector_column():
+    from sqlalchemy import select
+    from sqlalchemy.dialects import postgresql
+    from app.services.source_platform import (
+        public_source_platform_column, source_platform_condition, source_platform_filter_values,
+    )
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        for i, (connector, url) in enumerate((
+            ("ldxp", "https://wzyp.cn/shop/1"), ("ldxp", " HTTPS://CATFK.COM/shop/test "),
+            ("ldxp", "https://catfk.com.example/shop/1"), ("yunmao", "https://catfk.com/shop/2"),
+            ("16688", "https://catfk.com/shop/3"), ("kmdian", "https://example.com"),
+            ("woocommerce", "https://example.com"), ("merchant_json", "https://example.com"),
+        )):
+            db.add(Shop(token=f"sample-{i}", name="Sample", platform=connector, source_url=url))
+        db.flush()
+        identity = public_source_platform_column(Shop.platform, Shop.source_url)
+        for key in ("16688", "kmdian", "ldxp", "yunmao", "independent", "merchant-feed", "unknown"):
+            expected = select(Shop.id).where(identity.in_(source_platform_filter_values(key)))
+            actual = select(Shop.id).where(source_platform_condition(Shop.platform, Shop.source_url, key))
+            assert set(db.scalars(actual)) == set(db.scalars(expected))
+            sql = str(actual.compile(dialect=postgresql.dialect()))
+            assert "CASE" not in sql
+            if key not in {"ldxp", "yunmao"}:
+                assert "shops.source_url" not in sql
+    engine.dispose()
+
+
+def test_sitemap_tracks_visibility_and_snapshot_without_loading_prices(monkeypatch):
+    from sqlalchemy import event, update
+    from app.routers.public import catalog_sitemap
+    from app.services.catalog import begin_catalog_read, clear_public_read_caches
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        begin_catalog_read(db)
+        assert catalog_sitemap(db).items == []
+        db.rollback()
+        snapshot = CatalogSnapshot(source="one", published_at=now)
+        product = Product(slug="site", platform="A", display_name="A")
+        shop = Shop(token="store", name="Store", source_url="https://example.com", platform="kmdian")
+        db.add_all([snapshot, product, shop])
+        db.flush()
+        for key in ("public", "unapproved", "free", "expired", "hidden"):
+            _offer(db, snapshot=snapshot, product=product, shop=shop, key=key)
+        db.flush()
+        public, unapproved, free, expired, hidden = db.query(Offer).order_by(Offer.id).all()
+        unapproved.approved = False
+        free.price = Decimal("0")
+        expired.observed_at = now - timedelta(days=40)
+        hidden.hidden_reason = "hidden"
+        db.commit()
+        begin_catalog_read(db)
+        statements = []
+        event.listen(db.connection(), "before_cursor_execute", lambda _, __, sql, *args: statements.append(sql))
+        first = catalog_sitemap(db)
+        assert first.items[0].sources["kmdian"].offer_count == 1
+        assert first.shop_tokens == ["store"]
+        assert catalog_sitemap(db) == first
+        assert len(statements) == 1 and "raw_products" not in statements[0]
+        with monkeypatch.context() as clock:
+            clock.setattr("app.routers.public._fresh_cutoff", lambda: now + timedelta(minutes=1))
+            assert catalog_sitemap(db).shop_tokens == []
+        second = CatalogSnapshot(source="two", published_at=now)
+        db.add(second)
+        db.flush()
+        db.execute(update(Offer).values(snapshot_id=second.id, active=False))
+        db.commit()
+        begin_catalog_read(db)
+        assert catalog_sitemap(db).items == []
+        assert catalog_sitemap(db).shop_tokens == []
+        assert catalog_sitemap(db).snapshot_id != first.snapshot_id
+        public.active = True
+        db.commit()
+        clear_public_read_caches()
+        begin_catalog_read(db)
+        assert len(catalog_sitemap(db).items) == 1
+    engine.dispose()
+
+
 def test_yunmao_is_separate_from_ldxp_in_quotes_shops_and_filters():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
@@ -60,6 +144,9 @@ def test_yunmao_is_separate_from_ldxp_in_quotes_shops_and_filters():
         assert client.get("/api/v1/meta").json()["source_platforms"] == [
             {"id": "ldxp", "label": "链动小铺"}, {"id": "yunmao", "label": "云猫寄售"},
         ]
+        sitemap = client.get("/api/v1/catalog/sitemap").json()
+        assert len(sitemap["items"]) == 1
+        assert {k: v["offer_count"] for k, v in sitemap["items"][0]["sources"].items()} == {"ldxp": 1, "yunmao": 1}
         for source, token, label in [("ldxp", "SAME", "链动小铺"), ("yunmao", "catfk:SAME", "云猫寄售")]:
             params = {"source_platform": source}
             groups = client.get("/api/v1/catalog/groups", params=params)
@@ -135,6 +222,13 @@ def test_catalog_api_separates_brand_and_current_snapshot_source_platforms():
     app.dependency_overrides[get_db] = override_db
     try:
         client = TestClient(app)
+        sitemap = client.get("/api/v1/catalog/sitemap").json()
+        assert sitemap["snapshot_id"] == client.get("/api/v1/snapshot").json()["id"]
+        assert {item["slug"]: {s: row["offer_count"] for s, row in item["sources"].items()}
+                for item in sitemap["items"]} == {
+            "chatgpt-plus": {"ldxp": 1, "independent": 3},
+            "claude-pro": {"independent": 2},
+        }
         # Dujiao keeps its connector identity and is public again.
         legacy = client.get("/api/v1/products", params={"platform": "OpenAI", "source_platform": "dujiao_next"})
         assert legacy.status_code == 200

@@ -245,7 +245,7 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
                 <p className="px-2 text-[11px] font-semibold tracking-[.06em] text-[color:var(--muted)]">按品牌查看报价</p>
                 <div className="mt-2 grid grid-cols-2 gap-1">
                   {brandLinks.map((brand) => (
-                    <Link key={brand} href={brandCatalogPath(brand)} onClick={closeMenu} className="nav-link flex min-h-11">
+                    <Link key={brand} prefetch={false} href={brandCatalogPath(brand)} onClick={closeMenu} className="nav-link flex min-h-11">
                       <PlatformIcon platform={brand} size={15} />{brand}
                     </Link>
                   ))}

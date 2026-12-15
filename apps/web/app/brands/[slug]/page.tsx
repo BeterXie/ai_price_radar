@@ -18,12 +18,14 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!brand) return { title: "品牌不存在", robots: { index: false, follow: true } };
   const { title, description } = getBrandSeoContent(brand);
   const canonical = `${SITE_URL}${brandCatalogPath(brand)}`;
-  const catalog = await getProducts(new URLSearchParams({ brand, limit: "100" }).toString());
   const hasParams = Object.keys(filters).length > 0;
+  // Filtered pages are always noindex. For a canonical URL the first
+  // matching product is enough to determine whether the brand has offers.
+  const index = !hasParams && (await getProducts(new URLSearchParams({ brand, limit: "1" }).toString())).offer_count > 0;
   return {
     title, description,
     alternates: { canonical },
-    robots: { index: catalog.offer_count > 0 && !hasParams, follow: !hasParams },
+    robots: { index, follow: !hasParams },
     openGraph: { title, description, url: canonical, type: "website" },
     twitter: { card: "summary_large_image", title, description },
   };

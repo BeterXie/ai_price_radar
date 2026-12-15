@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from itertools import islice
 from typing import Any
 
-from .bridge import DiscoveryBridge
+from .bridge import DiscoveryBridge, RejectedCandidates
 from .models import DiscoveryAdapter, DiscoveryBudget, DiscoveryRunStats
 from .normalize import candidate_key_for, normalize_candidate_url
 from price_radar_http.pacing import PacingStorageError
@@ -46,26 +46,41 @@ class DiscoveryRunner:
             return self.stats
 
         batch: list[dict[str, Any]] = []
+        accepted_count = 0
 
         def flush() -> None:
+            nonlocal accepted_count
             if not batch:
                 return
-            for attempt in range(2):
+            # Even a failed submission must not grow past the API's 100 rows.
+            items = batch.copy()
+            batch.clear()
+            retried = filtered = False
+            while True:
                 try:
-                    results = self.bridge.batch_upsert(list(batch))
-                    for result in results:
-                        if result.get("is_new") is True:
-                            self.stats.new_candidate_count += 1
-                        else:
-                            self.stats.duplicate_count += 1
+                    results = self.bridge.batch_upsert(items)
                 except Exception as exc:
-                    if attempt == 0:
+                    if isinstance(exc, RejectedCandidates) and not filtered:
+                        filtered = True
+                        failures = self.stats.failure_stats
+                        failures["candidate_rejected"] = failures.get("candidate_rejected", 0) + len(exc.indices)
+                        items = [row for i, row in enumerate(items) if i not in exc.indices]
+                        if not items:
+                            return
+                        continue
+                    if not retried and not isinstance(exc, RejectedCandidates):
+                        retried = True
                         self.logger.warning("批量提交候选失败，准备重试：%s", type(exc).__name__)
                         continue
                     self.logger.error("批量提交候选失败：%s", type(exc).__name__)
                     self.stats.failure_stats["batch_upsert"] = self.stats.failure_stats.get("batch_upsert", 0) + 1
                     return
-                batch.clear()
+                accepted_count += len(results)
+                for result in results:
+                    if result.get("is_new") is True:
+                        self.stats.new_candidate_count += 1
+                    else:
+                        self.stats.duplicate_count += 1
                 return
 
         try:
@@ -83,6 +98,8 @@ class DiscoveryRunner:
                         self.stats.discovered_raw_count += 1
                         try:
                             normalized = normalize_candidate_url(candidate.url)
+                            if len(normalized) > 2000 or not candidate.discovered_by or len(candidate.platform_hint) > 30:
+                                raise ValueError("candidate exceeds API limits")
                         except (TypeError, ValueError):
                             self.stats.failure_stats.setdefault("normalize", 0)
                             self.stats.failure_stats["normalize"] += 1
@@ -98,8 +115,8 @@ class DiscoveryRunner:
                             "run_id": run_id,
                             "discovered_url": normalized,
                             "platform_hint": candidate.platform_hint,
-                            "discovered_by": candidate.discovered_by,
-                            "matched_query": candidate.matched_query,
+                            "discovered_by": candidate.discovered_by[:100],
+                            "matched_query": candidate.matched_query[:300],
                         })
                         if len(batch) >= 100:
                             flush()
@@ -115,6 +132,11 @@ class DiscoveryRunner:
                 else:
                     self.stats.adapter_stats[adapter.name] = adapter_found
             flush()
+            rejected = self.stats.failure_stats.get("candidate_rejected", 0)
+            if rejected:
+                self.stats.note = f"API rejected {rejected} individual candidates"
+                if not accepted_count:
+                    self.stats.failure_stats["batch_upsert"] = 1
         finally:
             payload = {
                 "status": "succeeded" if not self.stats.failure_stats else "partial",

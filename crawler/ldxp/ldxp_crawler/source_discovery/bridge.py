@@ -11,6 +11,12 @@ class DiscoveryBridgeError(RuntimeError):
     pass
 
 
+class RejectedCandidates(DiscoveryBridgeError):
+    def __init__(self, indices: set[int]):
+        super().__init__("discovery API rejected candidate identities")
+        self.indices = indices
+
+
 class DiscoveryBridge:
     def __init__(self, base_url: str, worker_key: str, *, timeout: float = 20.0):
         self.base_url = base_url.rstrip("/")
@@ -39,6 +45,15 @@ class DiscoveryBridge:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
+            if exc.code == 422 and path == "/api/v1/internal/source-candidates/batch":
+                try:
+                    indices = json.loads(exc.read(4096))["detail"]["invalid_candidate_indices"]
+                except (ValueError, KeyError, TypeError, OSError, RecursionError):
+                    indices = None
+                if isinstance(indices, list) and indices and all(
+                    type(i) is int and 0 <= i < len(payload["items"]) for i in indices
+                ):
+                    raise RejectedCandidates(set(indices)) from exc
             raise DiscoveryBridgeError(f"discovery API returned HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise DiscoveryBridgeError(f"discovery API request failed: {type(exc).__name__}") from exc
@@ -62,7 +77,10 @@ class DiscoveryBridge:
         )
         if not isinstance(result, dict) or not isinstance(result.get("items"), list):
             raise DiscoveryBridgeError("discovery API returned an invalid batch response")
-        return [item for item in result["items"] if isinstance(item, dict)]
+        rows = result["items"]
+        if len(rows) != len(items) or any(not isinstance(row, dict) or type(row.get("is_new")) is not bool for row in rows):
+            raise DiscoveryBridgeError("discovery API returned incomplete candidate results")
+        return rows
 
     def finish_run(self, run_id: int, payload: dict[str, Any]) -> None:
         self._request(f"/api/v1/internal/source-discovery/runs/{run_id}/finish", payload)

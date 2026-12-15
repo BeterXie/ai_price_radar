@@ -1,8 +1,9 @@
 [Unit]
-Description=Schedule non-LDXP Oracle collection every 30 minutes
+Description=Schedule the remote HTTP catalog scan on the hour
 
 [Timer]
-OnCalendar=*-*-* *:00/30:00
+OnCalendar=*-*-* *:00:00
+AccuracySec=1s
 Persistent=true
 Unit=ai-price-radar-collector-scan.service
 

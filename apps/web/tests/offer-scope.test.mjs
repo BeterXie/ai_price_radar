@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { filterValues, offerQuery } from "../components/product-workspace.tsx";
 import { OfferScopeControls } from "../components/offer-scope-controls.tsx";
 import { hasNarrowingFilters, ProductCatalogPage } from "../components/product-catalog-page.tsx";
+import { scheduleCatalogRecovery } from "../components/catalog-timeout-recovery.tsx";
 import { BRAND_TABS, PRODUCT_TABS, ALL_PRODUCTS } from "../lib/catalog.ts";
 import { buildSearchHref } from "../lib/search.ts";
 import RelaysPage from "../app/relays/page.tsx";
@@ -218,6 +220,108 @@ test("the catalog renders a sponsor only when the placement returns an active ca
   assert.equal(placement?.props.items[0].id, campaign.id);
 });
 
+test("KMDian takes the first platform position and exclusively sponsors its own filtered views", async (context) => {
+  const placements = [];
+  const requests = [];
+  const campaign = {
+    id: 13, placement: "shop_submit", sponsor_name: "卡密小店", title: "专业数字卡密自动交易服务",
+    description: "专属费率\n新商户权益", link_url: "https://m.kmdian.com/register?ref=PRICEMEMORY",
+    image_url: "/sponsors/kmdian.svg", cta_text: "立即注册 · 免费获得流量曝光",
+  };
+  const other = { ...campaign, id: 14, sponsor_name: "Other", title: "Another campaign", link_url: "https://notkmdian.com/" };
+  const meta = mockCatalogMetadata();
+  meta.source_platforms.push({ id: "kmdian", label: "卡密小店" });
+  let live = [campaign];
+  let enabled = true;
+  context.mock.method(globalThis, "fetch", async (request, options) => {
+    const url = new URL(request);
+    if (url.pathname.endsWith("/meta")) return Response.json(meta);
+    if (url.pathname.endsWith("/ads")) {
+      const placement = url.searchParams.get("placement");
+      placements.push(placement);
+      if (placement === "shop_submit") {
+        assert.equal(url.searchParams.get("sponsor_domain"), "kmdian.com");
+        assert.equal(options.cache, "no-store");
+        return Response.json({ enabled, items: live });
+      }
+      return Response.json({ enabled, items: [{ ...other, placement }] });
+    }
+    requests.push(url);
+    if (url.pathname.endsWith("/products/chatgpt-plus")) {
+      return Response.json({ slug: "chatgpt-plus", brand: "OpenAI", display_name: "ChatGPT Plus", offer_group_count: 1 });
+    }
+    return Response.json({ items: [{ fingerprint: "test" }], total: 1, snapshot_id: 2 });
+  });
+  const selected = { source_platform: "kmdian", in_stock: "true" };
+  for (const props of [{}, { catalogBrand: "Claude" }, { productSlug: "chatgpt-plus" }]) {
+    placements.length = 0;
+    requests.length = 0;
+    const nodes = catalogDescendants(await ProductCatalogPage({ ...props, rawParams: selected }));
+    const quoteUrl = requests.find((url) => url.pathname === (props.productSlug ? "/api/v1/products/chatgpt-plus" : "/api/v1/catalog/groups"));
+    assert.ok(quoteUrl);
+    for (const [key, value] of Object.entries(selected)) assert.equal(quoteUrl.searchParams.get(key), value);
+    if (props.catalogBrand) assert.equal(quoteUrl.searchParams.get("brand"), props.catalogBrand);
+    const workspace = nodes.find((node) => node.type?.name === "ProductWorkspace");
+    const header = (workspace || nodes.find((node) => node.type?.name === "OfferScopeControls")).props.toolbarHeader;
+    const headerNodes = catalogDescendants(header);
+    const links = headerNodes.filter((node) => node.props?.href);
+    assert.deepEqual(links.map((link) => new URL(link.props.href, "https://example.test").searchParams.get("source_platform")), [null, "kmdian", "independent", "16688"]);
+    assert.equal(links[1].props["aria-current"], "page");
+    assert.equal(links[1].props.prefetch, false);
+    assertCatalogScope(links[1], selected);
+    const tab = renderToStaticMarkup(links[1]);
+    assert.match(tab, /kmdian\.svg/);
+    assert.match(tab, /卡密小店/);
+    assert.doesNotMatch(tab, /赞助/);
+    assert.deepEqual(placements, ["shop_submit"]);
+    const cards = headerNodes.filter((node) => node.type?.name === "SponsorCard");
+    assert.equal(cards.length, 1);
+    const contents = catalogDescendants(cards[0].type(cards[0].props));
+    const cta = contents.find((node) => node.props?.className === "sponsor-cta");
+    assert.equal(cta.props.id, campaign.id);
+    assert.equal(cta.props.href, campaign.link_url);
+    assert.equal(cta.props.ariaLabel, `${campaign.cta_text} · ${campaign.sponsor_name}`);
+    assert.equal(contents.find((node) => node.props?.className === "sponsor-cta-full").props.children, campaign.cta_text);
+    assert.equal(contents.find((node) => node.props?.className === "sponsor-cta-short").props.children, "立即注册");
+    assert.ok(contents.some((node) => node.props?.className === "sponsor-disclosure" && node.props.children === "赞助"));
+    const html = renderToStaticMarkup(header);
+    assert.match(html, /sponsor-intake/);
+    assert.match(html, /专属费率<span class="sponsor-extra">\s*新商户权益/);
+    assert.match(html, /data-ad-id="13"/);
+    assert.match(html, /ref=PRICEMEMORY/);
+    assert.match(html, /nofollow sponsored/);
+    assert.doesNotMatch(html, /directory-sponsor-desktop|Another campaign/);
+    const quotes = workspace || nodes.find((node) => node.type?.name === "OfferGroupTable");
+    assert.equal(quotes.props.contextAds.toolbar, undefined);
+    assert.equal(quotes.props.contextAds.detail[0].id, 13);
+  }
+  placements.length = 0;
+  const restored = catalogDescendants(await ProductCatalogPage({ rawParams: { source_platform: "16688" } }));
+  assert.ok(restored.some((node) => node.props?.items?.[0]?.placement === "catalog_top"));
+  assert.deepEqual(placements, ["catalog_top"]);
+  const assertNoBanner = async () => {
+    const empty = catalogDescendants(await ProductCatalogPage({ rawParams: selected }));
+    assert.ok(!empty.some((node) => node.type?.name === "SponsorCard" || node.type?.name === "SponsorGroup"));
+    const quotes = empty.find((node) => node.type?.name === "OfferGroupTable");
+    assert.equal(quotes.props.contextAds.toolbar, undefined);
+    assert.equal(quotes.props.contextAds.detail, undefined);
+  };
+  live = [];
+  await assertNoBanner();
+  live = [{ ...campaign, link_url: "https://notkmdian.com/" }];
+  await assertNoBanner();
+  live = [{ ...campaign, sponsor_name: "KMDian", title: "New campaign title" }];
+  enabled = false;
+  await assertNoBanner();
+  enabled = true;
+  meta.ad_slots_enabled = false;
+  placements.length = 0;
+  const renewed = catalogDescendants(await ProductCatalogPage({ rawParams: selected }));
+  const current = renewed.find((node) => node.type?.name === "SponsorCard");
+  assert.deepEqual(current.props.item, live[0]);
+  assert.deepEqual(placements, ["shop_submit"]);
+});
+
 test("brand, source and product navigation retain the widened scope and intersecting filters", async (context) => {
   context.mock.method(globalThis, "fetch", async (url) => new Response(JSON.stringify(
     String(url).includes("/meta")
@@ -247,9 +351,109 @@ test("catalog failure retry retains the complete current scope", async (context)
   const nodes = catalogDescendants(await ProductCatalogPage({ rawParams: widenedCatalogScope }));
   const alert = nodes.find((node) => node.props?.role === "alert");
   assert.ok(alert, "catalog failure must expose an error state");
+  assert.ok(!nodes.some((node) => node.type?.name === "CatalogTimeoutRecovery"));
   const retryLink = catalogLink(catalogDescendants(alert), (url) => url.pathname === "/brands/claude");
   const { brand, ...scope } = widenedCatalogScope;
   assertCatalogScope(retryLink, scope);
+});
+
+test("catalog recovery waits for visibility, refreshes once and cancels on navigation", () => {
+  const original = { window: globalThis.window, document: globalThis.document };
+  const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  let timer;
+  const location = { origin: "https://example.test", pathname: "/products", search: "?q=Plus&source_platform=16688" };
+  const browser = Object.assign(new EventTarget(), {
+    location,
+    setTimeout(fn) { timer = fn; return 1; },
+    clearTimeout() { timer = null; },
+  });
+  globalThis.window = browser;
+  globalThis.document = page;
+  let attempts = 0;
+  const schedule = () => scheduleCatalogRecovery(() => { attempts += 1; });
+  try {
+    const cleanup = schedule();
+    timer();
+    assert.equal(attempts, 0);
+    location.hash = "#page-content";
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+    page.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(attempts, 1);
+    cleanup();
+    const unmount = schedule();
+    const unmounted = timer;
+    unmount();
+    assert.equal(timer, null);
+    unmounted();
+    assert.equal(attempts, 1);
+    for (const [kind, selector] of [["click", "a[href]"], ["click", ".search-clear"], ["submit", ""], ["change", "select[name=sort]"]]) {
+      page.closest = (key) => key === selector ? { pathname: "/products", search: "", hasAttribute: () => false } : null;
+      page.matches = (key) => key === selector;
+      const cancel = schedule();
+      const stale = timer;
+      page.dispatchEvent(new Event(kind));
+      stale();
+      assert.equal(attempts, 1, kind);
+      cancel();
+    }
+    schedule();
+    location.search = "?q=Plus";
+    timer();
+    assert.equal(attempts, 1);
+    page.closest = () => null;
+    page.matches = () => false;
+    schedule();
+    page.dispatchEvent(new Event("click"));
+    page.dispatchEvent(new Event("change"));
+    for (const link of [
+      { ...location, hash: "#section", hasAttribute: () => false },
+      { target: "separate", hasAttribute: () => false },
+      { hasAttribute: (attr) => attr === "download" },
+    ]) {
+      page.closest = (key) => key === "a[href]" ? link : null;
+      page.dispatchEvent(new Event("click"));
+    }
+    timer();
+    assert.equal(attempts, 2);
+  } finally {
+    for (const [k, v] of Object.entries(original)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
+test("only a timed-out catalog can recover without user input; empty filters stay empty", async (context) => {
+  let failure = "TimeoutError";
+  const reads = [];
+  context.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url).includes("/meta")) return Response.json(mockCatalogMetadata());
+    if (String(url).includes("/catalog/groups")) reads.push(new URL(url).searchParams);
+    if (String(url).includes("/catalog/groups") && failure) {
+      if (typeof failure === "number") return new Response(null, { status: failure });
+      throw new DOMException("read failed", failure);
+    }
+    return Response.json({ items: [], total: 0, snapshot_id: 12 });
+  });
+  const rawParams = { source_platform: "16688", q: "Plus", comparable: "true" };
+  const pending = catalogDescendants(await ProductCatalogPage({ rawParams }));
+  assert.equal(reads.length, 1);
+  assert.equal(pending.filter((node) => node.type?.name === "CatalogTimeoutRecovery").length, 1);
+  for (failure of ["AbortError", 422, 429]) {
+    reads.length = 0;
+    const failed = catalogDescendants(await ProductCatalogPage({ rawParams }));
+    assert.equal(reads.length, 1);
+    assert.ok(failed.some((node) => node.props?.role === "alert"));
+    assert.ok(!failed.some((node) => node.type?.name === "CatalogTimeoutRecovery"));
+  }
+  failure = null;
+  reads.length = 0;
+  const empty = catalogDescendants(await ProductCatalogPage({ rawParams }));
+  assert.equal(reads.length, 1);
+  for (const [key, value] of Object.entries(rawParams)) assert.equal(reads[0].get(key), value);
+  assert.ok(empty.some((node) => node.props?.className === "catalog-empty"));
+  assert.ok(!empty.some((node) => node.type?.name === "CatalogTimeoutRecovery" || node.props?.role === "alert"));
 });
 
 test("empty brand catalog keeps its brand when opening related offers", async (context) => {

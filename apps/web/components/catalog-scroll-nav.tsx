@@ -41,7 +41,11 @@ export function CatalogScrollNav({
           const bounds = row.getBoundingClientRect();
           const selected = active.getBoundingClientRect();
           // Scroll only the tab strip; the product list must keep its vertical position.
-          if (selected.left < bounds.left + REVEAL_PADDING_PX) {
+          if (row.classList.contains("catalog-sources") && active.previousElementSibling === row.firstElementChild &&
+              selected.right + row.scrollLeft <= bounds.right - REVEAL_PADDING_PX) {
+            // Keep the reset link visible next to the first platform when both fit.
+            row.scrollLeft = 0;
+          } else if (selected.left < bounds.left + REVEAL_PADDING_PX) {
             row.scrollLeft += selected.left - bounds.left - REVEAL_PADDING_PX;
           } else if (selected.right > bounds.right - REVEAL_PADDING_PX) {
             row.scrollLeft += selected.right - bounds.right + REVEAL_PADDING_PX;

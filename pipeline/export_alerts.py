@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from common import CatalogSnapshot, publication_lock
+from app.services.snapshot_catalog import read_public_snapshot
 from app.services.alert_reports import build_alert_report, public_offer_prices
 
 
@@ -22,7 +23,7 @@ def prepare_snapshot_alerts(snapshot: dict, events: list, *, output_dir: Path,
     if (events or recovering) and public_id is not None:
         previous_path = output_dir / "v1" / "snapshots" / f"{public_id}.json"
         if previous_path.is_file():
-            previous_prices = public_offer_prices(json.loads(previous_path.read_text(encoding="utf-8")))
+            previous_prices = public_offer_prices(read_public_snapshot(previous_path))
         elif events:
             raise ValueError("Previous public snapshot is unavailable; cannot verify price changes")
     report = build_alert_report(snapshot, events, previous_prices=previous_prices, compare_all=recovering)
@@ -40,7 +41,7 @@ def export_snapshot_alerts(db, snapshot_id: int, events: list, *, output_dir: Pa
             return None
         report = prepared_report
         if report is None:
-            snapshot = json.loads((output_dir / "v1" / "snapshots" / f"{snapshot_id}.json").read_text(encoding="utf-8"))
+            snapshot = read_public_snapshot(output_dir / "v1" / "snapshots" / f"{snapshot_id}.json")
             report = prepare_snapshot_alerts(snapshot, events, output_dir=output_dir, previous_snapshot_id=previous_snapshot_id)
         _write_json(output_dir / "alerts-latest.json", report)
     return report

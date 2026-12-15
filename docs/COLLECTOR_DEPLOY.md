@@ -1,5 +1,14 @@
 # 独立采集节点
 
+## 广州节点
+
+- 公开网站、API、PostgreSQL、任务分配、卡密小店、验收和发布在主站。广州仅接收网页采集所需的来源清单及四种专用 Worker 凭据，后者分别以只读文件挂载。不要复制主站环境文件、云账号凭据、用户库或登录会话。
+- 主站 `data/collector-ssh/peer.env` 指定 `COLLECTOR_HOST` 与绝对路径 `COLLECTOR_SSH_DIR`。目录仅供 root 使用，其中的 `id_ed25519` 仅用于该节点，`known_hosts` 固定经独立通道核实的主机公钥。远端隧道账号只允许来自主站的远程转发，限监听采集网桥的 18081，禁止交互登录。主站入站网关仍只绑定本机 18083。
+- 广州 `config/release.env` 必须填写本机公网 `COLLECTOR_NODE_IPV4`、已验证的 `COLLECTOR_RELEASE`、独立的 `COLLECTOR_WORKER_ID` 和 `COLLECTOR_LDXP_WORKER_ID`。按下方网桥及防火墙步骤准备后，首次迁移先启动 collector 和 detector。
+- 每小时刷新时设置 `COLLECTOR_HTTP_WORKERS=3`、`COLLECTOR_16688_CACHE=false`、`COLLECTOR_16688_CACHE_SECONDS=0`。16688 直连保持单线程、共享限速和冷却，其他两个线程采集独立站。每轮查询店铺和商品，只有已核验商户的分类名称在进程内缓存 3 至 6 小时，遇到新分类立即重新查询。重启后首轮需要重新加载分类。
+- 浏览器验收通过后在两端打开 `COLLECTOR_LDXP_ENABLED=true`，广州使用完整 compose.yml，设置 `COLLECTOR_LDXP_INVENTORY_LIMIT=0`、`COLLECTOR_LDXP_EXTRA_SCAN=10`，每轮扫描所有命中店铺并补扫 10 个候选。保留 2 秒请求间隔和异常熔断，单店上限 120 秒。主站安装仓库的 collector-scan 和 collector-inventory 定时器，北京时间整点和半点分别入队，发布器每分钟处理完成结果。跨小时的批次完成后立即补一轮，同一通道不会并发。来源发现仍每天两次，卡密小店的商品列表仍由主站同步。
+- 首个 HTTP 批次验证入库和公开文件后，再决定是否切换浏览器采集。浏览器未完成真实店铺试采前，保留主站的 LDXP 调度。通过后使用一致的 SQLite 副本，按独立通道步骤启用库存任务。任何时刻只允许一处负责同一通道。回滚时先停止远端采集与隧道，再还原原始检测范围、本地采集与定时器，主站继续持有唯一发布权。
+
 主站 `.env` 中的 `COLLECTOR_RELEASE` 指定领取任务的 Oracle Worker 版本，留空时沿用主站 `VERSION`。主站单独升级时保留已验证的 Worker 版本。升级采集节点时，在当前批次发布结束后同步两端的版本设置。
 
 主站保存审核结果、任务队列、商品库、快照与通知。甲骨文只运行来源验证、发现、浏览器扫描和公开商品采集，不持有 DATABASE_URL、Admin Key、机器人密钥或用户数据。
@@ -77,7 +86,7 @@
 ## LDXP 独立通道与多代理并行刷新（v3.9.134+）
 
 - Oracle `collector/compose.yml` 拆出 `collector-ldxp`（`COLLECTOR_LANES=ldxp`）与 `collector`（`COLLECTOR_LANES=catalog,discovery`），共享 `/data` 与 `/rates`（SQLite 启用 WAL）。非 LDXP 的 16688/HTTP 扫描不再阻塞 LDXP 库存刷新；卡密小店（`kmdian`）仍在主站发布阶段调用官方 API，密钥不进入 Oracle。
-- 主站启用 `COLLECTOR_LDXP_ENABLED=true` 并安装 `ai-price-radar-collector-inventory.timer`（每 5 分钟幂等入队 `ldxp` 通道），同时停用主站旧 `ai-price-radar-inventory.timer`、`ai-price-radar-refresh.timer` 与 `ai-price-radar-discover.timer`。
+- 主站启用 `COLLECTOR_LDXP_ENABLED=true` 并安装 `ai-price-radar-collector-inventory.timer`（每小时半点幂等入队 `ldxp` 通道），同时停用主站旧 `ai-price-radar-inventory.timer`、`ai-price-radar-refresh.timer` 与 `ai-price-radar-discover.timer`。
 - 启用多代理并行刷新时，在 Oracle 写入 `secrets/ldxp-proxies.txt`（root:10001、0640，每行一个已加白 Oracle 出口 IP 的公网 `ip:port`），在防火墙 `ExecStart` / `ExecStartPre` 追加 `--ldxp-proxy-file /opt/pricememo-collector/secrets/ldxp-proxies.txt`，并在 Compose 命令中叠加 `-f compose.ldxp-lanes.yml`。每个代理通道复用固定 `slot-N` 浏览器目录，单通道代理失败最多切换 3 次备用代理后自动降级为直连完成，站点 429 触发全通道立即停机。
 
 ## 16688 代理池并发刷新（v3.9.136+）

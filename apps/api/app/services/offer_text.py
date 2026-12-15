@@ -145,26 +145,27 @@ def extract_match_snippet(
     """
     if not description_text:
         return "", []
+    title_folded = _nfkc_casefold(title or "")
+    matches = []
+    for variants in term_groups:
+        clean = tuple(_nfkc_casefold(v) for v in variants if v and v.strip())
+        if clean:
+            matches.append((clean, any(v in title_folded for v in clean)))
+    # A title hit for every group rules out a description-only snippet.
+    # Avoid building per-character Unicode offsets for long merchant copy.
+    if all(in_title for _, in_title in matches):
+        return "", []
     compact_desc = _WHITESPACE_RE.sub(" ", description_text).strip()
     if not compact_desc:
         return "", []
 
     desc_folded, orig_starts, orig_ends = _fold_with_source_map(compact_desc)
-    title_folded = _nfkc_casefold(title or "")
 
     has_desc_only_match = False
     best_span: tuple[int, int] | None = None
     matched_variants: list[str] = []
 
-    for variants in term_groups:
-        clean_variants = [
-            _nfkc_casefold(v)
-            for v in variants
-            if v and v.strip()
-        ]
-        if not clean_variants:
-            continue
-        in_title = any(v in title_folded for v in clean_variants)
+    for clean_variants, in_title in matches:
         hit_pos: int | None = None
         hit_variant = ""
         for variant in clean_variants:

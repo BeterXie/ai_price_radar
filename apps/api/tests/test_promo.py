@@ -98,6 +98,28 @@ def test_ad_slot_admin_crud_and_public_visibility(client, test_db, placement):
     assert client.get("/api/v1/admin/ads", headers=ADMIN).json() == []
 
 
+def test_sponsor_domain_filters_live_campaigns_before_limit(client, test_db):
+    now = datetime.now(timezone.utc)
+    for index in range(21):
+        test_db.add(AdSlot(placement="shop_submit", sponsor_name="卡密小店", title="Other",
+                           link_url=f"https://notkmdian.com/{index}", sort_order=index, is_enabled=True))
+    for url in ("https://kmdian.com.example.org/", "/local", "https://kmdian.com@other.example/"):
+        test_db.add(AdSlot(placement="shop_submit", title="Other", link_url=url, is_enabled=True))
+    test_db.add(AdSlot(placement="shop_submit", title="Expired", link_url="https://kmdian.com/",
+                       ends_at=now - timedelta(seconds=30), is_enabled=True))
+    target = AdSlot(placement="shop_submit", title="Live", sponsor_name="KMDian",
+                    link_url="https://m.kmdian.com/register?ref=PRICEMEMORY", sort_order=99, is_enabled=True)
+    test_db.add(target)
+    test_db.commit()
+    params = {"placement": "shop_submit", "sponsor_domain": "kmdian.com", "limit": 1}
+    data = client.get("/api/v1/ads", params=params).json()
+    assert [item["id"] for item in data["items"]] == [target.id]
+    assert data["items"][0]["link_url"] == target.link_url
+    target.is_enabled = False
+    test_db.commit()
+    assert client.get("/api/v1/ads", params=params).json()["items"] == []
+
+
 def test_ad_slot_rejects_unsafe_links_and_bad_schedule(client):
     for bad_link in ("http://insecure.example.com", "javascript:alert(1)", "https://127.0.0.1/x", "//evil.example.com"):
         response = client.post(

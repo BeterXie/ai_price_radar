@@ -284,6 +284,293 @@ def test_public_concurrency_guard_sheds_excess_load_while_keeping_health_instant
     asyncio.run(scenario())
 
 
+def test_identical_cold_reads_wait_outside_database_slots_and_release_on_cancellation(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 12)
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        entered = []
+        release = asyncio.Event()
+
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["path"] == "/api/v1/catalog/groups":
+                await release.wait()
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(query, path="/api/v1/catalog/groups"):
+            await guard({"type": "http", "method": "GET", "path": path, "query_string": query}, None, None)
+
+        first = asyncio.create_task(request(b"brand=A"))
+        await asyncio.sleep(0)
+        duplicate = asyncio.create_task(request(b"brand=A"))
+        other = asyncio.create_task(request(b"brand=B"))
+        await asyncio.sleep(0)
+        assert entered == [b"brand=A", b"brand=B"]
+        assert guard._gate().aggregates.locked()
+        await request(b"click", "/api/v1/offers/7")
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        release.set()
+        await asyncio.gather(duplicate, other)
+        assert entered == [b"brand=A", b"brand=B", b"click", b"brand=A"]
+        assert not guard._gate().aggregates.locked()
+        assert guard._gate().pending == 0
+
+    asyncio.run(scenario())
+
+
+def test_bulk_group_pages_and_shop_lists_leave_room_for_interactive_reads(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 24)
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        entered = []
+        release = asyncio.Event()
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["query_string"] != b"source_platform=ldxp":
+                await release.wait()
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(path, query):
+            await guard({"type": "http", "method": "GET", "path": path, "query_string": query}, None, None)
+
+        route = "/api/v1/catalog/groups"
+        queries = [
+            b"in_stock=true&limit=100&offset=0",
+            b"in_stock=true&limit=100&offset=100",
+            b"in_stock=true&limit=100&offset=200&product=x",
+            b"in_stock=true&limit=100&offset=300&product=y",
+        ]
+        tasks = [asyncio.create_task(request(route, query)) for query in queries]
+        tasks += [asyncio.create_task(request(f"/api/v1/shops/s{i}", b"shop")) for i in range(10)]
+        await asyncio.sleep(0)
+        assert entered[:2] == [queries[0], queries[2]]
+        assert entered.count(b"shop") == 4
+        await asyncio.wait_for(request(route, b"source_platform=ldxp"), 1)
+        tasks[0].cancel()
+        tasks[4].cancel()
+        release.set()
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        assert sum(isinstance(v, asyncio.CancelledError) for v in outcomes) == 2
+        assert all(v is None or isinstance(v, asyncio.CancelledError) for v in outcomes)
+        assert len(entered) == len(tasks) + 1 and guard._gate().pending == 0
+        assert not guard._gate().bulk_groups.locked() and not guard._gate().shop_reads.locked()
+
+    asyncio.run(scenario())
+
+
+def test_cached_shop_pages_can_send_concurrently_without_blocking_other_shops(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        entered = []
+        release = asyncio.Event()
+
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["query_string"] == b"offer_offset=60":
+                await release.wait()
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(shop, query):
+            await guard({"type": "http", "path": "/api/v1/shops/" + shop, "query_string": query}, None, None)
+
+        first = asyncio.create_task(request("store", b"offer_offset=60"))
+        await asyncio.sleep(0)
+        second = asyncio.create_task(request("store", b"offer_offset=90"))
+        await asyncio.sleep(0)
+        await asyncio.wait_for(request("elsewhere", b"offer_offset=30"), 1)
+        assert entered == [b"offer_offset=60", b"offer_offset=90", b"offer_offset=30"]
+        release.set()
+        await asyncio.gather(first, second)
+        assert guard._gate().pending == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("limit,occupied_slots", [(24, 3), (6, 1)])
+def test_parallel_exports_and_detail_reads_cannot_queue_a_search_behind_them(monkeypatch, limit, occupied_slots):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", limit)
+
+    async def scenario():
+        release = asyncio.Event()
+        occupied = asyncio.Event()
+        entered = []
+
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if len(entered) == occupied_slots:
+                occupied.set()
+            if scope["query_string"] not in (b"q=gpt", b"source_platform=kmdian", b"source_platform=ldxp&sort=quality&limit=100"):
+                await release.wait()
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(path, query):
+            await guard({"type": "http", "method": "GET", "path": path, "query_string": query}, None, None)
+
+        route = "/api/v1/catalog/groups"
+        work = [
+            asyncio.create_task(request(route, b"limit=100&product=a")),
+            asyncio.create_task(request("/api/v1/products/b/groups", b"limit=100")),
+            asyncio.create_task(request("/api/v1/catalog/sitemap", b"")),
+        ]
+        await asyncio.wait_for(occupied.wait(), 1)
+        queued = [asyncio.create_task(request("/api/v1/products/c", b"comparable=true")),
+                  asyncio.create_task(request("/api/v1/meta", b""))]
+        await asyncio.sleep(0)
+        assert len(entered) == occupied_slots and guard._gate().page_pending == 5
+        await asyncio.wait_for(request(route, b"q=gpt"), 1)
+        await asyncio.wait_for(request("/api/v1/products/c", b"source_platform=kmdian"), 1)
+        await asyncio.wait_for(request("/api/v1/products", b"source_platform=ldxp&sort=quality&limit=100"), 1)
+        assert entered[occupied_slots:] == [b"q=gpt", b"source_platform=kmdian", b"source_platform=ldxp&sort=quality&limit=100"]
+        for task in queued:
+            task.cancel()
+        release.set()
+        await asyncio.gather(*work)
+        for task in queued:
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert guard._gate().pending == guard._gate().page_pending == 0
+        assert not guard._gate().background_reads.locked()
+
+    asyncio.run(scenario())
+
+
+def test_bulk_pagination_reserves_interactive_capacity_and_releases_slots(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 4)
+    monkeypatch.setattr(get_settings(), "api_concurrency_wait_seconds", 0.1)
+
+    async def scenario():
+        started = asyncio.Event()
+        release = asyncio.Event()
+        path = "/api/v1/products/chatgpt-plus/offers"
+
+        async def handler(scope, receive, send):
+            if scope["path"] == path:
+                started.set()
+                await release.wait()
+            await send({"type": "http.response.start", "status": 200})
+
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+
+        async def request(url, query=b""):
+            result = []
+            async def send(message):
+                if message["type"] == "http.response.start":
+                    result.append(message["status"])
+            await guard({"type": "http", "path": url, "query_string": query}, None, send)
+            return result[0]
+
+        first = asyncio.create_task(request(path))
+        await asyncio.wait_for(started.wait(), 1)
+        queued = [asyncio.create_task(request(path)) for _ in range(7)]
+        await asyncio.sleep(0)
+        assert await request(path) == 503
+        assert await request("/api/v1/products/background") == 503
+        assert await request("/api/v1/products", b"source_platform=kmdian&limit=100") == 503
+        assert await request("/api/v1/products/background/groups", b"limit=100") == 503
+        assert await request("/api/v1/catalog/sitemap") == 503
+        assert await request("/api/v1/catalog/groups") == 200
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        release.set()
+        assert await asyncio.gather(*queued) == [200] * len(queued)
+        assert guard._gate().pending == guard._gate().page_pending == 0
+        assert await request(path) == 200
+
+        gate = guard._gate()
+        for _ in range(4):
+            await gate.sem.acquire()
+        async def stalled_send(message):
+            if message["type"] == "http.response.start":
+                assert message["status"] == 503
+                assert not gate.offer_pages.locked()
+                assert gate.pending == gate.page_pending == 0
+        try:
+            await guard({"type": "http", "path": path}, None, stalled_send)
+        finally:
+            for _ in range(4):
+                gate.sem.release()
+
+    asyncio.run(scenario())
+
+
+def test_parallel_search_offsets_only_share_a_cold_fill_for_identical_filters(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 24)
+    monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+
+    async def scenario():
+        release = asyncio.Event()
+        first = b"q=plus&limit=100&offset=0"
+        more = b"offset=100&limit=100&q=plus"
+        narrowed = b"limit=30&q=plus&source_platform=16688"
+        entered = []
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if entered[-1] == first:
+                await release.wait()
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(query):
+            await guard({"type": "http", "path": "/api/v1/catalog/groups",
+                         "query_string": query}, None, None)
+        tasks = [asyncio.create_task(request(query)) for query in (first, more)]
+        await asyncio.sleep(0)
+        await asyncio.wait_for(request(narrowed), 1)
+        assert entered == [first, narrowed]
+        release.set()
+        await asyncio.gather(*tasks)
+        assert entered == [first, narrowed, more]
+        assert guard._gate().pending == 0
+
+    asyncio.run(scenario())
+
+
+def test_description_searches_have_a_separate_budget(monkeypatch):
+    import asyncio
+    from app.main import _PublicConcurrencyGuardMiddleware
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 24)
+
+    async def scenario():
+        release = asyncio.Event()
+        entered = []
+        async def handler(scope, receive, send):
+            entered.append(scope["query_string"])
+            if scope["query_string"].startswith(b"q="):
+                await release.wait()
+        guard = _PublicConcurrencyGuardMiddleware(handler)
+        async def request(query):
+            await guard({"type": "http", "path": "/api/v1/catalog/groups",
+                         "query_string": query}, None, None)
+        searches = [asyncio.create_task(request(f"q=term{i}".encode())) for i in range(4)]
+        await asyncio.sleep(0)
+        await asyncio.wait_for(request(b"source_platform=kmdian"), 1)
+        assert entered == [b"q=term0", b"q=term1", b"source_platform=kmdian"]
+        release.set()
+        await asyncio.gather(*searches)
+        assert len(entered) == 5 and not guard._gate().search_reads.locked()
+
+    asyncio.run(scenario())
+
+
 def test_app_cors_wraps_concurrency_guard_503_responses(monkeypatch):
     """Saturated 503 responses on the real app must still carry CORS headers for web_origin."""
     import asyncio
@@ -370,6 +657,24 @@ def test_app_cors_wraps_concurrency_guard_503_responses(monkeypatch):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("field", ["in_stock", "updated_within_hours"])
+def test_time_filtered_product_card_pages_recheck_availability(monkeypatch, field):
+    from app.services import catalog
+
+    with _sqlite_session() as db:
+        calls = []
+        totals = iter([1, 0])
+        def load(*_args, **_kwargs):
+            calls.append(1)
+            return [], next(totals)
+        monkeypatch.setattr(catalog, "_load_product_cards", load)
+        opts = dict(sort="price", offset=0, limit=1, snapshot_id=1,
+                    filters=catalog.OfferFilters(**{field: True if field == "in_stock" else 3}))
+        assert catalog.get_product_card_page(db, **opts)[1] == 1
+        assert catalog.get_product_card_page(db, **opts)[1] == 0
+        assert len(calls) == 2
+
+
 def test_public_read_caches_and_slim_raw_product_loading():
     """Catalog/product reads skip raw_json transfer, serve cache hits without SQL, and invalidate."""
     from decimal import Decimal
@@ -379,6 +684,7 @@ def test_public_read_caches_and_slim_raw_product_loading():
         OfferFilters,
         clear_public_read_caches,
         get_catalog_group_page,
+        get_product_card_page,
         get_product_detail,
     )
 
@@ -451,6 +757,20 @@ def test_public_read_caches_and_slim_raw_product_loading():
         items2, total2, *_ = get_catalog_group_page(db, offset=0, limit=10, filters=OfferFilters(comparable=True))
         assert total2 == 1 and len(items2) == 1
         assert statements == []
+
+        page = dict(sort="quality", offset=0, limit=10, snapshot_id=snap.id, platform="OpenAI")
+        cards, count = get_product_card_page(db, **page)
+        assert count == len(cards) == 1 and cards[0].slug == "chatgpt-plus"
+        assert all("JOIN raw_products" not in sql for sql in statements)
+        statements.clear()
+        assert get_product_card_page(db, **page) == (cards, count)
+        assert not statements
+        assert get_product_card_page(db, **page, filters=OfferFilters(source_platform="16688")) == ([], 0)
+        assert statements
+        clear_public_read_caches()
+        statements.clear()
+        assert get_product_card_page(db, **page) == (cards, count)
+        assert statements
 
         detail1 = get_product_detail(db, "chatgpt-plus", filters=OfferFilters(comparable=True))
         assert detail1 is not None and detail1.offer_count == 1

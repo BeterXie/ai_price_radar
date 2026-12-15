@@ -4,8 +4,7 @@ import asyncio
 import logging
 import threading
 import weakref
-from contextlib import asynccontextmanager
-from contextlib import suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 import anyio
 from fastapi import FastAPI, Request
@@ -13,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import QueryParams
 
 from .core.config import get_settings
 from .core.runtime_safety import validate_api_runtime_settings
@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.146"
+VERSION = "3.9.157"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -144,7 +144,8 @@ _UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/
 
 
 class _LoopConcurrencyGate:
-    __slots__ = ("sem", "max_pending", "pending")
+    __slots__ = ("sem", "max_pending", "pending", "offer_pages", "max_page_pending", "page_pending",
+                 "aggregates", "background_reads", "search_reads", "cold_reads", "shop_reads", "bulk_groups")
 
     def __init__(self, limit: int) -> None:
         self.sem = asyncio.Semaphore(limit)
@@ -153,6 +154,23 @@ class _LoopConcurrencyGate:
         # internal/admin/collector control paths.
         self.max_pending = limit * 3
         self.pending = 0
+        # Share the pending cap across bulk pages and background summaries.
+        # No combination of them can consume the whole public queue.
+        self.offer_pages = asyncio.Semaphore(max(1, limit // 4))
+        self.max_page_pending = limit * 2
+        self.page_pending = 0
+        # A burst of different cold summaries can saturate a two-core database.
+        # A single-request configuration necessarily serializes all reads.
+        aggregate_slots = min(limit, max(2, limit // 6))
+        self.aggregates = asyncio.Semaphore(aggregate_slots)
+        # Product crawls and exports must leave a slot for a search or source switch.
+        self.background_reads = asyncio.Semaphore(max(1, aggregate_slots - 1))
+        # A description search can scan many long texts. Keep those scans
+        # from occupying all slots needed by ordinary source and page reads.
+        self.search_reads = asyncio.Semaphore(max(1, aggregate_slots // 2))
+        self.shop_reads = asyncio.Semaphore(max(1, limit // 6))
+        self.bulk_groups = asyncio.Semaphore(max(1, limit // 12))
+        self.cold_reads: weakref.WeakValueDictionary[tuple, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
 class _PublicConcurrencyGuardMiddleware:
@@ -188,38 +206,78 @@ class _PublicConcurrencyGuardMiddleware:
             await self.app(scope, receive, send)
             return
         gate = self._gate()
-        if gate.pending >= gate.max_pending:
-            response = JSONResponse(
-                status_code=503,
-                content={"detail": "Service temporarily busy, please retry shortly."},
-                headers={"Retry-After": "6"},
-            )
-            await response(scope, receive, send)
-            return
-        gate.pending += 1
-        acquired = False
-        wait_seconds = float(get_settings().api_concurrency_wait_seconds)
-        try:
+        raw_page = path.startswith("/api/v1/products/") and path.rstrip("/").endswith("/offers")
+        route = path.rstrip("/")
+        shop = route.startswith("/api/v1/shops/") and route.count("/") == 4 and route not in (
+            "/api/v1/shops/cards", "/api/v1/shops/tokens",
+        )
+        query = scope.get("query_string", b"")
+        groups = route == "/api/v1/catalog/groups"
+        product_groups = route.startswith("/api/v1/products/") and route.count("/") == 5 and route.endswith("/groups")
+        product = route == "/api/v1/products" or (route.startswith("/api/v1/products/") and route.count("/") == 4)
+        background_route = route in ("/api/v1/catalog/sitemap", "/api/v1/meta", "/api/v1/watch.atom")
+        summary = groups or product_groups or product or background_route
+        params = QueryParams(query) if summary else QueryParams()
+        bulk_groups = (groups or product_groups) and params.get("limit") == "100"
+        large_page = raw_page or bulk_groups or (route == "/api/v1/products" and params.get("limit") == "100")
+        background = background_route or bulk_groups or (
+            product and not (params.get("q") or params.get("source_platform"))
+        )
+        limited_queue = large_page or background
+        if gate.pending < gate.max_pending and (not limited_queue or gate.page_pending < gate.max_page_pending):
+            gate.pending += 1
+            if limited_queue:
+                gate.page_pending += 1
             try:
-                async with asyncio.timeout(wait_seconds):
-                    await gate.sem.acquire()
-                    acquired = True
-            except TimeoutError:
-                if acquired:
-                    gate.sem.release()
-                    acquired = False
-                response = JSONResponse(
-                    status_code=503,
-                    content={"detail": "Service temporarily busy, please retry shortly."},
-                    headers={"Retry-After": "6"},
-                )
-                await response(scope, receive, send)
-                return
-            await self.app(scope, receive, send)
-        finally:
-            if acquired:
-                gate.sem.release()
-            gate.pending -= 1
+                async with AsyncExitStack() as slots:
+                    try:
+                        async with asyncio.timeout(float(get_settings().api_concurrency_wait_seconds)):
+                            # Wait before reserving a shared slot or a DB connection.
+                            if raw_page:
+                                await slots.enter_async_context(gate.offer_pages)
+                            if shop:
+                                await slots.enter_async_context(gate.shop_reads)
+                            if summary:
+                                # Wait outside the thread and connection pools. A follower
+                                # resolves its own current snapshot and reads the populated
+                                # cache, never a response from a different transaction.
+                                if get_settings().public_read_cache_ttl_seconds > 0 and not product_groups and route != "/api/v1/watch.atom":
+                                    key: tuple = (route, query)
+                                    sort = params.get("sort", "")
+                                    search_pages = groups and params.get("q") and sort in ("", "default", "relevance")
+                                    stock_pages = (
+                                        bulk_groups and params.get("in_stock") == "true"
+                                        and sort in ("", "default") and not (params.get("q") or params.get("exclude"))
+                                    )
+                                    if (search_pages or stock_pages) and not params.get("updated_within_hours"):
+                                        # Pages share a ranking. Serialize cold fills before
+                                        # taking the aggregate or DB budgets.
+                                        key = (route, tuple(sorted((k, v) for k, v in params.items() if k != "offset")))
+                                    lock = gate.cold_reads.setdefault(key, asyncio.Lock())
+                                    await slots.enter_async_context(lock)
+                                if bulk_groups:
+                                    await slots.enter_async_context(gate.bulk_groups)
+                                if params.get("q") or params.get("exclude"):
+                                    await slots.enter_async_context(gate.search_reads)
+                                if background:
+                                    await slots.enter_async_context(gate.background_reads)
+                                await slots.enter_async_context(gate.aggregates)
+                            await slots.enter_async_context(gate.sem)
+                    except TimeoutError:
+                        pass  # Release both budgets before sending a potentially slow 503.
+                    else:
+                        await self.app(scope, receive, send)
+                        return
+            finally:
+                if limited_queue:
+                    gate.page_pending -= 1
+                gate.pending -= 1
+        response = JSONResponse(
+            status_code=503,
+            content={"detail": "Service temporarily busy, please retry shortly."},
+            headers={"Retry-After": "6"},
+        )
+        await response(scope, receive, send)
 
 
 # Starlette executes middleware added last as outermost; register CORS last so

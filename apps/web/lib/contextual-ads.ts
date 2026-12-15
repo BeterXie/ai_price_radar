@@ -3,6 +3,18 @@ import type { AdPlacement, AdSlotPublic, ContextualAds } from "./types";
 
 const SIDRUNE_CLAUDE_TITLE = "Claude 多线路 0.25–4.5x";
 const SIDRUNE_CLAUDE_DESCRIPTION = "Claude Code · 13 条自营线路 · 开票/对公 · 分组计费倍率，非官方折扣。";
+const KMDIAN_DOMAIN = "kmdian.com";
+
+/** Use the existing live campaign so terms, click attribution and expiry match the intake page. */
+export async function getKmdianSponsor(): Promise<AdSlotPublic | undefined> {
+  const slots = await getAdSlots("shop_submit", 1, KMDIAN_DOMAIN);
+  if (!slots.enabled) return undefined;
+  return slots.items.find((item) => {
+    if (item.placement !== "shop_submit" || !URL.canParse(item.link_url)) return false;
+    const link = new URL(item.link_url);
+    return link.protocol === "https:" && (link.hostname === KMDIAN_DOMAIN || link.hostname.endsWith(`.${KMDIAN_DOMAIN}`));
+  });
+}
 
 function catalogSponsor(items: AdSlotPublic[], brand: string): AdSlotPublic | undefined {
   const isSidrune = (item: AdSlotPublic) => item.sponsor_name.trim().toLowerCase() === "sidrune ai";

@@ -162,7 +162,8 @@ def test_non_ldxp_batch_does_not_require_browser_scan(worker, monkeypatch):
          'sources':[{'connector':'16688','source':'https://www.16688.store/shop/S1','shop_token':'16688-S1'}]}
     called=[]
     monkeypatch.setattr(worker,'scan',lambda *args: called.append(True))
-    def load(source):
+    def load(source, *, category_cache, verified_token):
+        assert category_cache is worker.CATEGORIES and verified_token == "16688-S1"
         yield {'token':'16688-S1','shop_url':source,'source_platform':'16688','product_name':'Team',
                'product_url':'https://www.16688.store/goods/G1','product_key':'16688:G1'}
     monkeypatch.setattr(worker,'get_connector',lambda name:load)
@@ -176,6 +177,8 @@ def test_non_ldxp_batch_does_not_require_browser_scan(worker, monkeypatch):
     monkeypatch.setattr(worker.httpx,'Client',Client)
     worker.collect(job,threading.Event())
     assert called == []
+    status = json.loads((worker.DATA / "jobs" / job["id"] / "0.status.json").read_text())
+    assert status["status"] == "ok" and status["count"] == 1
 
 
 def test_disabled_browser_rejects_old_ldxp_manifest_before_any_io(worker, monkeypatch):
@@ -233,12 +236,48 @@ def test_scan_requires_successful_passes(worker, monkeypatch, tmp_path, runs, ok
             worker.scan('inventory', threading.Event())
 
 
+def test_direct_shops_run_serially_beside_independent_origins(worker, monkeypatch):
+    import gzip
+    from uuid import uuid4
+
+    monkeypatch.setenv("COLLECTOR_HTTP_WORKERS", "3")
+    monkeypatch.delenv("COLLECTOR_16688_PROXY_POOL_FILE", raising=False)
+    sources = [{"connector": "16688", "source": f"https://www.16688.store/shop/S{i}"} for i in range(4)]
+    sources.append({"connector": "schema-org", "source": "https://independent.example/"})
+    started = threading.Event()
+    independent = threading.Event()
+    seen = []
+    overlap = []
+
+    def load(url):
+        if "independent" in url:
+            overlap.append(started.wait(2))
+            independent.set()
+        else:
+            seen.append(url)
+            if url.endswith("/S0"):
+                started.set()
+                overlap.append(independent.wait(2) and len(seen) == 1)
+        return []
+
+    monkeypatch.setattr(worker, "get_connector", lambda _: load)
+    delivered = []
+    monkeypatch.setattr(worker, "deliver_bundle", lambda job, bundle, lost: delivered.append(bundle))
+    worker.collect({"id": str(uuid4()), "release": "test", "kind": "scan", "sources": sources}, threading.Event())
+    assert overlap == [True, True]
+    assert seen == [s["source"] for s in sources[:-1]]
+    with gzip.open(delivered[0], "rt") as file:
+        rows = [json.loads(line) for line in file]
+    assert [row["source"] for row in rows if row["type"] == "source"] == [s["source"] for s in sources]
+
+
 def test_concurrent_http_workers_preserve_bundle_order_and_abort_on_capacity_error(worker, monkeypatch):
     import gzip
     import time
     from uuid import uuid4
     from collector_protocol import parse_bundle
     monkeypatch.setenv('COLLECTOR_HTTP_WORKERS', '4')
+    monkeypatch.setenv('COLLECTOR_16688_PROXY_POOL_FILE', '/secrets/test-pool')
     sources = [{'connector': '16688', 'source': f'https://www.16688.store/shop/S{i}'} for i in range(6)]
     active = {'cur': 0, 'peak': 0}
     lock = threading.Lock()

@@ -2,6 +2,58 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.157] - 2026-12-16
+
+- Filter by the shop connector directly so the database can estimate source sizes during searches. Handle the shared LDXP and Yunmao connector explicitly and keep platform identities unchanged.
+- Skip lowercasing long descriptions for plain Chinese and numeric terms. After a catalog read timeout, retry the same visible filter once and keep the manual retry link.
+
+## [3.9.156] - 2026-12-16
+
+- Share the filtered search ranking across pages of the same snapshot. Recheck freshness and confirmed stock independently, preserve matching snippets, and avoid expanding long descriptions for terms already matched in the title.
+- Skip unused relevance scoring for explicit price, time and popularity sorts. Scope PostgreSQL price change calculations to each eligible offer at the requested shop.
+
+## [3.9.155] - 2026-12-15
+
+- Generate sitemap entries and source-specific counts from one snapshot query. Keep product URLs, source thresholds and last modification dates.
+- Aggregate price samples and card totals in the database, reuse interleaved product rankings within the same row budget, and leave capacity for searches and source filters during bulk reads.
+- Page large shops before reading merchant data and share the first history calculation across simultaneous requests for the same shop.
+
+## [3.9.154] - 2026-12-15
+
+- Halve the KMDian mobile catalog banner with a compact two-column layout. Keep the disclosure and promotion visible and use the original CTA on wider screens.
+
+## [3.9.153] - 2026-12-15
+
+- Place KMDian first among source platforms, with a small logo and the standard selection underline. Show its live intake campaign below the rail when selected, preserving attribution and the sponsorship disclosure on the card.
+
+## [3.9.152] - 2026-12-15
+
+- Reuse in-stock catalog rankings across large pages and reuse market medians across shop reads. Bound concurrency independently for shop directories and large catalog pages so interactive filters retain capacity.
+
+## [3.9.151] - 2026-12-15
+
+- Keep crawlable source, shop and brand links while loading their catalog data only on navigation. Brand metadata skips filtered pages and checks a single matching product on canonical pages.
+
+## [3.9.150] - 2026-12-15
+
+- Keep discovery submissions within the 100-candidate API limit. Isolate rejected URLs on HTTP 422, record partial results and fail the job on incomplete delivery or persistent transport problems.
+
+## [3.9.149] - 2026-12-15
+
+- Start hourly HTTP scans on the hour and browser inventory at half past. Coalesce missed runs and keep one active batch per lane.
+- Check shop availability, prices and stock each round. Reuse verified category names for up to six hours and run independent origins alongside the rate-limited catalog.
+- Batch importer lookups and reuse normalized classification text. Bound concurrent summary queries and cache product card pages by publication and filters.
+
+## [3.9.148] - 2026-12-15
+
+- Compute filtered price medians once per PostgreSQL offer page. The 3.9.147 query was held back after load testing showed repeated window scans on skewed product counts.
+
+## [3.9.147] - 2026-12-15
+
+- Limit raw pagination concurrency and return only the requested rows from SQL while keeping exact per-currency and delivery medians across the filtered product.
+- Avoid loading full merchant descriptions and duplicate Unicode copies when publishing or recovering public quote files.
+- Support an independent Guangzhou collection node with host-specific network restrictions, dedicated SSH identity and separate browser and HTTP workers.
+
 ## [3.9.146] - 2026-12-15
 
 - Keep the source selector, offer groups and product and shop pages on a consistent database snapshot while the importer publishes new quotes. Preserve explicit historical queries and genuine empty filter results.

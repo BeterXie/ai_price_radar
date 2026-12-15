@@ -87,16 +87,34 @@ def public_source_platform(value: str, source_url: str = "") -> str:
     return platform
 
 
+def _yunmao_url(source_url_column):
+    from sqlalchemy import func, or_
+
+    return or_(*(
+        func.lower(func.trim(source_url_column)).like(f"https://{host}/%")
+        for host in LDXP_INDEPENDENT_HOSTS
+    ))
+
+
 def public_source_platform_column(platform_column, source_url_column):
-    from sqlalchemy import and_, case, func, or_
+    from sqlalchemy import and_, case
 
     return case(
-        (and_(platform_column == "ldxp", or_(*(
-            func.lower(func.trim(source_url_column)).like(f"https://{host}/%")
-            for host in LDXP_INDEPENDENT_HOSTS
-        ))), "yunmao"),
+        (and_(platform_column == "ldxp", _yunmao_url(source_url_column)), "yunmao"),
         else_=platform_column,
     )
+
+
+def source_platform_condition(platform_column, source_url_column, value: str):
+    """Keep the indexed connector visible to PostgreSQL when filtering public shops."""
+    from sqlalchemy import and_, or_
+
+    platform = canonical_source_platform(value)
+    if platform == "yunmao":
+        return or_(platform_column == "yunmao", and_(platform_column == "ldxp", _yunmao_url(source_url_column)))
+    if platform == "ldxp":
+        return and_(platform_column == "ldxp", _yunmao_url(source_url_column).is_not(True))
+    return platform_column.in_(source_platform_filter_values(platform))
 
 
 def source_platform_label(value: str, source_url: str = "") -> str:

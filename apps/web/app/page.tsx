@@ -57,7 +57,7 @@ export default async function HomePage() {
 
       <nav className="home-brands shell" aria-label="按品牌或商品查看报价">
         {PRODUCT_CATEGORIES.map((brand) => (
-          <Link key={brand} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined}>
+          <Link key={brand} prefetch={false} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined}>
             <PlatformIcon platform={brand} size={26} />
             <span>{brand}</span>
           </Link>

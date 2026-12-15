@@ -3,6 +3,7 @@ import subprocess
 import json
 import argparse
 import ipaddress
+import os
 import re
 
 BRIDGE = 'br-pm-collect'
@@ -11,6 +12,17 @@ BRIDGE = 'br-pm-collect'
 HOST_ENDPOINTS = ['129.146.71.73/32', '120.26.109.131/32']
 PRIVATE = ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16',
            '172.16.0.0/12','192.168.0.0/16','198.18.0.0/15','224.0.0.0/4','240.0.0.0/4','168.63.129.16/32']
+
+
+def host_endpoints():
+    """Include the current node's public NAT address on additional cloud hosts."""
+    address = os.environ.get('COLLECTOR_NODE_IPV4')
+    if address is None:
+        return HOST_ENDPOINTS
+    ip = ipaddress.IPv4Address(address)
+    if not ip.is_global or ip.is_multicast:
+        raise ValueError('COLLECTOR_NODE_IPV4 must be a public IPv4 address')
+    return HOST_ENDPOINTS + [str(ip) + '/32']
 
 
 def apply(binary, chains, jumps):
@@ -48,7 +60,7 @@ def ldxp_proxy_rules(path):
             address = ipaddress.IPv4Address(match.group(1)) if match else None
             port = int(match.group(2)) if match else 0
             if address is None or not address.is_global or not 0 < port < 65536 or any(
-                    address in ipaddress.ip_network(cidr) for cidr in HOST_ENDPOINTS):
+                    address in ipaddress.ip_network(cidr) for cidr in host_endpoints()):
                 raise RuntimeError('invalid proxy entry')
             rule = '-d {}/32 -p tcp --dport {} -j RETURN'.format(address, port)
             if rule not in rules:
@@ -81,7 +93,7 @@ def main(argv=None):
     proxy_egress = ['-s 172.30.93.10 -p tcp -j RETURN'] if args.enable_16688_proxy else []
     apply('iptables', {
         'PMCOLLECT_INPUT':gateway+['-j REJECT'],
-        'PMCOLLECT_EGRESS':gateway+proxy_access+['-d '+cidr+' -j REJECT' for cidr in PRIVATE + HOST_ENDPOINTS]+proxy_egress+proxy_pool_rules+[
+        'PMCOLLECT_EGRESS':gateway+proxy_access+['-d '+cidr+' -j REJECT' for cidr in PRIVATE + host_endpoints()]+proxy_egress+proxy_pool_rules+[
             '-p tcp -m multiport --dports 53,80,443 -j RETURN', '-p udp --dport 53 -j RETURN', '-j REJECT'],
     }, [('INPUT','PMCOLLECT_INPUT'),('DOCKER-USER','PMCOLLECT_EGRESS')])
     apply('ip6tables', {'PMCOLLECT6_DENY':['-j REJECT']}, [('INPUT','PMCOLLECT6_DENY'),('FORWARD','PMCOLLECT6_DENY')])

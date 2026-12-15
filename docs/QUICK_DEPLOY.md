@@ -1,5 +1,27 @@
 # 生产快速部署
 
+v3.9.157 优化带搜索词切换来源时的 SQL 计划。仅调整公开查询及超时后恢复行为，不改来源检测、入库和数据库结构，保留广州与主站 COLLECTOR_RELEASE=3.9.150。按 3.9.155 的普通主站流程发布。在浏览器保留搜索词 Plus 切换五个平台和全部来源，核实页面有实际报价、云猫与链动保持独立。超时只自动刷新一次，正常空结果不重试。
+
+v3.9.156 补充优化同一搜索跨页重复扫描。按 3.9.155 的普通主站流程发布，沿用广州和主站 COLLECTOR_RELEASE=3.9.150，采集、入库和数据库结构均未改动。额外检查相同搜索在不同 offset 的报价、库存数、搜索命中摘要、无结果条件及新快照下的刷新。
+
+v3.9.155 优化批量分组、商品卡片、搜索、大店翻页和站点地图。无数据库迁移、采集协议或入库改动。按 3.9.151 的普通主站流程保留广州和主站 COLLECTOR_RELEASE=3.9.150，暂停并恢复原有六项调度。切换 API 后先验证 /api/v1/catalog/sitemap 返回当前快照，再切换 Web。核对 sitemap.xml 中的品牌、商品、来源页及各来源至少两条报价的商品链接。复查批量分页与普通搜索并发时的响应、库存、最低价、报价分组和同店连续分页。按文章手册重建缓存。
+
+v3.9.154 将手机端卡密小店目录赞助卡高度减半，注册按钮移至右侧，保留卡片上的赞助标识。3.9.152 和 3.9.153 均未切换至生产。主站从 3.9.151 直接升级，按下方 3.9.153 的发布和验收流程执行。额外核验 320、375、390 和 430 像素视口下卡片高度不超过 99 像素，申请收录页与桌面卡片保持正常。
+
+v3.9.153 优先展示卡密小店来源，选中时在来源栏下方复用申请收录页的有效赞助卡。标签仅含品牌图标和名称，赞助标识保留在卡片内。3.9.152 已通过 CI，尚未切换。主站从 3.9.151 升级时执行下方 3.9.152 的普通发布流程，广州和主站 COLLECTOR_RELEASE 仍为 3.9.150。核对桌面和手机的来源顺序、品牌和商品筛选、赞助卡链接及切换回其他来源的行为。无数据库和采集变更。
+
+v3.9.152 降低批量目录翻页和店铺查询对交互请求的影响。按下方 3.9.151 的普通主站流程暂停和恢复现有六个定时器，备份后重建 api、web 和 importer。无数据库、采集协议、Worker 或入库逻辑改动，广州版本和主站 COLLECTOR_RELEASE 继续保持 3.9.150。切换前确认主站发布锁已释放、广州任务处于正常采集中或空闲状态，切换后检查续租、文章重建、连续跨页结果、筛选和店铺详情。
+
+v3.9.151 减少来源、店铺和品牌列表自动预取引起的报价查询，品牌页仅在无筛选的情况下读取首个匹配商品来判断是否收录。无数据管道、数据库或 Worker 变更。按普通发布流程暂停并恢复原有效调度（广州 collector-inventory、collector-scan、collector-discover、collector-publish、snapshot-retention 和 backup），保留 collector-control 和 collector-local 叠加文件。重建主站 api、web 和 importer，保留 source-detector、隧道和广州 Worker，COLLECTOR_RELEASE 继续固定在 3.9.150。不得拉起主站备用采集服务。按文章手册重建缓存，核对来源、品牌和店铺页面正常跳转、搜索元数据、实际点击加载与公网错误率。
+
+v3.9.150 修复来源发现遇到 422 后持续提交超大批次、挤占小时采集时间的问题。3.9.149 只做预检，主站从 3.9.148 升级，按下方 3.9.149 双机流程执行，另保存主站备用 crawler 回滚标签并重建该镜像，不在主站启动它。无数据库迁移。两端使用 3.9.150，等待旧任务退出后切换，验证来源发现正常回传，检查按店记录的异常和真实观察时间。
+
+v3.9.149 将广州 HTTP 和浏览器库存采集调为每小时一次，优化发布入库、分类文本处理和主站目录高峰查询，无数据库迁移。按下文和 [COLLECTOR_DEPLOY.md](COLLECTOR_DEPLOY.md) 从同一干净发布 Tag 构建两端。先做好广州 collector、detector 离线预检，确认旧任务全部完成并发布后同步两端 COLLECTOR_RELEASE。暂停并记录当前启用的 collector-scan、collector-inventory、collector-discover、collector-publish、snapshot-retention 和 backup 定时器，等待刷新锁，完成备份。保留 collector-control 和 collector-local 叠加配置，重建主站 API、source-detector、Web、importer 和本地备用 collector-http，不启动本地备用和旧主站采集。安装新版整点和半点 timer，清理已备份的同名临时 hourly.conf，按文章手册重建缓存，分别验收广州两条采集通道、主站唯一发布器、公开快照、摘要和提醒版本，恢复原有效调度。
+
+v3.9.148 在 3.9.147 的发布步骤基础上固定 PostgreSQL 分页中位价只聚合一次。3.9.147 主站候选未上线，从 3.9.146 升级时完整执行下方双机步骤。广州采集协议和 Worker 代码保持 3.9.147，主站 COLLECTOR_RELEASE 与广州 config/release.env 保持一致。主站 API、Web、importer 使用 3.9.148。
+
+v3.9.147 优化报价分页、并发及快照导出，接入广州独立采集节点。无数据库结构变更。主站保留 collector-control 与 collector-local 叠加文件，按 v3.9.146 的调度清单记录并暂停所有原本启用的定时器（含已启用的 collector-inventory），等刷新锁释放，备份数据库、镜像、源码、调度及采集状态。重建 API、source-detector、Web、importer、collector-gateway 和本地备用 collector-http。独立节点按 [COLLECTOR_DEPLOY.md](COLLECTOR_DEPLOY.md) 分阶段验收，不让本地和远程 HTTP worker 竞争同一队列。切换前验证新镜像分页及 600 MiB 内存预算，切换后重建文章缓存并核对完整多来源批次、公开快照、摘要和提醒版本。若采集节点版本独立固定，后续发布沿用已验证的 COLLECTOR_RELEASE，不能自动拉起旧主站采集进程。
+
 v3.9.146 修复发布报价时切换来源平台偶发空列表。无迁移、采集逻辑或检测器变更。主站保留 collector-control 和 collector-local 叠加文件，构建 API、Web、importer 与使用 VERSION 的 collector-http，切换 API、collector-http 和 Web。为避免后台发布或备份阻塞 API 启动，暂停三个基础定时器时一并暂停已启用的 collector-publish、collector-scan、collector-discover、snapshot-retention 和 backup 定时器，记录原状态。确认既有任务已完成并按下文等待刷新锁。切换前复核没有进行中的发布或备份。切换后按 ARTICLE_PUBLICATION.md 重建文章缓存，验证同一筛选条件下切换来源、商品详情和有效空结果，恢复原有定时器。
 
 v3.9.145 修复店铺详情冷查询超时、文章初始 HTML 正文隐藏和搜索标题截断。无数据库迁移或采集逻辑变更。沿用 collector-control 与 collector-local 两个叠加文件，同步构建 API、Web、importer 和跟随 VERSION 的 collector-http，保留现有 detector，不重建 db 或 crawler。切换 Web 后按 ARTICLE_PUBLICATION.md 重建文章缓存并等待队列清空，检查店铺详情、无脚本文章正文和含数字的搜索标题，然后恢复调度。
