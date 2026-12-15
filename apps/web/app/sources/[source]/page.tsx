@@ -166,6 +166,7 @@ export default async function SourcePage({
             {products.map((product) => (
               <Link
                 key={product.slug}
+                prefetch={false}
                 href={`/sources/${encodeURIComponent(source)}/products/${encodeURIComponent(product.slug)}`}
                 rel={isIndexableSourceProduct(product.offer_count) ? undefined : "nofollow"}
                 className="rounded-full border border-black/15 px-3 py-1.5 text-sm hover:border-black/40 transition-colors"
@@ -186,7 +187,7 @@ export default async function SourcePage({
             {shops.map((shop) => (
               <div key={shop.token} className="py-4 flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <Link href={`/shops/${encodeURIComponent(shop.token)}`} className="font-medium hover:underline">
+                  <Link prefetch={false} href={`/shops/${encodeURIComponent(shop.token)}`} className="font-medium hover:underline">
                     {shop.name}
                   </Link>
                   <p className="mt-0.5 text-xs text-black/40">

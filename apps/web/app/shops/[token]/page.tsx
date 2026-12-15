@@ -159,6 +159,7 @@ export default async function ShopPage({ params, searchParams }: ShopPageProps) 
             {shop.products.map((product) => (
               <Link
                 key={product.slug}
+                prefetch={false}
                 href={`/products/${encodeURIComponent(product.slug)}`}
                 className="rounded-full border border-black/15 px-3 py-1.5 text-sm hover:border-black/40 transition-colors"
               >

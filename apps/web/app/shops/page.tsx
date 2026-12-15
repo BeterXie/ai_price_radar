@@ -97,6 +97,7 @@ export default async function ShopsPage({
       {/* Platform filter */}
       <section className="mt-6 flex flex-wrap gap-2">
         <Link
+          prefetch={false}
           href="/shops"
           className={`rounded-full px-3 py-1 text-sm border ${!source_platform ? "bg-black text-white border-black" : "border-black/20 hover:border-black/40"}`}
         >
@@ -105,6 +106,7 @@ export default async function ShopsPage({
         {meta.source_platforms.map(({ id, label }) => (
           <Link
             key={id}
+            prefetch={false}
             href={`/shops?source_platform=${encodeURIComponent(id)}`}
             className={`rounded-full px-3 py-1 text-sm border ${source_platform === id ? "bg-black text-white border-black" : "border-black/20 hover:border-black/40"}`}
           >
@@ -123,7 +125,7 @@ export default async function ShopsPage({
             {shops.map((shop) => (
               <div key={shop.token} className="py-4 flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <Link href={`/shops/${encodeURIComponent(shop.token)}`} className="font-medium hover:underline">
+                  <Link prefetch={false} href={`/shops/${encodeURIComponent(shop.token)}`} className="font-medium hover:underline">
                     {shop.name}
                   </Link>
                   <p className="mt-0.5 text-xs text-black/40">

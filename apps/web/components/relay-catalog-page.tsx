@@ -42,10 +42,10 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
         <CatalogScrollNav className="filter-rail" label="品牌与商品筛选" activeKey="中转站">
           <span className="filter-label">品牌</span>
           <div className="filter-group">
-            <Link href="/products" prefetch={true} className="filter-chip filter-all"><PlatformIcon platform="" />全部</Link>
+            <Link href="/products" prefetch={false} className="filter-chip filter-all"><PlatformIcon platform="" />全部</Link>
             <div className="filter-options">
               {PRODUCT_CATEGORIES.map((brand) => (
-                <Link key={brand} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined} prefetch={true} className="filter-chip">
+                <Link key={brand} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined} prefetch={false} className="filter-chip">
                   <PlatformIcon platform={brand} />{brand}
                 </Link>
               ))}

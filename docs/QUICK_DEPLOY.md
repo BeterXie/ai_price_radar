@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.151 减少来源、店铺和品牌列表自动预取引起的报价查询，品牌页仅在无筛选的情况下读取首个匹配商品来判断是否收录。无数据管道、数据库或 Worker 变更。按普通发布流程暂停并恢复原有效调度（广州 collector-inventory、collector-scan、collector-discover、collector-publish、snapshot-retention 和 backup），保留 collector-control 和 collector-local 叠加文件。重建主站 api、web 和 importer，保留 source-detector、隧道和广州 Worker，COLLECTOR_RELEASE 继续固定在 3.9.150。不得拉起主站备用采集服务。按文章手册重建缓存，核对来源、品牌和店铺页面正常跳转、搜索元数据、实际点击加载与公网错误率。
+
 v3.9.150 修复来源发现遇到 422 后持续提交超大批次、挤占小时采集时间的问题。3.9.149 只做预检，主站从 3.9.148 升级，按下方 3.9.149 双机流程执行，另保存主站备用 crawler 回滚标签并重建该镜像，不在主站启动它。无数据库迁移。两端使用 3.9.150，等待旧任务退出后切换，验证来源发现正常回传，检查按店记录的异常和真实观察时间。
 
 v3.9.149 将广州 HTTP 和浏览器库存采集调为每小时一次，优化发布入库、分类文本处理和主站目录高峰查询，无数据库迁移。按下文和 [COLLECTOR_DEPLOY.md](COLLECTOR_DEPLOY.md) 从同一干净发布 Tag 构建两端。先做好广州 collector、detector 离线预检，确认旧任务全部完成并发布后同步两端 COLLECTOR_RELEASE。暂停并记录当前启用的 collector-scan、collector-inventory、collector-discover、collector-publish、snapshot-retention 和 backup 定时器，等待刷新锁，完成备份。保留 collector-control 和 collector-local 叠加配置，重建主站 API、source-detector、Web、importer 和本地备用 collector-http，不启动本地备用和旧主站采集。安装新版整点和半点 timer，清理已备份的同名临时 hourly.conf，按文章手册重建缓存，分别验收广州两条采集通道、主站唯一发布器、公开快照、摘要和提醒版本，恢复原有效调度。
