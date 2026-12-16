@@ -1354,7 +1354,7 @@ def _listing_claims(description: str) -> str:
                 if not own and not re.search(r"(?:仅|只)(?:出售|售|发|交付|提供)|(?:交付|发货)(?:的)?账号", claim):
                     continue
                 part = claim
-            conditional = re.search(r"(?:如果|若|假如|如发现|如遇到)", part)
+            conditional = re.search(r"(?:如果|若|假如|如发现|如遇到|如交付|如发货)", part)
             if conditional:
                 if re.search(r"以下(?:情况|问题|情形)|遇到如下|出现如下", part):
                     claims.append(part[:conditional.start()])
@@ -1404,7 +1404,9 @@ def _plus_identity(title: str, category: str, description: str) -> str:
         evidence,
     ):
         return "chatgpt-account"
-    if re.search(r"(?:仅|只)(?:出售|售|发|提供|交付)\s*(?:注册)?邮箱(?:$|[\s，,。；;｜])|(?:注册|升级)专用邮箱", evidence):
+    if re.search(r"(?:仅|只)(?:出售|售|发|提供|交付)\s*(?:注册)?邮箱(?:$|[\s，,。；;｜])", evidence) or re.search(
+        r"(?:注册|升级)专用邮箱", title,
+    ):
         return "email-account"
     if re.search(r"(?:仅|只)(?:出售|售|发|提供|交付)\s*(?:短信|手机)?接[码马🐎]", evidence):
         return "chatgpt-access-service"
