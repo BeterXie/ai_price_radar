@@ -21,6 +21,8 @@ test("the price window counts UTC calendar days, keeps gaps and excludes future 
   assert.deepEqual(trendWindow(values, 30, now).map(p => p.price), [94, 89, ...gap, 82]);
   const sparse = trendWindow([point("10", "90"), point("16", "81")], 7, now);
   assert.deepEqual(sparse.map(p => p.price), [90, ...gap, 81]);
+  assert.equal(sparse[1].observed, false);
+  assert.equal(trendWindow(values, 7, now)[1].observed, true);
   assert.doesNotMatch(linePath(sparse.map(p => p.price), sparse.map((_, i) => i), 0, 100, 100), /L/);
 });
 

@@ -8,13 +8,21 @@ import type { CommunitySkillSummary } from "@/lib/types";
 import { recordSkillCopy } from "@/lib/skill-events";
 import { SkillKind } from "./skill-kind";
 
-export function SkillCard({ skill, view = "card" }: { skill: CommunitySkillSummary; view?: "card" | "list" }) {
+export function SkillCard({ skill, view = "card", model = "", tag = "" }: { skill: CommunitySkillSummary; view?: "card" | "list"; model?: string; tag?: string }) {
   const router = useRouter();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const isList = view === "list";
   const href = `/skills/${encodeURIComponent(skill.slug)}`;
 
   const copyPayload = skill.install_command || skill.prompt_template;
+  const visibleTopics = (topics: string[] = [], selected: string) => {
+    const match = topics.find(topic => selected && topic.toLowerCase() === selected.toLowerCase());
+    if (isList) return match ? [match] : [];
+    if (!match) return topics.slice(0, 2);
+    return [match, ...topics.filter(topic => topic !== match)].slice(0, 2);
+  };
+  const models = visibleTopics(skill.target_models, model);
+  const tags = visibleTopics(skill.tags, tag);
   const copyLabels = { idle: skill.install_command ? "复制命令" : "复制提示词", copied: "已复制", failed: "复制失败" };
   const copyTimer = useRef<number | undefined>(undefined);
   const copyGeneration = useRef(0);
@@ -39,9 +47,9 @@ export function SkillCard({ skill, view = "card" }: { skill: CommunitySkillSumma
     window.clearTimeout(copyTimer.current);
     try {
       await navigator.clipboard.writeText(copyPayload);
+      recordSkillCopy(skill.slug).catch(() => {});
       if (generation !== copyGeneration.current) return;
       setCopyState("copied");
-      recordSkillCopy(skill.slug).catch(() => {});
     } catch {
       if (generation !== copyGeneration.current) return;
       setCopyState("failed");
@@ -66,10 +74,10 @@ export function SkillCard({ skill, view = "card" }: { skill: CommunitySkillSumma
         <h3><Link href={href}>{skill.title}</Link></h3>
         {skill.subtitle && <p className="skill-excerpt">{skill.subtitle}</p>}
         {skill.summary && skill.summary !== skill.subtitle && <p className="skill-excerpt">{skill.summary}</p>}
-        {!isList && Boolean(skill.target_models?.length || skill.tags?.length) && (
+        {Boolean(models.length || tags.length) && (
           <div className="skill-topics">
-            {skill.target_models?.slice(0, 2).map(model => <span key={model}>{model}</span>)}
-            {skill.tags?.slice(0, 2).map(tag => <span key={tag}>#{tag}</span>)}
+            {models.map(value => <span key={value}>{value}</span>)}
+            {tags.map(value => <span key={value}>#{value}</span>)}
           </div>
         )}
       </div>

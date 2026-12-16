@@ -177,7 +177,7 @@ export default async function SkillsPage({ searchParams }: { searchParams: Searc
       {items.length > 0 ? (
         <div className="skill-collection" data-view={view}>
           {items.map((skill) => (
-            <SkillCard key={skill.id} skill={skill} view={view} />
+            <SkillCard key={skill.id} skill={skill} view={view} model={model} tag={tag} />
           ))}
         </div>
       ) : (

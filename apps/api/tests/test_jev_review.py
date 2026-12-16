@@ -5,15 +5,20 @@ from fastapi.testclient import TestClient
 import httpx
 from pydantic import SecretStr
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.database import Base, get_db
 from app.main import app
-from app.models import Offer, Product, RawProduct, Shop
-from app.services.jev_review import ReviewUnavailable, review_listing
+from app.models import Offer, Product, RawProduct, ReportRateLimit, Shop
+from app.services.jev_review import ReviewUnavailable, _terms, review_listing
+
+
+@pytest.mark.parametrize("exclusion", ["不含", "并非", "不带", "未开通", "未订阅", "不包含"])
+def test_jev_preserves_negative_plan_terms(exclusion):
+    assert _terms(f"ChatGPT {exclusion} Plus 成品账号") == ["chatgpt", exclusion, "plus", "成品账号"]
 
 
 @pytest.fixture
@@ -76,6 +81,8 @@ def test_admin_review_never_overwrites_manual_decisions_or_sends_raw_data(fixtur
     assert saved.product.slug == "chatgpt-account"
     assert saved.price == Decimal("4.60") and saved.stock_count == 55
     assert not saved.approved and saved.tags == ["manual_override"]
+    # Limit accounting commits independently, before the remote request.
+    assert db.scalars(select(ReportRateLimit.request_count)).one() == 2
 
 
 def test_unavailable_jev_is_optional_and_does_not_expose_errors(fixture_offer, monkeypatch):

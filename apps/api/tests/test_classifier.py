@@ -579,6 +579,10 @@ def test_plus_subscription_is_independent_of_price_and_login_method(title, deliv
 @pytest.mark.parametrize(("title", "description", "expected"), [
     ("ChatGPT Plus 成品号", "并非 Plus，只提供升级资格", "chatgpt-account"),
     ("ChatGPT Plus 成品号", "仅发半价资格号，邮箱交付", "chatgpt-account"),
+    ("ChatGPT Plus 代充专用底号", "", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "其他商品仅提供接码服务", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "另一个产品只提供邮箱，取消订阅后无订阅", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "其他商品仅提供接码服务。本商品仅发半价资格号", "chatgpt-account"),
     ("ChatGPT Plus 成品号", "未订阅，请自行开通 Plus", "chatgpt-account"),
     ("ChatGPT Plus 成品号 未订阅", "", "chatgpt-account"),
     ("ChatGPT Plus 成品号", "只提供手机接码", "chatgpt-access-service"),

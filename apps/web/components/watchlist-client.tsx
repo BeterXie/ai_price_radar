@@ -291,6 +291,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
   };
 
   const handleThresholdCommit = async (slug: string) => {
+    const generation = loadGeneration.current;
     const draft = thresholdDrafts[slug];
     if (draft === undefined) return;
 
@@ -306,8 +307,10 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
     }
 
     if (authenticated) {
+      if (userId === null) return;
       try {
-        const updated = await saveCloudTarget(slug, normalized, userId!);
+        const updated = await saveCloudTarget(slug, normalized, userId);
+        if (generation !== loadGeneration.current) return;
         setSubscriptions((prev) =>
           prev.map((s) => (s.product_slug === slug ? { ...s, ...updated } : s))
         );
@@ -319,14 +322,10 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
           delete copy[slug];
           return copy;
         });
-      } catch (err: any) {
-        // Restore the persisted value so the UI matches the server state.
-        setThresholdDrafts((prev) => {
-          const copy = { ...prev };
-          delete copy[slug];
-          return copy;
-        });
-        setActionNotice({ type: "warning", text: err.message || "更新目标价失败，已恢复为上次保存的值" });
+      } catch (err) {
+        if (generation !== loadGeneration.current) return;
+        const message = err instanceof Error ? err.message : "更新目标价失败。";
+        setActionNotice({ type: "warning", text: message + " 已保留输入内容。" });
       }
     } else {
       const next = readAnonymousWatchlist().map((item) => (item.slug === slug ? { ...item, threshold: normalized } : item));
@@ -334,6 +333,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
         setLocalItems(next);
       } else {
         setActionNotice({ type: "warning", text: "目标价未保存，请检查浏览器的存储权限。" });
+        return;
       }
       setThresholdDrafts((prev) => {
         if (prev[slug] !== draft) return prev;

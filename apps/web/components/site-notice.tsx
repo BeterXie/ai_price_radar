@@ -106,15 +106,21 @@ export function SiteNoticePrompt({ notice }: { notice?: SiteNotice | null }) {
   return (
     <aside aria-label="网站重要通知" className="site-notice">
       <div>
-        <details>
+        {notice.content?.trim() ? <details>
           <summary>
             <Megaphone size={17} weight="fill" aria-hidden="true" />
             <span>{notice.badge}</span>
             <strong>{notice.title}</strong>
             <CaretDown size={14} aria-hidden="true" />
           </summary>
-          <p>{notice.content || notice.title}</p>
-        </details>
+          <p>{notice.content}</p>
+        </details> : (
+          <div className="notice-title">
+            <Megaphone size={17} weight="fill" aria-hidden="true" />
+            <span>{notice.badge}</span>
+            <strong>{notice.title}</strong>
+          </div>
+        )}
         {noticeLink && notice.link_text && (noticeLink.isExternal
           ? <a href={noticeLink.href} target="_blank" rel="noopener noreferrer">{linkLabel}</a>
           : <Link href={noticeLink.href}>{linkLabel}</Link>)}

@@ -101,6 +101,26 @@ test("cancelling or updating a subscription clears only the affected pending mig
   }
 });
 
+test("a timed out mutation reconciles once with the same account without resending", async () => {
+  const env = installMockBrowser();
+  const slug = "chatgpt-plus";
+  try {
+    const methods = [];
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init.headers["X-Expected-User-Id"], "17");
+      methods.push(init.method || "GET");
+      if (init.method) throw new DOMException("waiting", "TimeoutError");
+      return Response.json({ items: [{ product_slug: slug, target_price: "34.00" }] });
+    };
+    assert.equal((await saveCloudTarget(slug, "34", 17)).target_price, "34.00");
+    await assert.rejects(saveCloudTarget(slug, "75", 17), /尚未确认/);
+    await assert.rejects(removeReminder(slug, 17), /尚未确认/);
+    assert.deepEqual(methods, ["PATCH", "GET", "PATCH", "GET", "DELETE", "GET"]);
+  } finally {
+    env.restore();
+  }
+});
+
 test("normalizeWatchThreshold validates positive prices and allows empty threshold", () => {
   assert.equal(normalizeWatchThreshold(""), "");
   assert.equal(normalizeWatchThreshold("  "), "");

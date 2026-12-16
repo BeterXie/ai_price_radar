@@ -102,6 +102,10 @@ export function SearchBox({
             return;
           }
           if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) setActive(-1);
+          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+            setActive(-1);
+            return;
+          }
           if (event.key === "Enter" && open && matches[active] && value === event.currentTarget.value) {
             event.preventDefault();
             choose(active);
@@ -136,7 +140,7 @@ export function SearchBox({
         {submitLabel()}
       </button>
       {open && (
-        <ul className="search-options" role="listbox" id={id} aria-label="商品建议">
+        <ul key={term} className="search-options" role="listbox" id={id} aria-label="商品建议">
           {matches.map(({ name, brand, slug }, index) => (
             <li key={slug} id={`${id}-${index}`} role="option" aria-selected={active === index}
               onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}>

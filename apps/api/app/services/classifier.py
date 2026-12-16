@@ -1307,8 +1307,18 @@ def _plus_identity(title: str, category: str, description: str) -> str:
     """Refine only a recognized Plus plan. Price alone cannot identify an account."""
     title = normalize_title(title)
     category = normalize_title(category)
-    description = normalize_title(html.unescape(re.sub(r"<[^>]+>", " ", description)))
+    description = html.unescape(re.sub(r"<[^>]+>", "。", description))
+    # Ignore adjacent product promotions and conditional warnings. Keep
+    # standalone "本商品仅售..." clauses, even after an unrelated promotion.
+    details = [
+        normalize_title(clause) for clause in re.split(r"[。！？!?\n；;，,|｜]+", description)
+        if not re.search(r"其[他它](?:的)?(?:商品|产品|服务|店铺)|另一(?:款|个)|另售|另购|另外购买|主页|首页|"
+                         r"请(?:去|看|到)|如(?:果|需)|取消订阅|退订|到期后|降级后|(?:若|假如)", clause)
+    ]
+    description = " ".join(details)
     evidence = _strip_attached_eligibility(f"{title} {description}")
+    if _contains(_strip_attached_eligibility(title), ["专用底号", "代充底号", "充值底号", "升级专用"]):
+        return "chatgpt-account"
     # Explicit exclusions describe what is delivered. A warning about losing a
     # subscription, the email used to log in, or a link to another item doesn't.
     if re.search(

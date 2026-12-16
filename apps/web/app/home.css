@@ -154,7 +154,14 @@
 #home-categories::backdrop { background: #0002; }
 #home-categories a { display: flex; align-items: center; gap: 12px; padding-inline: 14px; min-height: 48px; border-radius: 10px; }
 #home-categories a:hover { background: var(--subtle); }
+@supports not selector(:popover-open) {
+  .home-brands-heading { flex-wrap: wrap; }
+  .home-brands-heading button { display: none; }
+  #home-categories { display: flex; overflow-x: auto; width: 100%; padding: 0; border: 0; box-shadow: none; }
+  #home-categories a { flex: none; padding-inline: 8px; }
+}
 @media (forced-colors: active) {
+  .home-page .segments button[aria-pressed="true"] { text-decoration: underline; }
   .search-options [aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
 }
 @supports (top: anchor(bottom)) and (position-try-fallbacks: flip-block) {

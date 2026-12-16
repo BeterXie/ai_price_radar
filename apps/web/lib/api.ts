@@ -105,7 +105,9 @@ export async function getProducts(query = ""): Promise<CatalogResponse> {
       const page = new URLSearchParams({ sort: "quality", limit: "100", offset: String(items.length) });
       if (data.snapshot_id) page.set("snapshot", String(data.snapshot_id));
       const more = await getProducts(page.toString());
-      if (!more.items.length || more.snapshot_id !== data.snapshot_id) break;
+      if (!more.items.length || more.snapshot_id !== data.snapshot_id || more.total !== data.total) {
+        throw new Error("商品目录已更新，请刷新后重试。");
+      }
       items.push(...more.items);
       data.offer_count += more.offer_count;
       data.in_stock_count += more.in_stock_count;

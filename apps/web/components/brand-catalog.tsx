@@ -14,7 +14,7 @@ export function BrandCatalogFrame({ navigation, title, intro, children, brand, p
         <a href="#price-history" className="directory-history-link">
           <span>当前筛选有货价</span>
           <strong>{money(product.lowest_price, product.price_currency)}</strong>
-          <span>商品整体走势 ↓</span>
+          <span>查看商品走势 ↓</span>
         </a>
       )}
     </header>

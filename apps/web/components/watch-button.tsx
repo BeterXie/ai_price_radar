@@ -10,6 +10,7 @@ import {
   deleteUserSubscription,
   fetchAuthMe,
   fetchUserSubscriptions,
+  requestTimeout,
   saveUserSubscription,
   updateUserSubscription,
   type UserSubscriptionItem,
@@ -208,7 +209,7 @@ async function withMigrationLock<T>(work: () => Promise<T>): Promise<T> {
   if (locks && typeof locks.request === "function") {
     let entered = false;
     try {
-      const signal = AbortSignal.timeout(12000);
+      const signal = requestTimeout(12000);
       return await locks.request(MIGRATION_LOCK_NAME, { signal }, () => {
         entered = true;
         return work();

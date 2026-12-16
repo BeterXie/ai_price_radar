@@ -18,6 +18,7 @@ export function trendWindow(points: PriceTrendPoint[], days: number, now = Date.
     const price = Number(point.trusted_lowest_price);
     return [{
       time,
+      observed: true,
       price: Number.isFinite(price) && price > 0 ? price : null,
       currency: point.price_currency,
     }];
@@ -28,7 +29,7 @@ export function trendWindow(points: PriceTrendPoint[], days: number, now = Date.
     // Missing calendar days are gaps too, even when the API omits the buckets.
     if (prev) {
       for (let time = prev.time + DAY; time < point.time; time += DAY) {
-        series.push({ time, price: null, currency: point.currency });
+        series.push({ time, observed: false, price: null, currency: point.currency });
       }
     }
     series.push(point);
@@ -62,7 +63,7 @@ export function TrendChart({ points, days }: { points: PriceTrendPoint[]; days: 
   const selectedIndex = series.findIndex(point => point.time === (hovered ?? selected));
   const active = selectedIndex < 0 ? last : selectedIndex;
   const current = series[active];
-  const label = shortDate.format(current.time) + " · " + money(current.price, current.currency);
+  const label = shortDate.format(current.time) + " · " + (current.observed ? money(current.price, current.currency) : "暂无采集记录");
   const ticks = [0];
   if (last >= 4) ticks.push(Math.round(last / 2));
   ticks.push(last);
@@ -94,7 +95,7 @@ export function TrendChart({ points, days }: { points: PriceTrendPoint[]; days: 
       <div className="trend-plot" role="slider" aria-label={`按日期查看有货观测价，最低 ${money(low, current.currency)}，最高 ${money(high, current.currency)}`} tabIndex={0}
         aria-valuemin={0} aria-valuemax={last} aria-valuenow={active} aria-valuetext={label}
         onPointerDown={inspect} onPointerMove={inspect}
-        onPointerLeave={event => { if (event.pointerType === "mouse") hover(null); }}
+        onPointerLeave={() => hover(null)}
         onPointerCancel={() => hover(null)}
         onPointerUp={event => {
           if (event.pointerType === "mouse") return;

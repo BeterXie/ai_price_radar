@@ -1,4 +1,4 @@
-import { money } from "@/lib/format";
+import { apiTimestamp, money } from "@/lib/format";
 import type { PriceTrendPoint } from "@/lib/types";
 
 function formatPrice(value: number, currency: string) {
@@ -54,7 +54,7 @@ export function PriceHistory({ points }: { points: PriceTrendPoint[] }) {
   const width = 760;
   const height = 190;
   const timestamps = recent.map((point, index) => {
-    const parsed = Date.parse(point.bucket_at);
+    const parsed = apiTimestamp(point.bucket_at);
     return Number.isFinite(parsed) ? parsed : index;
   });
   const firstTimestamp = Math.min(...timestamps);
@@ -80,8 +80,8 @@ export function PriceHistory({ points }: { points: PriceTrendPoint[] }) {
   const positiveGaps = xPositions.slice(1).map((value, index) => value - xPositions[index]).filter((value) => value > 0);
   const barWidth = Math.max(2, Math.min(18, (positiveGaps.length ? Math.min(...positiveGaps) : width) * 0.6));
   const observedDaySpan = Math.max(1, Math.floor(timestampSpan / 86_400_000) + 1);
-  const firstDate = new Date(recent[0].bucket_at).toLocaleDateString("zh-CN", { timeZone: "UTC", month: "short", day: "numeric" });
-  const lastDate = new Date(recent.at(-1)!.bucket_at).toLocaleDateString("zh-CN", { timeZone: "UTC", month: "short", day: "numeric" });
+  const firstDate = new Date(firstTimestamp).toLocaleDateString("zh-CN", { timeZone: "UTC", month: "short", day: "numeric" });
+  const lastDate = new Date(lastTimestamp).toLocaleDateString("zh-CN", { timeZone: "UTC", month: "short", day: "numeric" });
   const lastLowest = [...lowest].reverse().find((value): value is number => value !== null);
   const lastMedian = [...medians].reverse().find((value): value is number => value !== null);
 

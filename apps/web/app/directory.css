@@ -619,7 +619,6 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
     transition: transform .15s var(--ease-sheet), background-color .15s;
   }
   .brand-quotes-pricememo .quote-market-table .quote-market-actions .quote-details {
-    order: -1;
     color: var(--ink);
     --control-face: var(--subtle);
   }
@@ -871,7 +870,9 @@ body:has(> .directory-header) { padding-inline-start: var(--rail-width); }
 }
 .site-notice { background: var(--panel); border-bottom: 1px solid var(--line); color: var(--muted); }
 .site-notice > div { width: min(1176px, calc(100% - 40px)); margin-inline: auto; display: flex; align-items: start; justify-content: center; gap: 12px; font-size: .8125rem; }
-.site-notice details { min-width: 0; }
+.site-notice details, .site-notice .notice-title { min-width: 0; overflow-wrap: anywhere; }
+.site-notice .notice-title { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-block: 6px; }
+.site-notice .notice-title strong { white-space: normal; overflow-wrap: anywhere; }
 .site-notice summary, .site-notice a, .site-notice button { display: flex; align-items: center; gap: 8px; min-height: 44px; list-style: none; }
 .site-notice summary::-webkit-details-marker { display: none; }
 .site-notice strong { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

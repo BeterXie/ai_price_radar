@@ -153,15 +153,15 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   }, []);
 
   const switchMode = useCallback((next: LoginMode) => {
+    if (loading || next === mode) return;
     requestGenerationRef.current += 1;
-    setLoading(false);
     requestedEmailRef.current = "";
     setCode("");
     setMode(next);
     setStep("email");
     setError(null);
     setInfo(null);
-  }, []);
+  }, [loading, mode]);
 
   if (!isOpen || !mounted) return null;
 
@@ -425,6 +425,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
               role="tablist"
               aria-label="登录方式"
               onKeyDown={event => {
+                if (loading) return;
                 if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
                 event.preventDefault();
                 let next: LoginMode = mode === "code" ? "password" : "code";
@@ -439,6 +440,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                 type="button"
                 role="tab"
                 id="login-tab-code"
+                disabled={loading}
                 aria-controls="login-fields"
                 tabIndex={mode === "code" ? 0 : -1}
                 aria-selected={mode === "code"}
@@ -455,6 +457,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                 type="button"
                 role="tab"
                 id="login-tab-password"
+                disabled={loading}
                 aria-controls="login-fields"
                 tabIndex={mode === "password" ? 0 : -1}
                 aria-selected={mode === "password"}
@@ -547,6 +550,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                       <button
                         type="button"
                         onClick={handleBackToEmail}
+                        disabled={loading}
                         className="w-full py-2 text-xs font-medium text-[color:var(--muted)] hover:text-[color:var(--ink)] transition text-center"
                       >
                         更换其他邮箱

@@ -223,7 +223,7 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
       {showObservation && (
         <span className="quote-mobile-meta">
           <time dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}</time>
-          {activity[quote.offer.id] && heat(quote)}
+          {heat(quote)}
         </span>
       )}
     </>
