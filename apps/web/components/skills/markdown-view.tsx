@@ -185,10 +185,15 @@ function CalloutBlock({ lines, formatInline }: { lines: string[]; formatInline: 
   );
 }
 
-export function MarkdownView({ content = "" }: { content: string }) {
+export function MarkdownView({ content = "", pageTitle }: { content: string; pageTitle?: string }) {
   if (!content) return null;
 
   const lines = content.split("\n");
+  const first = lines.findIndex(line => line.trim() !== "");
+  let pageHeading = Boolean(pageTitle && first >= 0 && lines[first].trimEnd() === `# ${pageTitle.trim()}`);
+  if (pageHeading) {
+    lines.splice(first, 1);
+  }
   const nodes: React.ReactNode[] = [];
 
   let inCodeBlock = false;
@@ -463,9 +468,9 @@ export function MarkdownView({ content = "" }: { content: string }) {
       continue;
     }
 
-    // Headings: page shells already render the primary <h1>, so demote body
-    // Markdown headings by one semantic level while preserving exact typography.
+    // Keep children of an omitted duplicate h1 at their original level.
     if (line.startsWith("# ")) {
+      pageHeading = false;
       nodes.push(
         <h2 key={i} className="md-h1 mt-8 mb-4 text-2xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-3xl">
           {formatInline(line.slice(2))}
@@ -474,26 +479,29 @@ export function MarkdownView({ content = "" }: { content: string }) {
       continue;
     }
     if (line.startsWith("## ")) {
+      const Heading = pageHeading ? "h2" : "h3";
       nodes.push(
-        <h3 key={i} className="mt-6 mb-3 text-xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-2xl">
+        <Heading key={i} className="mt-6 mb-3 text-xl font-bold tracking-tight text-[color:var(--foreground)] sm:text-2xl">
           {formatInline(line.slice(3))}
-        </h3>
+        </Heading>
       );
       continue;
     }
     if (line.startsWith("### ")) {
+      const Heading = pageHeading ? "h3" : "h4";
       nodes.push(
-        <h4 key={i} className="mt-5 mb-2 text-lg font-bold text-[color:var(--foreground)] sm:text-xl">
+        <Heading key={i} className="mt-5 mb-2 text-lg font-bold text-[color:var(--foreground)] sm:text-xl">
           {formatInline(line.slice(4))}
-        </h4>
+        </Heading>
       );
       continue;
     }
     if (line.startsWith("#### ")) {
+      const Heading = pageHeading ? "h4" : "h5";
       nodes.push(
-        <h5 key={i} className="mt-4 mb-2 text-base font-bold text-[color:var(--foreground)]">
+        <Heading key={i} className="mt-4 mb-2 text-base font-bold text-[color:var(--foreground)]">
           {formatInline(line.slice(5))}
-        </h5>
+        </Heading>
       );
       continue;
     }

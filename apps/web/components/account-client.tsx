@@ -239,7 +239,7 @@ export function AccountClient() {
       if (authEpochRef.current !== epoch || profileReqGenRef.current !== reqGen) return;
       setProfile(data);
       if (data?.user) {
-        void migrateAnonymousWatchlistToCloudDetailed().then((res) => {
+        void migrateAnonymousWatchlistToCloudDetailed(data.user.id).then((res) => {
           if (authEpochRef.current === epoch) {
             setMigrationNotice((prev) => nextAccountMigrationNotice(prev, res));
           }

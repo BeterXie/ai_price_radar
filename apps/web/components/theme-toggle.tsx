@@ -1,20 +1,67 @@
 "use client";
 
-import { Moon, Sun } from "@phosphor-icons/react";
-import { THEME_COOKIE } from "@/lib/theme";
+import { useEffect, useState, type RefObject } from "react";
+import { Check, Desktop, Moon, Sun } from "@phosphor-icons/react";
+import { THEME_COOKIE, type ThemeMode } from "@/lib/theme";
 
-export function ThemeToggle() {
-  function toggle() {
+const options = [
+  { mode: "system", label: "跟随系统", Icon: Desktop },
+  { mode: "light", label: "浅色模式", Icon: Sun },
+  { mode: "dark", label: "深色模式", Icon: Moon },
+] as const;
+
+export function ThemeToggle({ menu }: { menu: RefObject<HTMLDetailsElement | null> }) {
+  const [mode, setMode] = useState<ThemeMode>("system");
+
+  useEffect(() => {
     const root = document.documentElement;
-    const next = root.dataset.theme === "dark" ? "light" : "dark";
-    root.dataset.theme = next;
-    document.cookie = `${THEME_COOKIE}=${next}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    const current = root.dataset.themeMode;
+    if (current === "light" || current === "dark") setMode(current);
+    const system = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => {
+      if (root.dataset.themeMode === "system") root.dataset.theme = system.matches ? "dark" : "light";
+    };
+    sync();
+    system.addEventListener("change", sync);
+    return () => system.removeEventListener("change", sync);
+  }, []);
+
+  function close() {
+    if (!menu.current) return;
+    menu.current.open = false;
+    menu.current.querySelector("summary")?.focus({ preventScroll: true });
+  }
+
+  function choose(next: ThemeMode) {
+    const root = document.documentElement;
+    root.dataset.themeMode = next;
+    if (next === "system") root.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    else root.dataset.theme = next;
+    setMode(next);
+    try {
+      document.cookie = `${THEME_COOKIE}=${next}; Path=/; Max-Age=${next === "system" ? 0 : 31536000}; SameSite=Lax`;
+    } catch {
+      // With cookies disabled the choice still applies to this page.
+    }
+    close();
   }
 
   return (
-    <button type="button" className="theme-toggle" title="切换明暗模式" onClick={toggle}>
-      <span className="theme-to-dark"><Moon size={19} aria-hidden="true" /><span className="sr-only">切换到深色模式</span></span>
-      <span className="theme-to-light"><Sun size={19} aria-hidden="true" /><span className="sr-only">切换到浅色模式</span></span>
-    </button>
+    <details className="theme-toggle" ref={menu} onKeyDown={event => {
+      if (event.key === "Escape" && event.currentTarget.open) close();
+    }}>
+      <summary title="切换明暗模式" aria-label="切换明暗模式">
+        <Moon className="theme-moon" size={20} aria-hidden />
+        <Sun className="theme-sun" size={20} aria-hidden />
+      </summary>
+      <div role="group" aria-label="外观">
+        {options.map(({ mode: value, label, Icon }) => (
+          <button key={value} type="button" aria-pressed={mode === value} onClick={() => choose(value)}>
+            <Icon size={18} aria-hidden />{label}
+            {mode === value && <Check size={16} weight="bold" aria-hidden />}
+          </button>
+        ))}
+      </div>
+    </details>
   );
 }

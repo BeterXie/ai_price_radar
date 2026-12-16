@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .email import normalize_email
@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "sqlite:///./price_radar.db"
     admin_api_key: str = ""
+    llmp_jev_api_key: SecretStr = SecretStr("")
     web_origin: str = "http://localhost:3000"
     public_site_url: str = "http://localhost:3000"
     content_web_url: str = "http://web:3000"

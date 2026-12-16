@@ -1,0 +1,239 @@
+/* PriceMemo partner placements. Campaign order, copy and destinations come from the API. */
+[data-brand="pricememo"] {
+  .shop-submit-page {
+    width: min(1176px, calc(100% - clamp(48px, 7.2vw, 120px)));
+    padding-block: 36px;
+  }
+  .shop-submit-form { box-shadow: var(--shadow-cell); border: 0; }
+  .shop-submit-form .field { border-radius: 12px; min-height: 44px; }
+  .shop-submit-form .button-primary { background: var(--ink); color: var(--panel); }
+  .shop-submit-form .button-primary:hover { opacity: .88; }
+  .shop-submit-intro .lede { font-size: 1rem; }
+
+  .home-sponsors { margin-block: 32px; }
+  #home-sponsors-title { scroll-margin-top: 72px; }
+  .sponsor-grid, .pm-placement-sponsor { gap: 12px; container-type: inline-size; }
+  .sponsor-card {
+    border-radius: 18px;
+    box-shadow: var(--shadow-cell);
+    min-width: 0;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    .sponsor-identity { gap: 9px; }
+    .sponsor-name { font-size: .9375rem; font-weight: 650; letter-spacing: -.01em; line-height: 1.4; }
+    .sponsor-logo { width: 32px; height: 32px; border-radius: 9px; background: white; border: 0; }
+    .sponsor-logo img { width: 100%; height: 100%; border-radius: inherit; }
+    .sponsor-disclosure {
+      margin-left: 0;
+      border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+      border-radius: 6px;
+      padding: 2px 5px;
+      font-size: .6875rem;
+      font-weight: 500;
+      line-height: 1.25;
+    }
+    .sponsor-copy h3 { font-size: 1rem; font-weight: 650; line-height: 1.45; text-wrap: pretty; letter-spacing: -.01em; }
+    .sponsor-copy p { margin: 5px 0 0; font-size: .8125rem; line-height: 1.6; }
+    .sponsor-cta {
+      display: inline-flex;
+      gap: 5px;
+      max-width: 100%;
+      min-width: 0;
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: 99px;
+      border: 0;
+      white-space: normal;
+      text-align: center;
+      text-wrap: balance;
+      font-size: .8125rem;
+      line-height: 1.45;
+      font-weight: 600;
+    }
+    .sponsor-cta svg { flex: none; }
+    .sponsor-cta:active { opacity: .82; }
+    :is(.sponsor-name, h3 a):hover { text-decoration: underline; text-underline-offset: 3px; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .sponsor-cta:focus-visible { outline-color: var(--ink); }
+  }
+
+  /* Use a common reading order for the home feature and directory banners. */
+  .sponsor-card:is(.sponsor-showcase, .sponsor-banner) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(42%);
+    align-items: center;
+    align-content: start;
+    gap: 12px;
+    padding: 18px 20px;
+    min-height: 0;
+    .sponsor-identity { display: flex; }
+    .sponsor-copy { grid-column: 1 / -1; margin: 0; max-width: none; }
+    .sponsor-cta { grid-area: 1 / 2; margin: 0; }
+    .sponsor-rate { display: inline; font-size: inherit; margin: 0; }
+  }
+  .sponsor-card.sponsor-showcase h3 { font-size: 1.125rem; }
+  .sponsor-card.sponsor-primary h3 { font-size: 1.25rem; }
+  .sponsor-card .sponsor-cta:focus-visible { outline: 2px solid white; outline-offset: 1px; box-shadow: 0 0 0 5px #161616; }
+
+  /* A shop partner has a longer action and multiline terms. Keep them together. */
+  .shop-submit-sponsor .sponsor-intake {
+    gap: 14px;
+    padding: 20px;
+    background: color-mix(in srgb, #2f54eb 5%, var(--panel));
+    border: 1px solid color-mix(in srgb, #2f54eb 18%, var(--line));
+    .sponsor-logo { width: 40px; height: 40px; border-radius: 11px; }
+    .sponsor-disclosure { margin-left: auto; color: var(--muted); }
+    .sponsor-name, .sponsor-copy h3 { font-size: 1.0625rem; color: var(--ink); }
+    .sponsor-copy p { margin-top: 8px; color: var(--muted); line-height: 1.7; text-wrap: balance; }
+    .sponsor-offer { color: var(--info); font-size: clamp(.875rem, 4vw, .9375rem); line-height: 1.45; text-wrap: balance; }
+    .sponsor-cta { gap: 10px; min-height: 44px; padding: 9px 16px; color: var(--panel); background: var(--ink); }
+    .sponsor-cta:hover { opacity: .88; }
+  }
+
+  /* Keep the source filter compact and the disclosure separate from the rate. */
+  .catalog-kmdian-sponsor .sponsor-card {
+    background: color-mix(in srgb, #2f54eb 5%, var(--panel));
+    border: 1px solid color-mix(in srgb, #2f54eb 18%, var(--line));
+    .sponsor-name, h3 { color: var(--ink); }
+    .sponsor-copy { border-color: var(--line-strong); }
+    .sponsor-disclosure, .sponsor-copy p { color: var(--muted); }
+    .sponsor-copy p::first-line { color: var(--info); font-weight: 600; }
+    .sponsor-cta { background: var(--ink); color: var(--panel); min-height: 44px; }
+    .sponsor-cta:hover { opacity: .88; }
+  }
+  @container (max-width: 700px) {
+    .catalog-kmdian-sponsor .sponsor-intake {
+      border-radius: 14px;
+      .sponsor-identity { gap: 6px; }
+      .sponsor-logo { width: 24px; height: 24px; border-radius: 6px; }
+      .sponsor-name { font-size: .9375rem; }
+      .sponsor-copy h3 { font-size: .8125rem; }
+      .sponsor-copy p { grid-column-end: 2; margin: 0; font-size: .8125rem; white-space: normal; overflow: visible; color: var(--info); }
+      .sponsor-cta { grid-area: 1 / 2 / 4 / 3; }
+    }
+  }
+  @container (max-width: 21rem) {
+    .catalog-kmdian-sponsor .sponsor-intake {
+      .sponsor-cta { grid-row-end: 3; }
+      .sponsor-copy p { grid-column-end: -1; }
+    }
+  }
+
+  .sponsor-group .sponsor-compact {
+    grid-template-columns: minmax(0, 1fr) fit-content(42%);
+    align-content: start;
+    gap: 4px 8px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    .sponsor-identity { gap: 6px; }
+    .sponsor-name { font-size: .875rem; }
+    .sponsor-logo { width: 25px; height: 25px; border-radius: 7px; }
+    .sponsor-disclosure { font-size: .6875rem; padding: 1px 4px; }
+    .sponsor-copy h3 { grid-area: 2 / 1 / auto / -1; font-size: .9375rem; }
+    .sponsor-copy p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; font-size: .8125rem; line-height: 1.5; }
+    .sponsor-cta { grid-area: 1 / 2; min-height: 32px; padding: 6px 11px; font-size: .75rem; }
+  }
+  .quote-dialog .sponsor-card :is(.sponsor-name, h3 a) { display: inline; min-height: 0; }
+  .quote-detail-sponsor [data-placement="shop_submit"] .sponsor-compact {
+    background: color-mix(in srgb, #2f54eb 5%, var(--panel));
+    border-color: color-mix(in srgb, #2f54eb 18%, var(--line));
+    .sponsor-disclosure { color: var(--muted); }
+    .sponsor-copy p { display: block; white-space: pre-line; text-wrap: balance; }
+    .sponsor-cta-full { display: none; }
+    .sponsor-cta { background: var(--ink); color: var(--panel); border-radius: 9px; }
+  }
+  .sponsor-card[data-sponsor="电子猫 digitalcatscc"] .sponsor-cta { background: #0e755d; color: white; }
+}
+
+[data-brand="pricememo"][data-theme="dark"] .sponsor-banner:not(.sponsor-primary):not([data-sponsor="dstar"]) {
+  background: var(--panel);
+  border-color: var(--line-strong);
+  color: var(--ink);
+  &[data-sponsor="auto-code"], &[data-sponsor="llmport"] {
+    background: #11253d;
+    border-color: #254f82;
+    border-left-color: #4d94ff;
+  }
+  &[data-sponsor="电子猫 digitalcatscc"] {
+    background: #112e28;
+    border-color: #245449;
+    border-left-color: #4cbc9b;
+  }
+  h3, .sponsor-copy p::first-line { color: var(--ink); }
+  .sponsor-copy p, .sponsor-disclosure { color: var(--muted); }
+}
+
+@container (width < 20rem) {
+  [data-brand="pricememo"] .sponsor-card:is(.sponsor-banner,.sponsor-showcase,.sponsor-compact) .sponsor-identity {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 2px 6px;
+    .sponsor-logo { grid-row: 1 / 3; }
+    .sponsor-disclosure { justify-self: start; padding-block: 0; }
+  }
+}
+
+@media (min-width: 961px) {
+  [data-brand="pricememo"] .sponsor-card.sponsor-banner {
+    grid-template-columns: minmax(155px, 21%) minmax(0, 1fr) fit-content(25%);
+    gap: 20px;
+    padding-block: 16px;
+    .sponsor-identity { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 3px 10px; }
+    .sponsor-copy { grid-area: 1 / 2; }
+    .sponsor-cta { grid-area: 1 / 3; }
+  }
+}
+@media (max-width: 960px), (pointer: coarse) {
+  [data-brand="pricememo"] .sponsor-card:not(.sponsor-intake) .sponsor-cta {
+    min-height: 34px;
+    padding-block: 6px;
+    &::before { content: ""; position: absolute; inset: -5px 0; }
+  }
+}
+@media (max-width: 700px) {
+  [data-brand="pricememo"] {
+    .shop-submit-page { width: calc(100% - 32px); padding-block: 24px 12px; }
+    .shop-submit-intro .lede { font-size: .9375rem; margin-top: 8px; line-height: 1.6; }
+    .shop-submit-form { padding: 16px; }
+    .shop-submit-form .field { font-size: 1rem; }
+    .home-sponsors { margin-block: 24px; }
+    .sponsor-card:is(.sponsor-showcase, .sponsor-banner) {
+      gap: 8px;
+      padding: 14px;
+      .sponsor-name { font-size: .875rem; }
+      .sponsor-identity { gap: 6px; }
+      .sponsor-logo { width: 26px; height: 26px; border-radius: 7px; }
+      .sponsor-copy h3 { font-size: 1rem; }
+      .sponsor-cta { font-size: .75rem; padding-inline: 11px; }
+    }
+    .shop-submit-sponsor .sponsor-intake { padding: 16px; gap: 12px; }
+    .shop-submit-sponsor .sponsor-intake .sponsor-cta { justify-self: stretch; }
+  }
+}
+
+/* The hit area includes the clear space above and below the visible 32px button. */
+@container (max-width: 700px) {
+  [data-brand="pricememo"] :is(.catalog-kmdian-sponsor,.quote-detail-sponsor [data-placement="shop_submit"]) .sponsor-card .sponsor-cta {
+    align-self: center;
+    min-height: 44px;
+    padding: 6px 10px;
+    gap: 4px;
+    font-size: .8125rem;
+    font-weight: 550;
+    background: transparent;
+    color: var(--panel);
+    border-radius: 9px;
+    isolation: isolate;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 6px 0;
+      z-index: -1;
+      border-radius: inherit;
+      background: var(--ink);
+    }
+    svg { width: 12px; height: 12px; }
+    &:focus-visible { outline-offset: -3px; }
+  }
+}

@@ -540,6 +540,72 @@ def test_detail_description_and_robust_exclusions(
         assert result.delivery_type == expected_delivery, f"Delivery mismatch for '{title}': got {result.delivery_type}"
 
 
+@pytest.mark.parametrize(("title", "category", "description", "delivery"), [
+    ("PIX Plus成品号 未接马｜账号----密码----2FA未接马", "日抛plus", "发货形式：邮箱----密码----2FA", "semi_finished_account"),
+    ("【Upi渠道】Plus独享成品账号 | iCloud邮箱 | 质保首登", "Plus账号", "", "finished_account"),
+])
+def test_low_price_plus_keeps_plan_when_email_is_part_of_delivery(title, category, description, delivery):
+    result = classify_product(title, category, description, source_platform="ldxp", price="4.95")
+    assert result.slug == "chatgpt-plus"
+    assert result.delivery_type == delivery
+    assert result.is_comparable
+    assert "abnormal_low_price" in result.risk_flags
+
+
+def test_low_price_email_or_eligibility_alone_is_not_a_plus_subscription():
+    assert classify_product("ChatGPT Plus 注册专用邮箱", "邮箱", price=1.20).slug != "chatgpt-plus"
+    result = classify_product("ChatGPT Plus 成品号", "Plus账号", "仅发半价资格号，邮箱交付", price=4.95)
+    assert result.slug == "chatgpt-account"
+
+
+@pytest.mark.parametrize(("title", "delivery"), [
+    ("【gopay-Plus】独享成品号｜纯手工注册｜ic｜账密2FA｜未接🐎 | 主页接马低至0.04元/次| 质保首登|", "semi_finished_account"),
+    ("Plus独享账号|新注册的upi或pix|未接马|购物30分钟内质保|自己改2fa不售后|codex需要手机接🐎", "semi_finished_account"),
+    ("Plus成品号 pix渠道 带账密2fa 未接马 质保一小时内首登 5h", "semi_finished_account"),
+    ("【gopay-Plus】独享成品号｜纯手工注册｜ic｜账密2FA｜已接🐎 | 质保首登", "finished_account"),
+    ("Open Plus 账号，登录后可更换邮箱", "finished_account"),
+    ("GPT 已开通Plus 成品账号", "finished_account"),
+    ("ChatGPT Ｐｌｕｓ 日抛 未接马", "trial_account"),
+])
+@pytest.mark.parametrize("price", [4.60, 7.99, 8, 50, None])
+def test_plus_subscription_is_independent_of_price_and_login_method(title, delivery, price):
+    result = classify_product(title, "Plus成品号", "发货邮箱和密码，主页另有接码服务。取消订阅会降为 Free。", price=price)
+    assert result.slug == "chatgpt-plus"
+    assert result.delivery_type == delivery
+    assert result.is_comparable == (delivery != "trial_account")
+    assert ("abnormal_low_price" in result.risk_flags) == (price is not None and price < 8)
+
+
+@pytest.mark.parametrize(("title", "description", "expected"), [
+    ("ChatGPT Plus 成品号", "并非 Plus，只提供升级资格", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "仅发半价资格号，邮箱交付", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "未订阅，请自行开通 Plus", "chatgpt-account"),
+    ("ChatGPT Plus 成品号 未订阅", "", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "只提供手机接码", "chatgpt-access-service"),
+    ("ChatGPT Plus 成品号", "仅出售注册邮箱", "email-account"),
+    ("ChatGPT Plus 代接码服务", "", "chatgpt-access-service"),
+    ("ChatGPT Plus 成品号", "仅限首登，附赠半价资格号", "chatgpt-plus"),
+    ("ChatGPT Plus 成品号", "仅支持反代，没有账号密码", "chatgpt-plus"),
+])
+@pytest.mark.parametrize("price", [4.80, 39])
+def test_plus_explicit_delivery_qualifications(title, description, expected, price):
+    result = classify_product(title, "Plus成品号", description, price=price)
+    assert result.slug == expected
+    if "仅支持反代" in description:
+        assert result.delivery_type == "session_token"
+
+
+@pytest.mark.parametrize("title", ["网易云音乐 Plus 成品号", "京东PLUS 独享账号", "百度网盘 Plus 成品号", "iCloud邮箱 自动发货"])
+def test_another_brand_or_mailbox_cannot_become_a_paid_chatgpt_plan(title):
+    assert classify_product(title, "独享账号", "邮箱，支持升级", price=4.80).slug != "chatgpt-plus"
+
+
+@pytest.mark.parametrize("term", ["官方直充", "官方直冲", "官充", "卡充", "充值", "代充"])
+def test_explicit_plus_recharge_wins_over_a_store_service_category(term):
+    result = classify_product(f"Plus {term}", "G / Codex接码", price=4.60)
+    assert (result.slug, result.delivery_type) == ("chatgpt-plus", "subscription_recharge")
+
+
 def test_chatgpt_plus_low_price_safeguard():
     # Free helper / base account with plus in title demoted to account if price < 8
     res1 = classify_product("Plus底号 可升级", "账号", price=0.30)

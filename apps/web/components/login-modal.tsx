@@ -3,7 +3,7 @@ import { BRAND } from "@/lib/brands";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { X, EnvelopeSimple, Sparkle, LockKey } from "@phosphor-icons/react";
+import { X } from "@phosphor-icons/react";
 import type { AuthSessionState } from "@/lib/types";
 import {
   loginWithPassword,
@@ -92,7 +92,12 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   useEffect(() => {
     if (!isOpen || !mounted) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
+    return () => previouslyFocused?.focus?.();
+  }, [isOpen, mounted]);
 
+  useEffect(() => {
+    if (!isOpen || !mounted) return;
+    if (dialogRef.current?.contains(document.activeElement) && document.activeElement?.matches('[role="tab"]')) return;
     const focusTarget =
       step === "code"
         ? codeInputRef.current
@@ -100,6 +105,10 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
           ? newPasswordInputRef.current
           : emailInputRef.current;
     (focusTarget || dialogRef.current)?.focus?.();
+  }, [isOpen, mounted, step]);
+
+  useEffect(() => {
+    if (!isOpen || !mounted) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -128,9 +137,8 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      previouslyFocused?.focus?.();
     };
-  }, [closeModal, isOpen, mounted, step]);
+  }, [closeModal, isOpen, mounted]);
 
   const handleBackToEmail = useCallback(() => {
     // Reset before showing the email step so a late response from the previous
@@ -145,6 +153,10 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   }, []);
 
   const switchMode = useCallback((next: LoginMode) => {
+    requestGenerationRef.current += 1;
+    setLoading(false);
+    requestedEmailRef.current = "";
+    setCode("");
     setMode(next);
     setStep("email");
     setError(null);
@@ -312,11 +324,10 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
         aria-hidden="true"
       />
 
-      {/* Modal Dialog Card adhering to PriceMemo paper design system */}
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="relative w-full max-w-md my-auto rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 sm:p-8 shadow-2xl text-[color:var(--ink)] z-10 transition-all focus:outline-none"
+        className="site-dialog login-dialog relative w-full max-w-md my-auto rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 sm:p-8 shadow-2xl text-[color:var(--ink)] z-10 transition-all focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -328,57 +339,27 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
           <X size={18} weight="bold" />
         </button>
 
-        <div className="mb-6">
-          {step === "set-password" ? (
-            <>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-800 mb-3">
-                <LockKey size={13} weight="fill" />
-                <span>首次登录 · 账号安全</span>
-              </div>
-              <h2 id="login-dialog-title" className="text-xl sm:text-2xl font-bold tracking-tight text-[color:var(--ink)]">
-                设置登录密码
-              </h2>
-              <p className="text-xs sm:text-sm text-[color:var(--muted)] mt-1.5 leading-relaxed">
-                注册成功！设置登录密码后，下次可直接使用邮箱 + 密码快捷登录；也可以跳过，稍后在个人中心设置。
-              </p>
-            </>
-          ) : mode === "password" ? (
-            <>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-800 mb-3">
-                <LockKey size={13} weight="fill" />
-                <span>邮箱 + 密码快捷登录</span>
-              </div>
-              <h2 id="login-dialog-title" className="text-xl sm:text-2xl font-bold tracking-tight text-[color:var(--ink)]">
-                登录 {BRAND.name}
-              </h2>
-              <p className="text-xs sm:text-sm text-[color:var(--muted)] mt-1.5 leading-relaxed">
-                使用您在个人中心设置的登录密码快捷登录；忘记密码时可随时切换到验证码登录。
-              </p>
-            </>
-          ) : (
-            <>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-800 mb-3">
-                <Sparkle size={13} weight="fill" />
-                <span>邮箱安全免密登录</span>
-              </div>
-              <h2 id="login-dialog-title" className="text-xl sm:text-2xl font-bold tracking-tight text-[color:var(--ink)]">
-                登录 {BRAND.name}
-              </h2>
-              <p className="text-xs sm:text-sm text-[color:var(--muted)] mt-1.5 leading-relaxed">
-                输入邮箱获取 6 位动态验证码；登录后可设置降价提醒并绑定机器人接收实时价格变动。
-              </p>
-            </>
-          )}
+        <div className="mb-5">
+          <h2 id="login-dialog-title" className="pr-10 text-xl font-semibold tracking-tight sm:text-2xl">
+            {step === "set-password" ? "设置登录密码" : `登录 ${BRAND.name}`}
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-[color:var(--muted)]">
+            {step === "set-password"
+              ? "设置密码后，可以用邮箱和密码登录。你也可以稍后在个人中心设置。"
+              : mode === "password"
+                ? "输入邮箱和登录密码。忘记密码时可以改用验证码登录。"
+                : "输入邮箱获取 6 位验证码。登录后可以关注商品、设置降价提醒。"}
+          </p>
         </div>
 
         {error && (
-          <div className="mb-4 rounded-[9px] border border-[color:var(--danger)]/30 bg-[color:var(--danger-soft)] text-[color:var(--danger)] p-3 text-xs sm:text-sm">
+          <div role="alert" className="mb-4 rounded-[9px] border border-[color:var(--danger)]/30 bg-[color:var(--danger-soft)] text-[color:var(--danger)] p-3 text-xs sm:text-sm">
             {error}
           </div>
         )}
 
         {info && (
-          <div className="mb-4 rounded-[9px] border border-[color:var(--success)]/30 bg-[color:var(--success-soft)] text-[color:var(--success)] p-3 text-xs sm:text-sm">
+          <div role="status" className="mb-4 rounded-[9px] border border-[color:var(--success)]/30 bg-[color:var(--success-soft)] text-[color:var(--success)] p-3 text-xs sm:text-sm">
             {info}
           </div>
         )}
@@ -387,10 +368,11 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
           /* First-login password setup */
           <form onSubmit={handleSetPassword} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
+              <label htmlFor="login-new-password" className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
                 登录密码
               </label>
               <input
+                id="login-new-password"
                 ref={newPasswordInputRef}
                 type="password"
                 placeholder="8-64 位，需包含字母和数字"
@@ -403,10 +385,11 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
+              <label htmlFor="login-confirm-password" className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
                 确认密码
               </label>
               <input
+                id="login-confirm-password"
                 type="password"
                 placeholder="再次输入登录密码"
                 autoComplete="new-password"
@@ -441,11 +424,23 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
             <div
               role="tablist"
               aria-label="登录方式"
+              onKeyDown={event => {
+                if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+                event.preventDefault();
+                let next: LoginMode = mode === "code" ? "password" : "code";
+                if (event.key === "Home") next = "code";
+                if (event.key === "End") next = "password";
+                if (mode !== next) switchMode(next);
+                event.currentTarget.querySelector<HTMLButtonElement>(`#login-tab-${next}`)?.focus();
+              }}
               className="grid grid-cols-2 gap-1 rounded-xl border border-[color:var(--line-strong)] bg-[color:var(--subtle)] p-1 mb-5"
             >
               <button
                 type="button"
                 role="tab"
+                id="login-tab-code"
+                aria-controls="login-fields"
+                tabIndex={mode === "code" ? 0 : -1}
                 aria-selected={mode === "code"}
                 onClick={() => switchMode("code")}
                 className={`py-1.5 rounded-lg text-xs font-semibold transition ${
@@ -459,6 +454,9 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
               <button
                 type="button"
                 role="tab"
+                id="login-tab-password"
+                aria-controls="login-fields"
+                tabIndex={mode === "password" ? 0 : -1}
                 aria-selected={mode === "password"}
                 onClick={() => switchMode("password")}
                 className={`py-1.5 rounded-lg text-xs font-semibold transition ${
@@ -473,13 +471,15 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
 
             {mode === "code" ? (
               /* Email code login form (existing flow) */
-              <form onSubmit={step === "email" ? handleSendCode : handleVerify} className="space-y-4">
+              <form id="login-fields" role="tabpanel" aria-labelledby="login-tab-code" onSubmit={step === "email" ? handleSendCode : handleVerify} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
+                  <label htmlFor="login-email" className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
                     电子邮箱
                   </label>
                   <div className="relative">
                     <input
+                      id="login-email"
+                      autoComplete="email"
                       ref={emailInputRef}
                       type="email"
                       placeholder="name@example.com"
@@ -499,7 +499,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                 {step === "code" && (
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-xs font-semibold text-[color:var(--ink)]">
+                      <label htmlFor="login-code" className="text-xs font-semibold text-[color:var(--ink)]">
                         6 位动态验证码
                       </label>
                       <button
@@ -512,6 +512,9 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                       </button>
                     </div>
                     <input
+                      id="login-code"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       ref={codeInputRef}
                       type="text"
                       placeholder="123456"
@@ -554,12 +557,13 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
               </form>
             ) : (
               /* Password login form */
-              <form onSubmit={handlePasswordLogin} className="space-y-4">
+              <form id="login-fields" role="tabpanel" aria-labelledby="login-tab-password" onSubmit={handlePasswordLogin} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
+                  <label htmlFor="login-email" className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
                     电子邮箱
                   </label>
                   <input
+                    id="login-email"
                     ref={emailInputRef}
                     type="email"
                     placeholder="name@example.com"
@@ -571,10 +575,11 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
+                  <label htmlFor="login-password" className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
                     登录密码
                   </label>
                   <input
+                    id="login-password"
                     ref={passwordInputRef}
                     type="password"
                     placeholder="请输入登录密码"

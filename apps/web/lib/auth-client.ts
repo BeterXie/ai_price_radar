@@ -63,7 +63,7 @@ async function jsonFetch<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export async function fetchAuthMe(): Promise<AuthSessionState> {
-  return jsonFetch<AuthSessionState>("/api/v1/auth/me");
+  return jsonFetch<AuthSessionState>("/api/v1/auth/me", { signal: AbortSignal.timeout(10000) });
 }
 
 export async function requestEmailLoginCode(email: string): Promise<{ success: boolean; retry_after: number; message: string }> {
@@ -214,8 +214,12 @@ export interface UserSubscriptionListResponse {
   bot_bound: boolean;
 }
 
-export async function fetchUserSubscriptions(): Promise<UserSubscriptionListResponse> {
-  const data = await jsonFetch<UserSubscriptionListResponse>("/api/v1/user/subscriptions");
+function subscriptionOptions(expectedUserId?: number): RequestInit {
+  return { headers: expectedUserHeaders(expectedUserId), signal: AbortSignal.timeout(10000) };
+}
+
+export async function fetchUserSubscriptions(expectedUserId?: number): Promise<UserSubscriptionListResponse> {
+  const data = await jsonFetch<UserSubscriptionListResponse>("/api/v1/user/subscriptions", subscriptionOptions(expectedUserId));
   const bySlug = new Map<string, UserSubscriptionItem>();
   for (const item of data.items) {
     const slug = canonicalProductSlug(item.product_slug);
@@ -227,6 +231,7 @@ export async function fetchUserSubscriptions(): Promise<UserSubscriptionListResp
 
 export interface UserSubscriptionSaveInput {
   product_slug: string;
+  create_only?: boolean;
   target_price?: string | null;
   notify_email?: boolean;
   notify_bot?: boolean;
@@ -241,8 +246,9 @@ export interface UserSubscriptionSaveInput {
  * change one field should call {@link updateUserSubscription}, which merges the
  * current values first.
  */
-export async function saveUserSubscription(payload: UserSubscriptionSaveInput): Promise<UserSubscriptionItem> {
+export async function saveUserSubscription(payload: UserSubscriptionSaveInput, expectedUserId?: number): Promise<UserSubscriptionItem> {
   return jsonFetch<UserSubscriptionItem>("/api/v1/user/subscriptions", {
+    ...subscriptionOptions(expectedUserId),
     method: "POST",
     body: JSON.stringify({ ...payload, product_slug: canonicalProductSlug(payload.product_slug) }),
   });
@@ -250,16 +256,19 @@ export async function saveUserSubscription(payload: UserSubscriptionSaveInput): 
 
 export async function updateUserSubscription(
   productSlug: string,
-  changes: Omit<UserSubscriptionSaveInput, "product_slug">
+  changes: Omit<UserSubscriptionSaveInput, "product_slug" | "create_only">,
+  expectedUserId?: number,
 ): Promise<UserSubscriptionItem> {
   return jsonFetch<UserSubscriptionItem>(`/api/v1/user/subscriptions/${encodeURIComponent(canonicalProductSlug(productSlug))}`, {
+    ...subscriptionOptions(expectedUserId),
     method: "PATCH",
     body: JSON.stringify(changes),
   });
 }
 
-export async function deleteUserSubscription(slug: string): Promise<{ success: boolean }> {
+export async function deleteUserSubscription(slug: string, expectedUserId?: number): Promise<{ success: boolean }> {
   return jsonFetch<{ success: boolean }>(`/api/v1/user/subscriptions/${encodeURIComponent(canonicalProductSlug(slug))}`, {
+    ...subscriptionOptions(expectedUserId),
     method: "DELETE",
   });
 }

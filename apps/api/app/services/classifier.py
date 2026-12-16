@@ -91,7 +91,7 @@ CHATGPT_FREE_MARKERS = [
 CHATGPT_NON_PRODUCT_MARKERS = ["镜像站", "教程", "使用指南", "购买指南", "攻略", "授权神器", "自动化授权"]
 CHATGPT_AMBIGUOUS_CREDIT_MARKERS = ["刀额度", "美元额度"]
 IMPLICIT_CHATGPT_MARKERS = ["成品", "半成品", "首登", "卡充", "官充"]
-NON_TARGET_PLUS_MARKERS = ["百度", "网盘", "小红书", "加速器", "梯子", "夸克", "迅雷", "youtube", "netflix", "spotify", "office", "wps"]
+NON_TARGET_PLUS_MARKERS = ["百度", "网盘", "小红书", "加速器", "梯子", "夸克", "迅雷", "网易云音乐", "京东plus", "京东 plus", "youtube", "netflix", "spotify", "office", "wps"]
 PLATFORM_16688 = "16688"
 RELAY_MARKERS = ["中转", "反代", "sub2api", "倍率", "分组"]
 SHARED_POOL_MARKERS = ["号池", "共享池", "共享号", "拼车池", "拼车", "共享账号", "多人共享", "车位", "车号"]
@@ -764,6 +764,7 @@ def _chatgpt_tier_core(text: str) -> str | None:
 
     # Free accounts or upgrade helper底号 or link tools must not be classified into Plus/Pro
     free_check_text = UPGRADE_CREDIT_RE.sub(" ", _strip_attached_eligibility(text))
+    free_check_text = re.sub(r"已(?:经)?开通(?=\s*plus)", "", free_check_text)
     if _contains(free_check_text, CHATGPT_FREE_MARKERS) or _contains(free_check_text, [
         "可升级", "开plus专用", "开通plus专用", "开通plus必备", "提链", "提炼", "支付链接", "直卡支付链接",
         "自行开通plus", "开通plus"
@@ -1302,6 +1303,46 @@ def _classify_identity_raw(
     return None, False
 
 
+def _plus_identity(title: str, category: str, description: str) -> str:
+    """Refine only a recognized Plus plan. Price alone cannot identify an account."""
+    title = normalize_title(title)
+    category = normalize_title(category)
+    description = normalize_title(html.unescape(re.sub(r"<[^>]+>", " ", description)))
+    evidence = _strip_attached_eligibility(f"{title} {description}")
+    # Explicit exclusions describe what is delivered. A warning about losing a
+    # subscription, the email used to log in, or a link to another item doesn't.
+    if re.search(
+        r"(?:不含|不包含|并非|不是|未开通|未订阅|未升级|没有开通|没有订阅|不带)\s*(?:(?:chatgpt|gpt|openai)\s*)?plus"
+        r"|(?:^|[\s，,。；;｜【（])(?:未订阅|未开通|无订阅|不含会员)(?:$|[\s，,。；;｜】）])"
+        r"|plus\s*(?:尚未|未)(?:开通|订阅|激活)"
+        r"|(?:仅|只)(?:出售|售|发|提供|交付)?\s*(?:半价|试用|升级|注册|优惠)?(?:资格号?|底号|白号|普号|免费账号)"
+        r"|(?:仅|只)(?:出售|售|发|提供|交付)?\s*(?:chatgpt\s*)?free\s*(?:账号|号)"
+        r"|(?:需|请|要)?自行(?:升级|开通|订阅)\s*plus",
+        evidence,
+    ):
+        return "chatgpt-account"
+    if re.search(r"(?:仅|只)(?:出售|售|发|提供|交付)\s*(?:注册)?邮箱(?:$|[\s，,。；;｜])|(?:注册|升级)专用邮箱", evidence):
+        return "email-account"
+    if re.search(r"(?:仅|只)(?:出售|售|发|提供|交付)\s*(?:短信|手机)?接[码马🐎]", evidence):
+        return "chatgpt-access-service"
+    if _contains(title, ["提链", "提炼", "支付链接", "实卡号码", "无限接马", "无限接码", "纯接码", "代接码", "代接马"]):
+        return "chatgpt-access-service"
+
+    account = _contains(title, [
+        "成品", "独享", "账号", "帐号", "账密", "已开通", "已订阅", "带会员",
+        "订阅号", "月卡", "日抛", "周抛", "直充", "直冲", "代充", "充值", "卡充", "官充",
+    ])
+    if _is_chatgpt_service(title) and not account:
+        return "chatgpt-access-service"
+    if _contains(title, CHATGPT_PLUS_MARKERS) and account:
+        return "chatgpt-plus"
+    if _contains(title, ["底号", "升级专用", "开plus", "开通plus"]) or _contains(category, ["free", "普号", "白号"]):
+        return "chatgpt-account"
+    if not _contains(title, CHATGPT_PRODUCT_MARKERS) and _is_chatgpt_service(f"{category} {description}"):
+        return "chatgpt-access-service"
+    return "chatgpt-plus"
+
+
 def classify_product(
     title: str,
     category: str = "",
@@ -1319,25 +1360,14 @@ def classify_product(
         normalize_title(description),
         source_platform,
     )
-    if slug == "chatgpt-plus" and price is not None:
-        try:
-            p_val = float(price)
-            if 0 < p_val < 8.00:
-                if (
-                    _contains(detail_text, CHATGPT_FREE_MARKERS)
-                    or _contains(category, ["free", "普号", "白号"])
-                    or _contains(detail_text, ["底号", "好底号", "未绑卡", "升级", "开plus", "开通plus", "邮箱"])
-                ):
-                    slug = "chatgpt-account"
-                elif _is_chatgpt_service(normalize_title(title)) or (
-                    not _contains(normalize_title(title), ["成品", "账号", "独享", "反代", "带rt", "cpa", "日抛", "已接马", "已接码", "已接🐎", "未接马", "未接码"])
-                    and _is_chatgpt_service(detail_text)
-                ):
-                    slug = "chatgpt-access-service"
-                else:
+    if slug == "chatgpt-plus":
+        slug = _plus_identity(title, category, description)
+        if slug == "chatgpt-plus" and price is not None:
+            try:
+                if 0 < float(price) < 8.00:
                     risks.append("abnormal_low_price")
-        except (ValueError, TypeError):
-            pass
+            except (ValueError, TypeError):
+                pass
     if slug not in {"chatgpt-k12", "chatgpt-business", "chatgpt-edu", "claude-team", "cursor-business"}:
         tags = [tag for tag in tags if tag not in {"Team", "Business", "K12", "邀请", "母号", "子号"}]
     confidence = 88 if specific_match else 68 if slug else 0

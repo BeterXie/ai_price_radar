@@ -96,8 +96,24 @@ export async function getProducts(query = ""): Promise<CatalogResponse> {
     if (snapshotData && snapshotData.items.length > 0 && snapshotData.items.every((item) => canonicalProductSlug(item.slug) === item.slug)) {
       return { ...snapshotData, items: snapshotData.items.map(normalizeProductIdentity) };
     }
+    if (clean === "sort=quality") query = "sort=quality&limit=100";
   }
   const data = await apiFetch<CatalogResponse>(`/api/v1/products${query ? `?${query}` : ""}`, 1, { next: { revalidate: 30 } });
+  if (clean === "sort=quality" && data.items.length < data.total && data.items.length > 0) {
+    const items = [...data.items];
+    while (items.length < data.total) {
+      const page = new URLSearchParams({ sort: "quality", limit: "100", offset: String(items.length) });
+      if (data.snapshot_id) page.set("snapshot", String(data.snapshot_id));
+      const more = await getProducts(page.toString());
+      if (!more.items.length || more.snapshot_id !== data.snapshot_id) break;
+      items.push(...more.items);
+      data.offer_count += more.offer_count;
+      data.in_stock_count += more.in_stock_count;
+      data.comparable_offer_count += more.comparable_offer_count;
+      data.trusted_offer_count += more.trusted_offer_count;
+    }
+    return { ...data, items: items.map(normalizeProductIdentity) };
+  }
   return { ...data, items: data.items.map(normalizeProductIdentity) };
 }
 

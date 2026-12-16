@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight } from "@phosphor-icons/react/ssr";
+import { CaretRight, SquaresFour } from "@phosphor-icons/react/ssr";
 import { SponsorShowcase } from "@/components/sponsor-showcase";
 import { SearchBox } from "@/components/search-box";
-import { ProductCard } from "@/components/product-card";
-import { PlatformIcon } from "@/components/platform-icon";
+import { CurrentQuotes, PriceSpotlight } from "@/components/home-quotes";
+import { AppMark, PlatformIcon } from "@/components/platform-icon";
 import { getProducts } from "@/lib/api";
 import { productDisplayName } from "@/lib/product-identity";
-import { PRODUCT_CATEGORIES, brandCatalogPath, isAuxiliaryCategory } from "@/lib/catalog";
+import { BRAND_TABS, AUXILIARY_CATEGORIES, brandCatalogPath } from "@/lib/catalog";
 import { exactTime, relativeTime } from "@/lib/format";
 import { SITE_URL } from "@/lib/site";
 import { BRAND, IS_PRIMARY_SITE } from "@/lib/brands";
@@ -39,43 +39,58 @@ export const metadata: Metadata = {
 export default async function HomePage() {
   if (!IS_PRIMARY_SITE) return <StandaloneBrandHome />;
   const data = await getProducts("sort=quality");
-  const products = data.items.slice(0, 6);
+  const products = data.items.map(({ slug, brand, display_name, subtitle, price_currency, lowest_price, source_count, in_stock_count, last_updated_at }) => ({
+    slug, brand, display_name: productDisplayName(slug, display_name), subtitle, price_currency,
+    lowest_price, source_count, in_stock_count, last_updated_at,
+  }));
+  const now = Date.now();
 
   return (
     <main id="main-content" className="home-page">
-      <section className="home-search-stage shell" aria-labelledby="home-title">
-        <h1 id="home-title">AI 订阅比价</h1>
-        <div className="home-search"><SearchBox /></div>
-        <p className="home-snapshot">
-          <span><strong>{data.offer_count.toLocaleString("zh-CN")}</strong> 条报价</span>
-          <span><strong>{data.in_stock_count.toLocaleString("zh-CN")}</strong> 条有货</span>
-          <time dateTime={data.snapshot_at || undefined} title={exactTime(data.snapshot_at)}>
-            {data.snapshot_at ? `${relativeTime(data.snapshot_at)}更新` : "暂无更新时间"}
-          </time>
-        </p>
-      </section>
-
-      <nav className="home-brands shell" aria-label="按品牌或商品查看报价">
-        {PRODUCT_CATEGORIES.map((brand) => (
-          <Link key={brand} prefetch={false} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined}>
-            <PlatformIcon platform={brand} size={26} />
-            <span>{brand}</span>
-          </Link>
-        ))}
-      </nav>
-
-      <section className="home-quotes shell" aria-labelledby="home-quotes-title">
-        <div className="home-section-heading">
-          <h2 id="home-quotes-title">当前报价</h2>
-          <Link href="/products" className="text-action">全部报价 <ArrowRight size={18} aria-hidden="true" /></Link>
+      <header className="home-toolbar shell">
+        <div>
+          <h1>AI 订阅比价</h1>
+          <p className="home-snapshot">
+            <span>{data.offer_count.toLocaleString("zh-CN")} 条报价</span>
+            <span>{data.in_stock_count.toLocaleString("zh-CN")} 条有货</span>
+            <time dateTime={data.snapshot_at || undefined} title={exactTime(data.snapshot_at)}>
+              {data.snapshot_at ? `${relativeTime(data.snapshot_at, now)}更新` : "暂无更新时间"}
+            </time>
+          </p>
         </div>
-        {products.length ? (
-          <div className="home-product-list">
-            <div className="home-product-columns" aria-hidden="true">
-              <span>商品</span><span>有货报价</span><span>更新</span><span>有货观测价</span><span />
+        <SearchBox placeholder="搜索商品、品牌或店铺" mobilePlaceholder="搜索商品或店铺" suggestions={products.map(p => ({ name: p.display_name, slug: p.slug, brand: p.brand }))} />
+      </header>
+
+      <div className="home-overview shell">
+        <PriceSpotlight products={products} />
+        <nav className="home-brands" aria-label="按品牌或商品查看报价">
+          <div className="home-brands-heading">
+            <h2>按品牌浏览</h2>
+            <button type="button" popoverTarget="home-categories" className="text-action">
+              更多分类<SquaresFour size={17} aria-hidden="true" />
+            </button>
+            <div id="home-categories" popover="auto" aria-label="更多分类">
+              {AUXILIARY_CATEGORIES.map(brand => (
+                <Link key={brand} prefetch={false} href={brandCatalogPath(brand)} rel="nofollow">
+                  <PlatformIcon platform={brand} size={20} />{brand}
+                </Link>
+              ))}
             </div>
-            {products.map((product) => <ProductCard key={product.slug} product={{ ...product, display_name: productDisplayName(product.slug, product.display_name) }} />)}
           </div>
+          <div className="home-brands-grid">
+            {BRAND_TABS.map(brand => (
+              <Link key={brand} href={brandCatalogPath(brand)} prefetch={false}>
+                <AppMark platform={brand} />
+                <span>{brand}</span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+      </div>
+
+      <section className="home-quotes shell" aria-label="当前报价">
+        {products.length ? (
+          <CurrentQuotes products={products} now={now} />
         ) : (
           <div className="empty-state">
             <p>暂无公开报价</p>
@@ -96,7 +111,7 @@ export default async function HomePage() {
           { href: "/guides/buying-checklist", title: "购买前检查" },
           { href: "/methodology", title: "数据方法" },
         ].map(({ href, title }) => (
-          <Link href={href} key={href}><span>{title}</span><ArrowUpRight size={18} aria-hidden="true" /></Link>
+          <Link href={href} key={href}><span>{title}</span><CaretRight size={16} aria-hidden="true" /></Link>
         ))}
       </nav>
     </main>

@@ -57,7 +57,7 @@ export function MobileTabBarContent({
             className="mobile-tab-item"
           >
             <span className="mobile-tab-icon">
-              <Icon size={20} weight={isActive ? "fill" : "regular"} aria-hidden="true" />
+              <Icon size={20} weight={isActive ? "bold" : "regular"} aria-hidden="true" />
               {tab.id === "account" && authenticated ? (
                 <span className="mobile-tab-auth-dot" aria-hidden="true" />
               ) : null}

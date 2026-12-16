@@ -11,20 +11,30 @@ export function linePath(
   min: number,
   max: number,
   height: number,
+  area = false,
 ) {
   const span = max - min;
   let path = "";
   let drawing = false;
+  let start = 0;
+  let end = 0;
+  function closeArea() {
+    if (drawing && area) path += ` L${end.toFixed(2)} ${height} L${start.toFixed(2)} ${height} Z`;
+  }
   values.forEach((value, index) => {
     if (value === null) {
+      closeArea();
       drawing = false;
       return;
     }
     const x = xPositions[index] ?? 0;
+    if (!drawing) start = x;
+    end = x;
     const y = span === 0 ? height / 2 : height - ((value - min) / span) * height;
     path += `${drawing ? " L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
     drawing = true;
   });
+  closeArea();
   return path;
 }
 
@@ -70,23 +80,23 @@ export function PriceHistory({ points }: { points: PriceTrendPoint[] }) {
   const positiveGaps = xPositions.slice(1).map((value, index) => value - xPositions[index]).filter((value) => value > 0);
   const barWidth = Math.max(2, Math.min(18, (positiveGaps.length ? Math.min(...positiveGaps) : width) * 0.6));
   const observedDaySpan = Math.max(1, Math.floor(timestampSpan / 86_400_000) + 1);
-  const firstDate = new Date(recent[0].bucket_at).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
-  const lastDate = new Date(recent.at(-1)!.bucket_at).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
+  const firstDate = new Date(recent[0].bucket_at).toLocaleDateString("zh-CN", { timeZone: "UTC", month: "short", day: "numeric" });
+  const lastDate = new Date(recent.at(-1)!.bucket_at).toLocaleDateString("zh-CN", { timeZone: "UTC", month: "short", day: "numeric" });
   const lastLowest = [...lowest].reverse().find((value): value is number => value !== null);
   const lastMedian = [...medians].reverse().find((value): value is number => value !== null);
 
   return (
-    <figure className="rounded-[9px] border hairline bg-[color:var(--panel)] p-5">
+    <figure className="rounded-[18px] border hairline bg-[color:var(--panel)] p-5">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap gap-4">
           <span className="flex items-center gap-2"><span className="h-0.5 w-5 bg-[color:var(--info)]" />近期有货观测价 {lastLowest === undefined ? "暂无" : formatPrice(lastLowest, currency)}</span>
           <span className="flex items-center gap-2"><span className="h-0.5 w-5 border-t-2 border-dashed border-[color:var(--line-strong)]" />常见观测价 {lastMedian === undefined ? "暂无" : formatPrice(lastMedian, currency)}</span>
           <span className="flex items-center gap-2"><span className="h-3 w-3 bg-[color:var(--accent)]" />有货观测</span>
         </div>
-        <span className="text-black/40">近 {observedDaySpan} 天内 {recent.length} 个观测日</span>
+        <span className="text-[color:var(--muted)]">近 {observedDaySpan} 天内 {recent.length} 个观测日</span>
       </div>
       <div className="relative overflow-hidden" aria-label={`价格趋势，范围 ${formatPrice(min, currency)} 至 ${formatPrice(max, currency)}`}>
-        <svg viewBox={`0 0 ${width} ${height + 40}`} role="img" className="h-auto w-full" preserveAspectRatio="none">
+        <svg viewBox={`0 0 ${width} ${height + 40}`} role="img" className="h-48 w-full" preserveAspectRatio="none">
           {[0, 0.5, 1].map((ratio) => <line key={ratio} x1="0" x2={width} y1={ratio * height} y2={ratio * height} stroke="currentColor" opacity="0.08" />)}
           {recent.map((point, index) => {
             if (stockValues[index] === 0) return null;

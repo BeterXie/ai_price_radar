@@ -167,7 +167,15 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
       const delayMs = nextPrompt === "community" ? 25_000 : nextPrompt === "support" ? 60_000 : 45_000;
       let retryTimer: number | undefined;
       const showWhenAvailable = () => {
-        if (tryAcquireGlobalOverlay(OVERLAY_OWNER)) {
+        try {
+          const until = { community: storageKeys.communityUntil, support: storageKeys.supportUntil, github: storageKeys.githubUntil };
+          if (sessionStorage.getItem(storageKeys.sessionPromptShown)
+            || Date.now() - storedNumber(localStorage, storageKeys.lastPromptAt) < 7 * DAY
+            || Date.now() < storedNumber(localStorage, until[nextPrompt])) return;
+        } catch {
+          return;
+        }
+        if (!document.querySelector('dialog[open], [aria-modal="true"]') && tryAcquireGlobalOverlay(OVERLAY_OWNER)) {
           rememberPrompt();
           setPrompt(nextPrompt);
         } else {
@@ -238,12 +246,12 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                 ? "开源项目提示"
                 : "支持作者提示"
           }
-          className="floating-above-tabbar-high fixed inset-x-4 bottom-20 z-40 rounded-[18px] border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-5 shadow-[0_20px_50px_rgba(18,19,15,.18)] md:right-auto md:bottom-8 md:left-8 md:w-[420px]"
+          className="community-prompt floating-above-tabbar-high fixed inset-x-4 bottom-20 z-40 md:right-auto md:bottom-8 md:left-8 md:w-[420px]"
         >
           <div className="flex items-start gap-4">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-[color:var(--ink)] text-white">
+            <div className="community-icon">
               {prompt === "community" ? (
-                <UsersThree size={24} weight="bold" className="text-amber-400" />
+                <UsersThree size={23} weight="bold" />
               ) : prompt === "github" ? (
                 <GithubLogo size={23} weight="fill" />
               ) : (
@@ -263,26 +271,26 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                   type="button"
                   onClick={() => dismissPrompt(prompt, prompt === "community" ? 14 : prompt === "github" ? 14 : 30)}
                   aria-label="关闭提示"
-                  className="tactile grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border hairline"
+                  className="tactile community-close"
                 >
                   <X size={18} />
                 </button>
               </div>
-              <p className="mt-2 text-sm leading-6 text-black/60">
+              <p className="mt-2 text-sm leading-6 text-[color:var(--muted)]">
                 {prompt === "community"
                   ? communityDesc
                   : prompt === "github"
                     ? "AI Price Memory 已在 GitHub 开源。欢迎查看代码、提交建议，顺手点个 Star。"
                     : "开发、服务器和数据维护需要持续投入。你可以自愿请作者喝杯咖啡。"}
               </p>
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="community-actions">
                 {prompt === "community" ? (
                   <a
                     href={communityGroupUrl}
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => dismissPrompt("community", 14)}
-                    className="tactile inline-flex items-center justify-center rounded-[10px] bg-[color:var(--ink)] px-4 py-2.5 text-sm font-medium !text-white shadow-sm hover:opacity-90 active:scale-95"
+                    className="button-primary tactile"
                   >
                     {communityBtnText}
                   </a>
@@ -292,7 +300,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => dismissPrompt("github", 30)}
-                    className="tactile inline-flex items-center justify-center rounded-[10px] bg-[color:var(--ink)] px-4 py-2.5 text-sm font-medium !text-white shadow-sm hover:opacity-90 active:scale-95"
+                    className="button-primary tactile"
                   >
                     去 GitHub 点 Star
                   </a>
@@ -300,7 +308,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                   <button
                     type="button"
                     onClick={openSupport}
-                    className="tactile inline-flex items-center justify-center rounded-[10px] bg-[color:var(--ink)] px-4 py-2.5 text-sm font-medium !text-white shadow-sm hover:opacity-90 active:scale-95"
+                    className="button-primary tactile"
                   >
                     支持作者
                   </button>
@@ -308,7 +316,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                 <button
                   type="button"
                   onClick={() => dismissPrompt(prompt, prompt === "community" ? 14 : prompt === "github" ? 14 : 30)}
-                  className="tactile rounded-[10px] border border-[color:var(--line-strong)] px-4 py-2.5 text-sm"
+                  className="button-secondary tactile"
                 >
                   稍后再说
                 </button>
@@ -336,11 +344,11 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
           >
             <header className="flex items-start justify-between gap-4 border-b hairline p-5 sm:p-6">
               <div>
-                <div className="flex items-center gap-2 text-sm font-medium text-black/55">
+                <div className="flex items-center gap-2 text-sm font-medium text-[color:var(--muted)]">
                   <Heart size={18} weight="fill" />支持 AI Price Memory
                 </div>
                 <h2 id="support-dialog-title" className="mt-2 text-2xl font-semibold tracking-[-.04em]">请作者喝杯咖啡</h2>
-                <p id="support-dialog-description" className="mt-2 max-w-lg text-sm leading-6 text-black/60">
+                <p id="support-dialog-description" className="mt-2 max-w-lg text-sm leading-6 text-[color:var(--muted)]">
                   完全自愿，不影响任何功能使用。请核对支付页面信息，金额由你决定。
                 </p>
               </div>
@@ -367,7 +375,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                       aria-pressed={activeMethod.id === method.id}
                       className={`tactile rounded-[10px] border px-4 py-3 text-left text-sm font-medium ${
                         activeMethod.id === method.id
-                          ? "border-[color:var(--ink)] bg-[color:var(--ink)] text-white"
+                          ? "border-[color:var(--ink)] bg-[color:var(--ink)] text-[color:var(--panel)]"
                           : "hairline bg-[color:var(--panel)] text-[color:var(--ink)]"
                       }`}
                     >
@@ -376,7 +384,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                   ))}
                 </div>
                 <div className="mt-5 rounded-[10px] border hairline bg-[color:var(--panel)] p-4 text-sm leading-6">
-                  <p className="text-black/55">支付前请核对支付页面信息。本站不会记录你的支付信息。</p>
+                  <p className="text-[color:var(--muted)]">支付前请核对支付页面信息。本站不会记录你的支付信息。</p>
                 </div>
               </div>
 
@@ -389,7 +397,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                   className="aspect-square w-full max-w-[228px] object-contain"
                 />
                 <p className="mt-3 text-sm font-medium">使用{activeMethod.label}扫码</p>
-                <p className="mt-1 text-xs leading-5 text-black/50">不预设金额，谢谢你的支持。</p>
+                <p className="mt-1 text-xs leading-5 text-[color:var(--muted)]">不预设金额，谢谢你的支持。</p>
               </div>
             </div>
           </section>

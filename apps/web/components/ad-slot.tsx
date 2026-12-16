@@ -27,7 +27,7 @@ export async function AdSlot({
   const { items } = await getAdSlots(placement, limit);
   if (items.length === 0) return null;
   return (
-    <aside className={`pm-placement pm-placement-${variant} ${className}`.trim()} aria-label="赞助内容" data-placement={placement}>
+    <aside id={placement === "shop_submit" ? "shop-submit-sponsor" : undefined} className={`pm-placement pm-placement-${variant} ${className}`.trim()} aria-label="赞助内容" data-placement={placement}>
       {items.map((item, index) => (
         variant === "intake" ? <SponsorCard key={item.id} item={item} variant="intake" /> :
           variant === "sponsor" ? <SponsorCard key={item.id} item={item} variant="banner" primary={index === 0} /> : <AdCard key={item.id} item={item} variant={variant} />

@@ -1,5 +1,5 @@
 export const SORT_OPTIONS = [
-  { value: "", label: "默认低价", searchLabel: "相关优先" },
+  { value: "", label: "有货优先", searchLabel: "相关优先" },
   { value: "price_asc", label: "价格从低到高" },
   { value: "price_desc", label: "价格从高到低" },
   { value: "updated", label: "最新更新" },

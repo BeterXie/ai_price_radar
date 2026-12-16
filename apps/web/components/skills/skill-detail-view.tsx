@@ -8,12 +8,8 @@ import {
   Check,
   Copy,
   Eye,
-  Fire,
   GithubLogo,
-  Sparkle,
   Star,
-  Sword,
-  TerminalWindow,
 } from "@phosphor-icons/react";
 import type { CommunitySkillDetail } from "@/lib/types";
 import { recordSkillCopy } from "@/lib/skill-events";
@@ -24,29 +20,7 @@ import { MarkdownView } from "@/components/skills/markdown-view";
 import { DemoIframe } from "@/components/skills/demo-iframe";
 import { safeExternalHttpsUrl, safeInternalDemoPath } from "@/lib/safe-url";
 import { SharePageButton } from "@/components/share-page-button";
-
-const KIND_META: Record<string, { label: string; icon: typeof Fire; badgeClass: string }> = {
-  benchmark: {
-    label: "降智体检",
-    icon: Fire,
-    badgeClass: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
-  },
-  pk: {
-    label: "模型PK",
-    icon: Sword,
-    badgeClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-  },
-  skill: {
-    label: "实用技能",
-    icon: Sparkle,
-    badgeClass: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
-  },
-  article: {
-    label: "经验博文",
-    icon: TerminalWindow,
-    badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-  },
-};
+import { SkillKind } from "./skill-kind";
 
 export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
   const [copiedCmd, setCopiedCmd] = useState(false);
@@ -61,8 +35,6 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
       .then((value) => { if (viewedSlug.current === skill.slug && value) setCounts(value); }).catch(() => {});
   }, [skill.slug]);
 
-  const meta = KIND_META[skill.kind] || KIND_META.skill;
-  const IconComponent = meta.icon;
   const repoUrl = safeExternalHttpsUrl(skill.repo_url);
   const authorUrl = safeExternalHttpsUrl(skill.author_url);
   const demoUrl = safeInternalDemoPath(skill.demo_url);
@@ -88,9 +60,9 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
   };
 
   return (
-    <article className="shell py-8">
+    <article className="shell skill-detail" data-demo={skill.demo_type === "none" ? undefined : skill.demo_type}>
       {/* Breadcrumb & Top Bar */}
-      <div className="flex items-center justify-between gap-4 border-b border-[color:var(--line)] pb-4 text-xs">
+      <div className="skill-detail-toolbar">
         {/* Keep the escape route independent of a stalled client navigation. */}
         <a
           href="/skills"
@@ -106,10 +78,7 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
       {/* Main Header */}
       <header className="mt-6">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${meta.badgeClass}`}>
-            <IconComponent size={14} weight="fill" />
-            {meta.label}
-          </span>
+          <SkillKind kind={skill.kind} />
 
           {skill.stars_count > 0 ? (
             <span className="inline-flex items-center gap-1 rounded-md border border-[color:var(--line)] bg-[color:var(--card)] px-2.5 py-1 text-xs font-semibold text-[color:var(--muted)]">
@@ -143,10 +112,10 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
         ) : null}
 
         {/* Metadata Row */}
-        <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-[color:var(--muted)]">
+        <div className="skill-byline">
           {skill.author_name ? (
             <div>
-              原作者:{" "}
+              作者{" "}
               {authorUrl ? (
                 <a
                   href={authorUrl}
@@ -173,7 +142,7 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
           </div>
 
           <div>
-            适用模型:{" "}
+            适用模型{" "}
             {skill.target_models?.length ? (
               <span className="font-medium text-[color:var(--foreground)]">
                 {skill.target_models.join(" / ")}
@@ -182,8 +151,8 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
               "通用"
             )}
           </div>
-          <time dateTime={skill.created_at}>发布：{skill.created_at.slice(0, 10)}</time>
-          <time dateTime={skill.updated_at}>更新：{skill.updated_at.slice(0, 10)}</time>
+          <time dateTime={skill.created_at}>发布 {skill.created_at.slice(0, 10)}</time>
+          {skill.updated_at.slice(0, 10) !== skill.created_at.slice(0, 10) && <time dateTime={skill.updated_at}>更新 {skill.updated_at.slice(0, 10)}</time>}
         </div>
       </header>
 
@@ -191,7 +160,7 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
       {skill.install_command ? (
         <div className="mt-6 overflow-hidden rounded-xl border border-[color:var(--line-strong)] bg-neutral-900 text-neutral-100 p-4 font-mono text-xs sm:text-sm">
           <div className="flex items-center justify-between text-neutral-400 text-xs mb-2">
-            <span>一键安装命令 (终端执行)</span>
+            <span>安装命令</span>
             <button
               type="button"
               onClick={handleCopyInstall}
@@ -210,7 +179,7 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
       {skill.prompt_template && skill.demo_type !== "pelican_arena" ? (
         <div className="mt-6 rounded-xl border border-dashed border-[color:var(--brand-line)] bg-[color:var(--brand-soft)]/40 p-4 text-xs sm:text-sm">
           <div className="flex items-center justify-between text-[color:var(--brand-strong)] font-semibold mb-1.5">
-            <span>测试 Prompt：</span>
+            <span>测试提示词</span>
             <button
               type="button"
               onClick={handleCopyPrompt}
@@ -264,23 +233,23 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
       ) : null}
 
       {/* Markdown Body Content */}
-      <div className={skill.demo_type === "pelican_astra_comparison" ? "mt-8 pelican-article-body" : "mt-8"}>
-        <MarkdownView content={skill.content_markdown} />
+      <div className={skill.demo_type === "pelican_astra_comparison" ? "article-body pelican-article-body" : "article-body"}>
+        <MarkdownView content={skill.content_markdown} pageTitle={skill.title} />
       </div>
 
       {/* Conversion Banner: Related Product */}
       {skill.related_product ? (
-        <div className="mt-12 rounded-2xl border border-[color:var(--brand-line)] bg-[color:var(--brand-soft)]/50 p-6 shadow-sm">
+        <div className="skill-related">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <span className="inline-block rounded-full bg-[color:var(--brand-strong)]/10 px-2.5 py-0.5 text-xs font-bold text-[color:var(--brand-strong)]">
-                满血体验推荐
+                相关订阅
               </span>
               <h3 className="mt-2 text-lg font-bold text-[color:var(--foreground)] sm:text-xl">
-                想要获得满血无降智体验或运行该技能？
+                {skill.related_product.display_name} 的最新报价
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-[color:var(--muted)]">
-                查看 <strong>{skill.related_product.display_name}</strong> 当前全网店铺最低报价、合租车位、直充与质保对比。
+                比较店铺价格、交付方式与质保条件。
               </p>
             </div>
 
@@ -288,7 +257,7 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
               href={`/products/${encodeURIComponent(skill.related_product.slug)}`}
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[color:var(--foreground)] px-5 py-3 text-sm font-bold text-[color:var(--panel)] shadow-sm transition hover:opacity-90 active:scale-95"
             >
-              <span>查看 {skill.related_product.display_name} 实时底价</span>
+              <span>查看报价</span>
               <span>➔</span>
             </Link>
           </div>
