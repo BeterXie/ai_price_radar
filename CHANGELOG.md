@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.160] - 2026-12-17
+
+- Distinguish discount-only listings from actual Plus subscriptions and recharge prerequisites. Retain verified delivery distinctions for finished accounts.
+
 ## [3.9.159] - 2026-12-17
 
 - Keep explicit OpenAI Free accounts and eligibility-only offers out of Plus when the merchant groups both plans together.
