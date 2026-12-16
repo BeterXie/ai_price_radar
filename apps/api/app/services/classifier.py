@@ -1384,6 +1384,12 @@ def _sells_base_account(title: str) -> bool:
 def _plus_identity(title: str, category: str, description: str) -> str:
     """Refine only a recognized Plus plan. Price alone cannot identify an account."""
     title = normalize_title(_without_gifts(title))
+    # Merchants also put Free accounts under combined "Codex / Plus"
+    # categories. A named Free SKU outranks the category's inferred plan.
+    if re.search(r"(?<![a-z])open\s*ai\s*free(?![a-z])", title) and not _contains(title, CHATGPT_PLUS_MARKERS):
+        return "chatgpt-account"
+    if re.search(r"(?<![a-z])free\s*plus\s*订阅\s*(?:半价|试用|优惠)?资格", title) and "只是资格" in title:
+        return "chatgpt-account"
     category = normalize_title(category)
     description = _listing_claims(description)
     evidence = _strip_attached_eligibility(f"{title} {description}")
