@@ -1398,12 +1398,15 @@ def _plus_identity(title: str, category: str, description: str) -> str:
     category = normalize_title(category)
     description = _listing_claims(description)
     # "仅提供" excludes an actual plan, whereas "不仅提供" does not.
-    eligibility_only = (
-        r"(?<!不)(?:仅|只)(?:售|卖|发|提供|出售)?\s*(?:chatgpt\s*)?plus\s*(?:半价|优惠|试用)名额"
-        r"(?!\s*(?:才能|才可|可用|适用|可充|可以|的账号))"
-    )
-    if re.search(eligibility_only, title) or re.search(eligibility_only, description):
-        return "chatgpt-account"
+    for claim in (title, description):
+        for offer in re.finditer(
+            r"(?:仅|只)(售|卖|发|提供|出售)?\s*(?:chatgpt\s*)?plus\s*(?:半价|优惠|试用)名额", claim,
+        ):
+            if re.search(r"(?:不|不是|非|并非|买家|客户|用户|您|你|买方)\s*$", claim[:offer.start()]):
+                continue
+            if not offer[1] and re.match(r"\s*(?:才能|才可|可用|适用|可充|可以|的账号)", claim[offer.end():]):
+                continue
+            return "chatgpt-account"
     evidence = _strip_attached_eligibility(f"{title} {description}")
     # A recharge can require a Free account as its input. "无订阅 free 号均可使用"
     # does not negate the plan that the seller will activate for that account.
