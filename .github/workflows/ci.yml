@@ -172,7 +172,11 @@ jobs:
         run: |
           foreach ($image in @('python:3.13-slim', 'caddy:2-alpine')) {
             docker pull "mirror.gcr.io/library/$image"
-            if ($LASTEXITCODE -ne 0) { throw "Failed to pull $image" }
+            if ($LASTEXITCODE -ne 0) {
+              docker pull $image
+              if ($LASTEXITCODE -ne 0) { throw "Failed to pull $image" }
+              continue
+            }
             docker image tag "mirror.gcr.io/library/$image" $image
             if ($LASTEXITCODE -ne 0) { throw "Failed to tag $image" }
           }
@@ -237,7 +241,11 @@ jobs:
         run: |
           foreach ($image in @('python:3.13-slim', 'python:3.11-slim', 'node:22-alpine')) {
             docker pull "mirror.gcr.io/library/$image"
-            if ($LASTEXITCODE -ne 0) { throw "Failed to pull $image" }
+            if ($LASTEXITCODE -ne 0) {
+              docker pull $image
+              if ($LASTEXITCODE -ne 0) { throw "Failed to pull $image" }
+              continue
+            }
             docker image tag "mirror.gcr.io/library/$image" $image
             if ($LASTEXITCODE -ne 0) { throw "Failed to tag $image" }
           }

@@ -39,7 +39,7 @@ export function linePath(
 }
 
 export function PriceHistory({ points }: { points: PriceTrendPoint[] }) {
-  const recent = points.slice(-90);
+  const recent = points.filter(point => Number.isFinite(apiTimestamp(point.bucket_at))).slice(-90);
   const currency = recent[0]?.price_currency || "CNY";
   const priceValues = recent.flatMap((point) => [point.trusted_lowest_price, point.median_price])
     .filter((value): value is string => value !== null)
@@ -53,10 +53,7 @@ export function PriceHistory({ points }: { points: PriceTrendPoint[] }) {
   const max = Math.max(...priceValues);
   const width = 760;
   const height = 190;
-  const timestamps = recent.map((point, index) => {
-    const parsed = apiTimestamp(point.bucket_at);
-    return Number.isFinite(parsed) ? parsed : index;
-  });
+  const timestamps = recent.map(point => apiTimestamp(point.bucket_at));
   const firstTimestamp = Math.min(...timestamps);
   const lastTimestamp = Math.max(...timestamps);
   const timestampSpan = lastTimestamp - firstTimestamp;

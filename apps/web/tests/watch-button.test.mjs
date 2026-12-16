@@ -109,7 +109,7 @@ test("a timed out mutation reconciles once with the same account without resendi
     globalThis.fetch = async (_url, init) => {
       assert.equal(init.headers["X-Expected-User-Id"], "17");
       methods.push(init.method || "GET");
-      if (init.method) throw new DOMException("waiting", "TimeoutError");
+      if (init.method) throw new DOMException("waiting", init.method === "DELETE" ? "AbortError" : "TimeoutError");
       return Response.json({ items: [{ product_slug: slug, target_price: "34.00" }] });
     };
     assert.equal((await saveCloudTarget(slug, "34", 17)).target_price, "34.00");

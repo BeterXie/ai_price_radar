@@ -76,6 +76,7 @@ export async function fetchAuthMe(): Promise<AuthSessionState> {
 export async function requestEmailLoginCode(email: string): Promise<{ success: boolean; retry_after: number; message: string }> {
   return jsonFetch("/api/v1/auth/email/code", {
     method: "POST",
+    signal: requestTimeout(20000),
     body: JSON.stringify({ email }),
   });
 }
@@ -83,6 +84,7 @@ export async function requestEmailLoginCode(email: string): Promise<{ success: b
 export async function verifyEmailLoginCode(email: string, code: string): Promise<AuthSessionState> {
   const session = await jsonFetch<AuthSessionState>("/api/v1/auth/email/verify", {
     method: "POST",
+    signal: requestTimeout(20000),
     body: JSON.stringify({ email, code }),
   });
   if (session?.authenticated) {
@@ -103,6 +105,7 @@ export async function logout(): Promise<void> {
 export async function loginWithPassword(email: string, password: string): Promise<AuthSessionState> {
   const session = await jsonFetch<AuthSessionState>("/api/v1/auth/password/login", {
     method: "POST",
+    signal: requestTimeout(20000),
     body: JSON.stringify({ email, password }),
   });
   if (session?.authenticated) {
@@ -257,7 +260,9 @@ async function writeReminder<T>(
   try {
     return await request();
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === "TimeoutError")) throw error;
+    // These mutations only use our own deadline. Older browsers report a
+    // controller abort as AbortError even when a timeout reason is supplied.
+    if (!(error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name))) throw error;
     if (expectedUserId !== undefined) {
       const cloud = await fetchUserSubscriptions(expectedUserId).catch(() => null);
       if (cloud) {

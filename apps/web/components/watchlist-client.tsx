@@ -61,7 +61,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
   const [actionNotice, setActionNotice] = useState<{ type: "info" | "warning" | "success"; text: string } | null>(null);
 
   // Threshold draft inputs to allow smooth typing before persisting
-  const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, string>>({});
+  const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, { value: string; status: "editing" | "saving" | "failed" }>>({});
   // Slugs whose product card request finished without data (non-2xx, network
   // error or empty result) so the row can offer a retry instead of spinning.
   const [productLoadFailed, setProductLoadFailed] = useState<Set<string>>(new Set());
@@ -203,7 +203,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
         slug: sub.product_slug,
         name: sub.product_name,
         currency: sub.current_currency || "CNY",
-        threshold: thresholdDrafts[sub.product_slug] ?? (sub.target_price || ""),
+        threshold: sub.target_price || "",
         notifyEmail: sub.notify_email,
         notifyBot: sub.notify_bot,
       }));
@@ -212,11 +212,11 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
       slug: item.slug,
       name: item.name,
       currency: item.currency || "CNY",
-      threshold: thresholdDrafts[item.slug] ?? (item.threshold || ""),
+      threshold: item.threshold || "",
       notifyEmail: false,
       notifyBot: false,
     }));
-  }, [authenticated, subscriptions, localItems, thresholdDrafts]);
+  }, [authenticated, subscriptions, localItems]);
 
   // Load live product cards for price & inventory details
   useEffect(() => {
@@ -287,61 +287,58 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
 
   // Update target price
   const handleThresholdChange = (slug: string, value: string) => {
-    setThresholdDrafts((prev) => ({ ...prev, [slug]: value }));
+    setThresholdDrafts(prev => ({ ...prev, [slug]: { value, status: "editing" } }));
   };
 
-  const handleThresholdCommit = async (slug: string) => {
+  const handleThresholdCommit = async (slug: string, retry = false) => {
     const generation = loadGeneration.current;
     const draft = thresholdDrafts[slug];
-    if (draft === undefined) return;
-
-    const normalized = normalizeWatchThreshold(draft);
-    if (normalized === null) {
-      setActionNotice({ type: "warning", text: "目标价须大于 0，最多保留两位小数。已恢复原值。" });
-      setThresholdDrafts((prev) => {
-        const copy = { ...prev };
-        delete copy[slug];
-        return copy;
+    if (!draft || draft.status === "saving" || (draft.status === "failed" && !retry)) return;
+    const normalized = normalizeWatchThreshold(draft.value);
+    const saving = { value: draft.value, status: "saving" as const };
+    const finish = (warning?: string) => {
+      if (generation !== loadGeneration.current) return;
+      setThresholdDrafts(prev => {
+        if (prev[slug] !== saving) return prev;
+        const next = { ...prev };
+        if (warning) next[slug] = { value: draft.value, status: "failed" };
+        else delete next[slug];
+        return next;
       });
+      if (warning) setActionNotice({ type: "warning", text: warning });
+      else setActionNotice({ type: "success", text: "目标价已保存。" });
+    };
+    setThresholdDrafts(prev => ({ ...prev, [slug]: saving }));
+    if (normalized === null) {
+      finish("目标价须大于 0，最多保留两位小数。");
       return;
     }
-
-    if (authenticated) {
-      if (userId === null) return;
+    if (authenticated && userId !== null) {
       try {
         const updated = await saveCloudTarget(slug, normalized, userId);
         if (generation !== loadGeneration.current) return;
-        setSubscriptions((prev) =>
-          prev.map((s) => (s.product_slug === slug ? { ...s, ...updated } : s))
-        );
-        // Only clear the draft on success, and only if the user has not typed
-        // something newer while the request was in flight.
-        setThresholdDrafts((prev) => {
-          if (prev[slug] !== draft) return prev;
-          const copy = { ...prev };
-          delete copy[slug];
-          return copy;
-        });
+        setSubscriptions(prev => prev.map(s => s.product_slug === slug ? { ...s, ...updated } : s));
+        finish();
       } catch (err) {
-        if (generation !== loadGeneration.current) return;
-        const message = err instanceof Error ? err.message : "更新目标价失败。";
-        setActionNotice({ type: "warning", text: message + " 已保留输入内容。" });
+        finish(err instanceof Error ? err.message : "更新目标价失败，请重试。");
       }
-    } else {
-      const next = readAnonymousWatchlist().map((item) => (item.slug === slug ? { ...item, threshold: normalized } : item));
-      if (writeAnonymousWatchlist(next)) {
-        setLocalItems(next);
-      } else {
-        setActionNotice({ type: "warning", text: "目标价未保存，请检查浏览器的存储权限。" });
-        return;
-      }
-      setThresholdDrafts((prev) => {
-        if (prev[slug] !== draft) return prev;
-        const copy = { ...prev };
-        delete copy[slug];
-        return copy;
-      });
+      return;
     }
+    const latest = readAnonymousWatchlist();
+    const previous = localItems.find(item => item.slug === slug);
+    const current = latest.find(item => item.slug === slug);
+    if (!current || !previous || previous.added_at !== current.added_at || previous.threshold !== current.threshold) {
+      setLocalItems(latest);
+      finish("本机关注记录已变化，请核对后再试。");
+      return;
+    }
+    const next = latest.map(item => item.slug === slug ? { ...item, threshold: normalized } : item);
+    if (!writeAnonymousWatchlist(next)) {
+      finish("目标价未保存，请检查浏览器的存储权限。");
+      return;
+    }
+    setLocalItems(next);
+    finish();
   };
 
   // Toggle Email Channel
@@ -398,6 +395,11 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
     try {
       await removeReminder(slug, userId);
       if (generation !== loadGeneration.current) return;
+      setThresholdDrafts(prev => {
+        const next = { ...prev };
+        delete next[slug];
+        return next;
+      });
       setSubscriptions(prev => prev.filter(sub => sub.product_slug !== slug));
       setLocalItems(readAnonymousWatchlist());
       setRemoveCandidate(null);
@@ -568,12 +570,14 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
                     <span className={reached ? "watch-available" : ""}>{reached ? "已达目标价" : "当前有货价"}</span>
                   </div>
                 </div>
+                <div>
                 <label className="watchlist-target">
                   <span><span className="sr-only">{item.name} </span>目标价</span>
                   <span className="watch-price-field">
                     <span aria-hidden>{currency === "USD" ? "$" : currency === "CNY" ? "¥" : currency}</span>
                     <input
-                      value={item.threshold}
+                      value={thresholdDrafts[item.slug]?.value ?? item.threshold}
+                      readOnly={thresholdDrafts[item.slug]?.status === "saving"}
                       onChange={event => handleThresholdChange(item.slug, event.target.value)}
                       onBlur={() => void handleThresholdCommit(item.slug)}
                       onKeyDown={event => {
@@ -584,6 +588,13 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
                     />
                   </span>
                 </label>
+                {thresholdDrafts[item.slug]?.status === "failed" && (
+                  <button type="button" className="text-xs text-[color:var(--danger)] underline min-h-11"
+                    onClick={() => void handleThresholdCommit(item.slug, true)}>
+                    未确认保存，点按重试
+                  </button>
+                )}
+                </div>
                 <div className="watchlist-actions">
                   <button type="button" onClick={() => void handleToggleEmail(item.slug, item.notifyEmail)}
                     aria-pressed={item.notifyEmail} title={!authenticated ? "登录后设置邮件提醒" : item.notifyEmail ? "关闭邮件提醒" : "开启邮件提醒"}>

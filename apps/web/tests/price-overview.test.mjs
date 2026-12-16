@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { linePath } from "../components/price-history.tsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PriceHistory, linePath } from "../components/price-history.tsx";
 import { trendWindow } from "../components/trend-chart.tsx";
 import { sortQuotes } from "../components/home-quotes.tsx";
 import { exactTime, relativeTime } from "../lib/format.ts";
@@ -24,6 +26,15 @@ test("the price window counts UTC calendar days, keeps gaps and excludes future 
   assert.equal(sparse[1].observed, false);
   assert.equal(trendWindow(values, 7, now)[1].observed, true);
   assert.doesNotMatch(linePath(sparse.map(p => p.price), sparse.map((_, i) => i), 0, 100, 100), /L/);
+});
+
+test("history ignores invalid buckets and interprets unzoned SQLite times in UTC", () => {
+  const series = ["2026-12-10T00:00:00", "invalid", "2026-12-15T00:00:00"].map(bucket_at => ({
+    bucket_at, trusted_lowest_price: "88", median_price: "89", price_currency: "CNY", in_stock_count: 1,
+  }));
+  const render = points => renderToStaticMarkup(createElement(PriceHistory, { points }));
+  assert.match(render(series), /12月10日.*12月15日/s);
+  assert.match(render([series[1], series[1]]), /历史数据不足/);
 });
 
 test("the line and fill never connect through an unknown observation", () => {

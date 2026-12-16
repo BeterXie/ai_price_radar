@@ -765,6 +765,7 @@ def _chatgpt_tier_core(text: str) -> str | None:
     # Free accounts or upgrade helper底号 or link tools must not be classified into Plus/Pro
     free_check_text = UPGRADE_CREDIT_RE.sub(" ", _strip_attached_eligibility(text))
     free_check_text = re.sub(r"已(?:经)?开通(?=\s*plus)", "", free_check_text)
+    free_check_text = re.sub(r"(?:无需|无须|不用|不必|不需要)\s*(?:自行)?(?:升级|开通|订阅)(?=\s*plus)", "", free_check_text)
     if _contains(free_check_text, CHATGPT_FREE_MARKERS) or _contains(free_check_text, [
         "可升级", "开plus专用", "开通plus专用", "开通plus必备", "提链", "提炼", "支付链接", "直卡支付链接",
         "自行开通plus", "开通plus"
@@ -1307,17 +1308,22 @@ def _plus_identity(title: str, category: str, description: str) -> str:
     """Refine only a recognized Plus plan. Price alone cannot identify an account."""
     title = normalize_title(title)
     category = normalize_title(category)
-    description = html.unescape(re.sub(r"<[^>]+>", "。", description))
-    # Ignore adjacent product promotions and conditional warnings. Keep
-    # standalone "本商品仅售..." clauses, even after an unrelated promotion.
-    details = [
-        normalize_title(clause) for clause in re.split(r"[。！？!?\n；;，,|｜]+", description)
-        if not re.search(r"其[他它](?:的)?(?:商品|产品|服务|店铺)|另一(?:款|个)|另售|另购|另外购买|主页|首页|"
-                         r"请(?:去|看|到)|如(?:果|需)|取消订阅|退订|到期后|降级后|(?:若|假如)", clause)
-    ]
-    description = " ".join(details)
+    description = re.sub(r"<(?:br|/p|/div|/li)\b[^>]*>", "。", description, flags=re.I)
+    description = html.unescape(re.sub(r"<[^>]+>", "", description))
+    # A warning can span multiple comma-separated clauses. An explicit
+    # reference to the listed item starts a fresh subject within a sentence.
+    boundaries = r"[。！？!?\n；;|｜]+|[，,]\s*(?=本(?:品|商品|产品|单|链接))"
+    other_subject = (
+        r"其[他它](?:的)?(?:商品|产品|服务|店铺)|另一(?:款|个)|另售|另购|另外购买|"
+        r"主页|首页|请(?:去|看|到)|如(?:果|需)|取消订阅|退订|到期后|降级后|若|假如"
+    )
+    details = [re.split(other_subject, sentence, maxsplit=1)[0] for sentence in re.split(boundaries, description)]
+    description = normalize_title(" ".join(details))
     evidence = _strip_attached_eligibility(f"{title} {description}")
-    if _contains(_strip_attached_eligibility(title), ["专用底号", "代充底号", "充值底号", "升级专用"]):
+    evidence = re.sub(r"(?:无需|无须|不用|不必|不需要)\s*(?:自行)?(?:升级|开通|订阅)\s*plus", "", evidence)
+    base_account = r"(?:代充|充值|升级)?\s*(?:专用)?底号|升级专用"
+    primary = re.sub(rf"(?:并非|不是|非|不含|附赠|赠送|自备)\s*(?:{base_account})", "", title)
+    if re.search(base_account, primary):
         return "chatgpt-account"
     # Explicit exclusions describe what is delivered. A warning about losing a
     # subscription, the email used to log in, or a link to another item doesn't.
@@ -1346,7 +1352,7 @@ def _plus_identity(title: str, category: str, description: str) -> str:
         return "chatgpt-access-service"
     if _contains(title, CHATGPT_PLUS_MARKERS) and account:
         return "chatgpt-plus"
-    if _contains(title, ["底号", "升级专用", "开plus", "开通plus"]) or _contains(category, ["free", "普号", "白号"]):
+    if _contains(category, ["free", "普号", "白号"]):
         return "chatgpt-account"
     if not _contains(title, CHATGPT_PRODUCT_MARKERS) and _is_chatgpt_service(f"{category} {description}"):
         return "chatgpt-access-service"

@@ -21,6 +21,11 @@ def test_jev_preserves_negative_plan_terms(exclusion):
     assert _terms(f"ChatGPT {exclusion} Plus 成品账号") == ["chatgpt", exclusion, "plus", "成品账号"]
 
 
+def test_jev_distinguishes_required_upgrades_from_already_subscribed_accounts():
+    assert _terms("需自行升级 Plus") == ["需", "自行升级", "plus"]
+    assert _terms("无需自行升级 Plus") == ["无需", "自行升级", "plus"]
+
+
 @pytest.fixture
 def fixture_offer(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
