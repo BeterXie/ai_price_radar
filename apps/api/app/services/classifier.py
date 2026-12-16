@@ -1304,49 +1304,76 @@ def _classify_identity_raw(
     return None, False
 
 
+def _listing_claims(description: str) -> str:
+    """Read delivery claims separately from navigation and cancellation notes."""
+    text = re.sub(r"<(?:br|/p|/div|/li)\b[^>]*>", "。", description, flags=re.I)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    own_item = r"(?:本|此|当前|该|这个|本次)(?:品|商品|产品|单|链接|款|账号|选项|规格)"
+    advert = (
+        r"其[他它](?:的)?(?:商品|产品|服务|店铺)|另一(?:款|个)|另售|另购|另有|另外购买|"
+        r"主页|首页|如需|如果需要|若需|请(?:去|到|移步|前往|看)"
+    )
+    claims = []
+    for sentence in re.split(r"[。！？!?\n；;|｜]+", text):
+        promotion = False
+        for part in re.split(r"[，,]+", sentence):
+            part = part.strip()
+            if not part:
+                continue
+            own = re.match(own_item, part)
+            if own:
+                promotion = False
+            if promotion:
+                continue
+            consequence = re.search(r"取消订阅|退订|到期后|降级后", part)
+            if consequence:
+                # A warning can span commas even if it repeats "该账号".
+                if own:
+                    claims.append(part[:consequence.start()])
+                break
+            match = re.search(advert, part)
+            if match:
+                promotion = True
+                # Keep an explicit claim followed by ancillary terms, e.g.
+                # "本商品仅售资格号（会员需另购）". Otherwise this is a cross-sell.
+                claim = part[:match.start()]
+                if not own and not re.search(r"(?:仅|只)(?:售|发|交付|提供)", claim):
+                    continue
+                part = claim
+            if re.match(r"(?:如果|若|假如)", part):
+                promotion = True
+                continue
+            claims.append(part)
+    return normalize_title(" ".join(claims))
+
+
+def _sells_base_account(title: str) -> bool:
+    # The object of a buyer requirement is not the product for sale.
+    for clause in re.split(r"[，,。；;｜()（）]+", title):
+        for match in re.finditer(r"底号|升级专用", clause):
+            context = clause[:match.start()].strip()
+            if re.search(r"(?:商家|卖家|店铺|本店|我们)\s*(?:出售|提供|交付|发货|发送)", context):
+                return True
+            if re.search(
+                r"(?:并非|不是|非|不含|不提供|不出售|附赠|赠送|自备|自带|无需|无须|不用|不必|不需要)"
+                r"\s*(?:(?:自己|自行)?(?:提供|提交|准备))?\s*(?:代充|充值|升级)?\s*(?:专用)?$"
+                r"|(?:买家|客户|本人|用户|您|你|自己|需(?:要)?|请).{0,10}(?:提供|提交|准备|自备|自带)"
+                r"\s*(?:代充|充值|升级)?\s*(?:专用)?$",
+                context,
+            ):
+                continue
+            return True
+    return False
+
+
 def _plus_identity(title: str, category: str, description: str) -> str:
     """Refine only a recognized Plus plan. Price alone cannot identify an account."""
     title = normalize_title(title)
     category = normalize_title(category)
-    description = re.sub(r"<(?:br|/p|/div|/li)\b[^>]*>", "。", description, flags=re.I)
-    description = html.unescape(re.sub(r"<[^>]+>", "", description))
-    # Keep the scope of warnings across commas, but drop unrelated store
-    # promotions one clause at a time. "本链接..." can switch the subject back.
-    subject = r"(?:本|此|当前|该|这个|本次)(?:品|商品|产品|单|链接|款|账号|选项|规格)"
-    details = []
-    for sentence in re.split(r"[。！？!?\n；;|｜]+", description):
-        promotion = False
-        for clause in re.split(r"[，,]+", sentence):
-            clause = clause.strip()
-            if not clause:
-                continue
-            if re.search(r"取消订阅|退订|到期后|降级后|如果|假如|若", clause):
-                # The remainder is conditional, even if it repeats "该账号".
-                break
-            if re.match(subject, clause):
-                promotion = False
-            if re.search(r"其[他它](?:的)?(?:商品|产品|服务|店铺)|另一(?:款|个)|另售|另购|另外购买|如需", clause):
-                promotion = True
-            if promotion:
-                continue
-            if re.search(r"(?:前往|移步|去|到|看).{0,10}(?:主页|首页|另一个链接|其他商品)", clause):
-                if not re.match(subject, clause):
-                    continue
-                clause = re.split(r"[（(]|详情|请(?:前往|移步|去|到|看)", clause, maxsplit=1)[0]
-            details.append(clause)
-    description = normalize_title(" ".join(details))
+    description = _listing_claims(description)
     evidence = _strip_attached_eligibility(f"{title} {description}")
     evidence = re.sub(r"(?:无需|无须|不用|不必|不需要)\s*(?:自行)?(?:升级|开通|订阅)\s*plus", "", evidence)
-    # A base account *offered for sale* is not the same thing as the
-    # customer's account in a recharge requirement ("无需提供底号").
-    base_account = r"(?:代充|充值|升级)?\s*(?:专用\s*)?底号|升级专用"
-    buyer_or_denial = (
-        r"(?:并非|不是|非|不含|附赠|赠送|自备|自带|"
-        r"(?:买家|客户|自己|本人|用户|您|你|无需|无须|不用|不必|不需要|需要|需|请)"
-        r"\s*(?:自行|自己)?\s*(?:提供|提交|准备|自备|自带)?)"
-    )
-    primary = re.sub(rf"{buyer_or_denial}\s*(?:{base_account})", "", title)
-    if re.search(base_account, primary):
+    if _sells_base_account(title):
         return "chatgpt-account"
     # Explicit exclusions describe what is delivered. A warning about losing a
     # subscription, the email used to log in, or a link to another item doesn't.
