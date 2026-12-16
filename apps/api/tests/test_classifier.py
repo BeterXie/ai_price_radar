@@ -694,6 +694,8 @@ def test_free_accounts_in_combined_plus_categories(title, category, price, expec
     ("Plus 官方直充", "过期号 无订阅 free 号均可使用", "chatgpt-plus"),
     ("ChatGPT Plus 月订阅代充，不仅提供 Plus 优惠名额，还负责开通一个月", "", "chatgpt-plus"),
     ("ChatGPT Plus 仅提供 Plus 优惠名额", "", "chatgpt-account"),
+    ("ChatGPT Plus", "本店面向新用户仅售 Plus 优惠名额", "chatgpt-account"),
+    ("ChatGPT Plus 月订阅代充", "请只提供 Plus 优惠名额的账号，商家负责开通一个月", "chatgpt-plus"),
     ("ChatGPT Plus 仅售 Plus 优惠名额的账号", "", "chatgpt-account"),
     ("ChatGPT Plus 月订阅代充", "本商品不是仅提供 Plus 优惠名额，还负责开通一个月", "chatgpt-plus"),
     ("ChatGPT Plus 月订阅代充", "买家只提供 Plus 优惠名额截图即可，商家负责开通一个月", "chatgpt-plus"),

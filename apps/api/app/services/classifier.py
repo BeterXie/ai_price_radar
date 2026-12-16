@@ -1402,7 +1402,10 @@ def _plus_identity(title: str, category: str, description: str) -> str:
         for offer in re.finditer(
             r"(?:仅|只)(售|卖|发|提供|出售)?\s*(?:chatgpt\s*)?plus\s*(?:半价|优惠|试用)名额", claim,
         ):
-            if re.search(r"(?:不|不是|非|并非|买家|客户|用户|您|你|买方)\s*$", claim[:offer.start()]):
+            prefix = claim[:offer.start()].rstrip()
+            if prefix.endswith(("不", "不是", "非")):
+                continue
+            if offer[1] in {"提供", "发"} and prefix.endswith(("买家", "客户", "用户", "您", "你", "买方", "请")):
                 continue
             if not offer[1] and re.match(r"\s*(?:才能|才可|可用|适用|可充|可以|的账号)", claim[offer.end():]):
                 continue
