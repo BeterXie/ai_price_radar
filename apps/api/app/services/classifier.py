@@ -1404,7 +1404,7 @@ def _plus_identity(title: str, category: str, description: str) -> str:
         evidence,
     ):
         return "chatgpt-account"
-    if re.search(r"(?:仅|只)(?:出售|售|发|提供|交付)\s*(?:注册)?邮箱(?:$|[\s，,。；;｜])", evidence) or re.search(
+    if re.search(r"(?:仅|只)(?:出售|售|发|提供|交付)\s*(?:注册|(?:注册|升级)专用)?邮箱(?:$|[\s，,。；;｜])", evidence) or re.search(
         r"(?:注册|升级)专用邮箱", title,
     ):
         return "email-account"
