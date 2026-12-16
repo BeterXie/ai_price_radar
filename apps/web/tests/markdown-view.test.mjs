@@ -9,6 +9,18 @@ function render(content) {
   return renderToStaticMarkup(React.createElement(MarkdownView, { content }));
 }
 
+test("reading pages suppress only an exact duplicate leading title", () => {
+  const page = content => renderToStaticMarkup(React.createElement(MarkdownView, { content, pageTitle: "同名标题" }));
+  assert.doesNotMatch(page("\n# 同名标题\r\n正文"), /同名标题/);
+  assert.match(page("# 另一标题\n正文"), /另一标题/);
+  assert.match(page("    # 同名标题"), /同名标题/);
+  assert.match(page("\t# 同名标题"), /同名标题/);
+  assert.match(page("# 同名标题\n## 安装\n### 前提"), /<h2[^>]*>安装<\/h2><h3[^>]*>前提<\/h3>/);
+  assert.match(page("# 同名标题\n#### 说明\n# 附录\n## 补充"), /<h4[^>]*>说明<\/h4><h2[^>]*>附录<\/h2><h3[^>]*>补充<\/h3>/);
+  assert.match(page("开头段落\n# 同名标题"), /同名标题/);
+  assert.match(render("# 同名标题"), /同名标题/);
+});
+
 test("Markdown images retain complete balanced and escaped URL parentheses", () => {
   for (const [source, expected] of [
     ["https://example.com/preview(1).png", "https://example.com/preview(1).png"],

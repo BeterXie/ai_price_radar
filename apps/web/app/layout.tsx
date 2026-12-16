@@ -5,6 +5,9 @@ import "./globals.css";
 import "./brands.css";
 import "./brand-quotes.css";
 import "./directory.css";
+import "./home.css";
+import "./sponsors.css";
+import "./reading.css";
 import "./management.css";
 import { BRAND, IS_PRIMARY_SITE, SITE_ID } from "@/lib/brands";
 import { DEFAULT_META_DESCRIPTION, SEO_TITLE_BRAND } from "@/lib/seo-text";
@@ -21,7 +24,7 @@ import { SiteStructuredData } from "@/components/structured-data";
 import { AnalyticsPageBoundary, SiteAnalytics } from "@/components/site-analytics";
 import { getSearchEngineVerificationMetadata } from "@/lib/search-engine-verification";
 import { SITE_URL } from "@/lib/site";
-import { THEME_COOKIE } from "@/lib/theme";
+import { themeInitScript } from "@/lib/theme";
 import { version } from "@/package.json";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -74,9 +77,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const relayHubEnabled = meta?.relay_hub_enabled !== false;
 
   return (
-    <html lang="zh-CN" data-brand={SITE_ID} data-theme={IS_PRIMARY_SITE ? "light" : undefined} suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
+    <html lang="zh-CN" data-brand={SITE_ID} data-theme={IS_PRIMARY_SITE ? "light" : undefined} data-scroll-behavior="smooth" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
       <head>
-        {IS_PRIMARY_SITE && <script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=document.cookie.split('; ').includes('${THEME_COOKIE}=dark')?'dark':'light'}catch{}` }} />}
+        {IS_PRIMARY_SITE && <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />}
       </head>
       <body>
         <SiteStructuredData />

@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { Bell, BellRinging, Check } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Bell, BellRinging, CaretDown, CaretRight, X } from "@phosphor-icons/react";
+import { money } from "@/lib/format";
 import { canonicalProductSlug } from "@/lib/catalog";
 import {
   AUTH_CHANGE_EVENT,
   deleteUserSubscription,
   fetchAuthMe,
   fetchUserSubscriptions,
+  requestTimeout,
   saveUserSubscription,
   updateUserSubscription,
   type UserSubscriptionItem,
@@ -199,26 +201,70 @@ export type WatchlistMigrationResult = {
 
 const MIGRATION_LOCK_NAME = "ai-price-radar:watchlist-migration:v1";
 
-let pendingMigration: Promise<WatchlistMigrationResult> | null = null;
+const migrations = new Map<number | undefined, Promise<WatchlistMigrationResult>>();
+let localQueue = Promise.resolve();
 
 async function withMigrationLock<T>(work: () => Promise<T>): Promise<T> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
   if (locks && typeof locks.request === "function") {
     let entered = false;
     try {
-      return await locks.request(MIGRATION_LOCK_NAME, () => {
+      const signal = requestTimeout(30000);
+      return await locks.request(MIGRATION_LOCK_NAME, { signal }, () => {
         entered = true;
         return work();
       });
     } catch (err) {
-      if (entered) throw err;
-      // Fallback only when Web Locks itself cannot be acquired (e.g. restricted contexts).
+      if (entered || !(err instanceof DOMException && err.name === "SecurityError")) throw err;
     }
   }
-  return work();
+  const pending = localQueue.then(work);
+  localQueue = pending.then(() => {}, () => {});
+  return pending;
 }
 
-async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> {
+function clearLocalReminder(slug: string) {
+  const local = readAnonymousWatchlist();
+  if (!local.some(item => item.slug === slug)) return;
+  if (!writeAnonymousWatchlist(local.filter(item => item.slug !== slug))) {
+    throw new Error("本机记录未移除，请检查浏览器的存储权限后重试。");
+  }
+}
+
+export function removeReminder(slug: string, accountId: number | null) {
+  return withMigrationLock(async () => {
+    // Do not leave a pending migration capable of recreating a deleted alert.
+    clearLocalReminder(slug);
+    if (accountId === null) return;
+    await deleteUserSubscription(slug, accountId);
+    writeUserWatchlist(accountId, readUserWatchlist(accountId).filter(item => item.slug !== slug));
+  });
+}
+
+export function addCloudReminder(slug: string, suggested: string, accountId: number) {
+  return withMigrationLock(async () => {
+    const local = readAnonymousWatchlist().find(item => item.slug === slug);
+    const target = local?.threshold ?? suggested;
+    const saved = await saveUserSubscription({
+      product_slug: slug, create_only: true, target_price: target || null,
+    }, accountId);
+    const latest = readAnonymousWatchlist().find(item => item.slug === slug);
+    if (latest && local && latest.threshold === target && latest.added_at === local.added_at && !latest.pendingThresholdSync) {
+      clearLocalReminder(slug);
+    }
+    return saved;
+  });
+}
+
+export function saveCloudTarget(slug: string, price: string, accountId: number) {
+  return withMigrationLock(async () => {
+    const saved = await updateUserSubscription(slug, { target_price: price || null }, accountId);
+    clearLocalReminder(slug);
+    return saved;
+  });
+}
+
+async function runWatchlistMigrationLocked(expectedUserId?: number): Promise<WatchlistMigrationResult> {
   let local: WatchItem[];
   try {
     local = readAnonymousWatchlist();
@@ -227,7 +273,7 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
   }
   if (!local.length) return { attempted: 0, succeeded: 0, failed: 0 };
 
-  const cloud = await fetchUserSubscriptions();
+  const cloud = await fetchUserSubscriptions(expectedUserId);
   const cloudSlugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
   const toMigrate = watchItemsToMigrate(local, cloud.items);
   const syncedThresholdBySlug = new Map<string, string>();
@@ -241,7 +287,7 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
       attemptedSlugs.add(item.slug);
       needsPatchTracking.add(item.slug);
       try {
-        await updateUserSubscription(item.slug, { target_price: item.threshold || null });
+        await updateUserSubscription(item.slug, { target_price: item.threshold || null }, expectedUserId);
         syncedThresholdBySlug.set(item.slug, item.threshold);
       } catch {
         failedSlugs.add(item.slug);
@@ -258,10 +304,11 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
     try {
       await saveUserSubscription({
         product_slug: item.slug,
+        create_only: true,
         target_price: item.threshold || null,
         notify_email: true,
         notify_bot: true,
-      });
+      }, expectedUserId);
       needsPatchTracking.add(item.slug);
       syncedThresholdBySlug.set(item.slug, item.threshold);
     } catch {
@@ -279,7 +326,7 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
       const synced = syncedThresholdBySlug.get(item.slug);
       if (synced !== undefined && item.threshold !== synced) {
         try {
-          await updateUserSubscription(item.slug, { target_price: item.threshold || null });
+          await updateUserSubscription(item.slug, { target_price: item.threshold || null }, expectedUserId);
           syncedThresholdBySlug.set(item.slug, item.threshold);
         } catch {
           failedSlugs.add(item.slug);
@@ -304,7 +351,9 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
         remaining.push(item);
       }
     }
-    writeAnonymousWatchlist(remaining);
+    if (!writeAnonymousWatchlist(remaining)) {
+      return { attempted: attemptedSlugs.size, succeeded: 0, failed: attemptedSlugs.size, error: true };
+    }
   }
   const attempted = attemptedSlugs.size;
   const failed = failedSlugs.size;
@@ -314,25 +363,23 @@ async function runWatchlistMigrationLocked(): Promise<WatchlistMigrationResult> 
 /**
  * Migrate any locally saved anonymous watchlist items to the authenticated
  * account and return detailed counts. Serialized within a tab via
- * `pendingMigration` and across tabs via Web Locks when available.
+ * a per-user promise and across tabs via Web Locks when available.
  */
-export function migrateAnonymousWatchlistToCloudDetailed(): Promise<WatchlistMigrationResult> {
+export function migrateAnonymousWatchlistToCloudDetailed(expectedUserId?: number): Promise<WatchlistMigrationResult> {
   if (typeof window === "undefined") return Promise.resolve({ attempted: 0, succeeded: 0, failed: 0 });
+  const pendingMigration = migrations.get(expectedUserId);
   if (pendingMigration) return pendingMigration;
 
-  let flight: Promise<WatchlistMigrationResult> | null = null;
-  flight = (async () => {
+  const flight = (async () => {
     try {
-      return await withMigrationLock(runWatchlistMigrationLocked);
+      return await withMigrationLock(() => runWatchlistMigrationLocked(expectedUserId));
     } catch {
       return { attempted: 0, succeeded: 0, failed: 0, error: true };
     } finally {
-      if (pendingMigration === flight) {
-        pendingMigration = null;
-      }
+      migrations.delete(expectedUserId);
     }
   })();
-  pendingMigration = flight;
+  migrations.set(expectedUserId, flight);
   return flight;
 }
 
@@ -340,8 +387,8 @@ export function migrateAnonymousWatchlistToCloudDetailed(): Promise<WatchlistMig
  * Migrate any locally saved anonymous watchlist items to the authenticated
  * account. Safe to call from any page after login.
  */
-export async function migrateAnonymousWatchlistToCloud(): Promise<number> {
-  const result = await migrateAnonymousWatchlistToCloudDetailed();
+export async function migrateAnonymousWatchlistToCloud(expectedUserId?: number): Promise<number> {
+  const result = await migrateAnonymousWatchlistToCloudDetailed(expectedUserId);
   return result.succeeded;
 }
 
@@ -360,312 +407,295 @@ export function WatchButton({
 }) {
   const slug = canonicalProductSlug(inputSlug);
   const currencySymbol = currency === "USD" ? "$" : "¥";
-  const [watched, setWatched] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [savingTarget, setSavingTarget] = useState(false);
-  const [targetSaved, setTargetSaved] = useState(false);
-  const [showTargetBar, setShowTargetBar] = useState(false);
-  const [targetDraft, setTargetDraft] = useState(
-    () => normalizeWatchThreshold(suggestedPrice || "") ?? ""
-  );
-  const [error, setError] = useState<string | null>(null);
+  const defaultTarget = normalizeWatchThreshold(suggestedPrice || "") ?? "";
+  // An empty target watches all price drops. Null means the product isn't followed.
+  const [savedTarget, setSavedTarget] = useState<string | null>(null);
+  const [targetDraft, setTargetDraft] = useState("");
+  const [pending, setPending] = useState<"add" | "save" | "remove" | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [userId, setUserId] = useState<number | null>(null);
-  const [cloudSlugs, setCloudSlugs] = useState<Set<string> | null>(null);
   const [authStatus, setAuthStatus] = useState<"loading" | "authenticated" | "anonymous" | "error">("loading");
   const versionRef = useRef(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const originalTarget = useRef<string | null>(null);
+  const cancelTrigger = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const titleId = useId();
+  const hintId = useId();
+  const watched = savedTarget !== null;
+  const local = authStatus === "anonymous";
+
+  useEffect(() => {
+    if (!dialog.current?.open) return;
+    if (confirmRemove) keepButton.current?.focus();
+    else if (restoreFocus.current) cancelTrigger.current?.focus();
+    restoreFocus.current = confirmRemove;
+  }, [confirmRemove]);
+
+  function closeEditor() {
+    restoreFocus.current = false;
+    dialog.current?.close();
+    setConfirmRemove(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     let cancelled = false;
     const loadState = async () => {
       const version = ++versionRef.current;
+      dialog.current?.close();
       setAuthStatus("loading");
+      setSavedTarget(null);
+      setPending(null);
+      setNotice("");
+      setError("");
       try {
         const auth = await fetchAuthMe();
         if (cancelled || version !== versionRef.current) return;
         if (auth.authenticated && auth.user) {
-          await migrateAnonymousWatchlistToCloud();
-          const cloud = await fetchUserSubscriptions();
+          await migrateAnonymousWatchlistToCloud(auth.user.id);
+          const cloud = await fetchUserSubscriptions(auth.user.id);
           if (cancelled || version !== versionRef.current) return;
-          const slugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
-          const match = cloud.items.find((item) => canonicalProductSlug(item.product_slug) === slug);
+          const match = cloud.items.find(item => canonicalProductSlug(item.product_slug) === slug);
           setUserId(auth.user.id);
-          setCloudSlugs(slugs);
-          setWatched(slugs.has(slug));
-          if (match) setTargetDraft(match.target_price ?? "");
+          setSavedTarget(match ? match.target_price ?? "" : null);
           setAuthStatus("authenticated");
           writeUserWatchlist(auth.user.id, cloud.items.map(subscriptionToWatchItem));
         } else {
           setUserId(null);
-          setCloudSlugs(null);
-          const anon = readAnonymousWatchlist();
-          const match = anon.find((item) => item.slug === slug);
-          setWatched(Boolean(match));
-          if (match) setTargetDraft(match.threshold);
+          setSavedTarget(readAnonymousWatchlist().find(item => item.slug === slug)?.threshold ?? null);
           setAuthStatus("anonymous");
         }
       } catch {
         if (!cancelled && version === versionRef.current) {
           setAuthStatus("error");
-          setError("暂时无法读取登录与关注状态，请稍后重试");
+          setError("暂时无法读取关注状态，请重试。");
         }
       }
     };
-
     void loadState();
     const handleAuthChange = () => void loadState();
     window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
     return () => {
       cancelled = true;
+      versionRef.current += 1;
       window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
     };
-  }, [slug, versionRef]);
+  }, [slug]);
 
   useEffect(() => {
-    const syncAnonymousState = () => {
-      if (authStatus === "anonymous") {
-        const match = readAnonymousWatchlist().find((item) => item.slug === slug);
-        setWatched(Boolean(match));
-        if (match) setTargetDraft(match.threshold);
+    if (!local) return;
+    const sync = () => {
+      const item = readAnonymousWatchlist().find(entry => entry.slug === slug);
+      setSavedTarget(item?.threshold ?? null);
+      if (!dialog.current?.open) return;
+      if (!item) {
+        closeEditor();
+      } else if (item.threshold !== originalTarget.current) {
+        setConfirmRemove(false);
+        if (targetDraft === originalTarget.current) {
+          originalTarget.current = item.threshold;
+          setTargetDraft(item.threshold);
+        } else {
+          setError("目标价已在其他页面修改，请重新打开核对。");
+        }
       }
     };
-    window.addEventListener(WATCHLIST_EVENT, syncAnonymousState);
-    window.addEventListener("storage", syncAnonymousState);
+    window.addEventListener(WATCHLIST_EVENT, sync);
+    window.addEventListener("storage", sync);
     return () => {
-      window.removeEventListener(WATCHLIST_EVENT, syncAnonymousState);
-      window.removeEventListener("storage", syncAnonymousState);
+      window.removeEventListener(WATCHLIST_EVENT, sync);
+      window.removeEventListener("storage", sync);
     };
-  }, [authStatus, slug]);
+  }, [local, slug, targetDraft]);
 
-  async function refreshCloudState(accountId: number): Promise<Set<string>> {
-    const cloud = await fetchUserSubscriptions();
-    const slugs = new Set(cloud.items.map((item) => canonicalProductSlug(item.product_slug)));
-    setUserId(accountId);
-    setCloudSlugs(slugs);
-    setWatched(slugs.has(slug));
-    setAuthStatus("authenticated");
-    writeUserWatchlist(accountId, cloud.items.map(subscriptionToWatchItem));
-    return slugs;
+  function edit() {
+    if (savedTarget === null || pending) return;
+    setError("");
+    originalTarget.current = savedTarget;
+    setTargetDraft(savedTarget);
+    setConfirmRemove(false);
+    dialog.current?.showModal();
   }
 
-  async function performAddSubscription(accountId: number) {
-    setError(null);
-    const threshold = normalizeWatchThreshold(targetDraft || suggestedPrice || "") ?? "";
-    try {
-      const saved = await saveUserSubscription({
-        product_slug: slug,
-        target_price: threshold || null,
-        notify_email: true,
-        notify_bot: true,
-      });
-      writeUserWatchlist(accountId, [
-        ...readUserWatchlist(accountId).filter((item) => item.slug !== slug),
-        subscriptionToWatchItem(saved),
-      ]);
-      setUserId(accountId);
-      setAuthStatus("authenticated");
-      setCloudSlugs((prev) => new Set([...(prev || []), slug]));
-      setWatched(true);
-      setTargetDraft(saved.target_price || threshold);
-      setShowTargetBar(true);
-    } catch (err: any) {
-      setError(err?.message || "关注失败，请稍后重试");
+  async function commit(action: "add" | "save" | "remove") {
+    if (pending) return;
+    const price = action === "save" ? normalizeWatchThreshold(targetDraft) : defaultTarget;
+    if (price === null) {
+      setError("请输入大于 0 的金额，最多两位小数，或留空。");
+      field.current?.focus();
+      return;
     }
-  }
-
-  async function toggle() {
-    if (loading) return;
-    versionRef.current += 1;
-    setLoading(true);
-    setError(null);
-    setTargetSaved(false);
-
+    const version = ++versionRef.current;
+    setPending(action);
+    setError("");
+    setNotice("");
     try {
       const auth = await fetchAuthMe();
-      if (!auth.authenticated || !auth.user) {
-        setUserId(null);
-        setCloudSlugs(null);
-        setAuthStatus("anonymous");
-        const current = readAnonymousWatchlist();
-        const isWatched = current.some((item) => item.slug === slug);
-        const threshold = normalizeWatchThreshold(targetDraft || suggestedPrice || "") ?? "";
-        const next = isWatched
-          ? current.filter((item) => item.slug !== slug)
-          : [
-              ...current,
-              {
-                slug,
-                name,
-                currency,
-                threshold,
-                added_at: new Date().toISOString(),
-              },
-            ];
-        if (!isWatched && current.length >= MAX_WATCHLIST_ITEMS) {
-          setError(`匿名关注最多保存 ${MAX_WATCHLIST_ITEMS} 项，请先移除一项或登录同步`);
-          return;
-        }
-        if (!writeAnonymousWatchlist(next)) {
-          setError("浏览器未允许保存本地关注清单");
-          return;
-        }
-        setWatched(!isWatched);
-        if (!isWatched) {
-          setTargetDraft(threshold);
-          setShowTargetBar(true);
-        } else {
-          setShowTargetBar(false);
-        }
+      if (version !== versionRef.current) return;
+      const accountId = auth.authenticated && auth.user ? auth.user.id : null;
+      if ((action !== "add" || authStatus === "authenticated") && accountId !== userId) {
+        setError("登录状态已变化，请刷新页面后重试。");
         return;
       }
-
-      const accountId = auth.user.id;
-      const currentCloudSlugs = userId === accountId && cloudSlugs
-        ? cloudSlugs
-        : await refreshCloudState(accountId);
-      const isWatched = currentCloudSlugs.has(slug);
-      if (isWatched) {
-        try {
-          await deleteUserSubscription(slug);
-        } catch (err: any) {
-          setError(err?.message || "取消关注失败，请稍后重试");
+      let result: string | null = action === "remove" ? null : price;
+      if (accountId === null) {
+        const items = readAnonymousWatchlist();
+        const existing = items.find(item => item.slug === slug);
+        if (action === "add" && existing) {
+          // Another tab or the initial page load may have filled this in.
+          setSavedTarget(existing.threshold);
+          setUserId(null);
+          setAuthStatus("anonymous");
           return;
         }
-        writeUserWatchlist(
-          accountId,
-          readUserWatchlist(accountId).filter((item) => item.slug !== slug)
-        );
-        setCloudSlugs((prev) => {
-          const next = new Set(prev || []);
-          next.delete(slug);
-          return next;
-        });
-        setWatched(false);
-        setShowTargetBar(false);
+        if (action === "add" && items.length >= MAX_WATCHLIST_ITEMS) {
+          setError(`本机最多关注 ${MAX_WATCHLIST_ITEMS} 项，请先移除一项或登录同步。`);
+          return;
+        }
+        if (action !== "add" && !existing) {
+          setSavedTarget(null);
+          closeEditor();
+          return;
+        }
+        if (action !== "add" && existing?.threshold !== originalTarget.current) {
+          setError("目标价已在其他页面修改，请重新打开核对。");
+          return;
+        }
+        if (action === "remove") {
+          clearLocalReminder(slug);
+        } else {
+          const next = action === "save"
+            ? items.map(item => item.slug === slug ? { ...item, threshold: price } : item)
+            : [...items, { slug, name, currency, threshold: price, added_at: new Date().toISOString() }];
+          if (!writeAnonymousWatchlist(next)) {
+            setError("无法保存，请允许浏览器使用本地存储。");
+            return;
+          }
+        }
+      } else if (action === "remove") {
+        await removeReminder(slug, accountId);
       } else {
-        await performAddSubscription(accountId);
-      }
-    } catch (err: any) {
-      setAuthStatus((prev) => (prev === "loading" ? "error" : prev));
-      setError(err?.message || "关注状态暂时无法更新，请稍后重试");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function saveTargetPrice() {
-    if (authStatus !== "authenticated" && authStatus !== "anonymous") {
-      setError("正在确认登录状态，请稍后再保存");
-      return;
-    }
-    const normalized = normalizeWatchThreshold(targetDraft);
-    if (normalized === null) {
-      setError("目标价请填写大于 0 的数字（最多两位小数），或留空");
-      return;
-    }
-    versionRef.current += 1;
-    setSavingTarget(true);
-    setError(null);
-    setTargetSaved(false);
-    try {
-      if (authStatus === "authenticated" && userId !== null) {
-        const updated = await updateUserSubscription(slug, { target_price: normalized || null });
-        writeUserWatchlist(userId, [
-          ...readUserWatchlist(userId).filter((item) => item.slug !== slug),
-          subscriptionToWatchItem(updated),
+        const saved = action === "add"
+          ? await addCloudReminder(slug, price, accountId)
+          : await saveCloudTarget(slug, price, accountId);
+        result = saved.target_price ?? "";
+        writeUserWatchlist(accountId, [
+          ...readUserWatchlist(accountId).filter(item => item.slug !== slug),
+          subscriptionToWatchItem(saved),
         ]);
-      } else {
-        const current = readAnonymousWatchlist();
-        const next = current.map((item) =>
-          item.slug === slug ? { ...item, threshold: normalized } : item
-        );
-        if (!writeAnonymousWatchlist(next)) {
-          setError("浏览器未允许保存本地关注清单");
-          return;
-        }
       }
-      setTargetDraft(normalized);
-      setTargetSaved(true);
-    } catch (err: any) {
-      setError(err?.message || "目标价保存失败，请稍后重试");
+      if (version !== versionRef.current) return;
+      setUserId(accountId);
+      setAuthStatus(accountId === null ? "anonymous" : "authenticated");
+      setSavedTarget(result);
+      setNotice(action === "remove" ? "已取消降价提醒" : accountId === null ? "目标价已保存在本机，登录后可接收推送" : "提醒已同步到账号");
+      if (action !== "add") closeEditor();
+    } catch (err) {
+      if (version !== versionRef.current) return;
+      if (err instanceof DOMException && err.name === "TimeoutError") {
+        setError("请求超时，请刷新页面确认提醒状态。");
+      } else {
+        setError(err instanceof Error ? err.message : "更新失败，请稍后再试。");
+      }
     } finally {
-      setSavingTarget(false);
+      if (version === versionRef.current) setPending(null);
     }
   }
 
+  const summary = savedTarget ? money(savedTarget, currency) : "任意降价";
   return (
     <div className={compact ? "watch-action-wrap watch-action-compact" : "watch-action-wrap"}>
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={toggle}
-          disabled={loading}
-          aria-pressed={watched}
-          className={`tactile inline-flex items-center gap-1.5 font-medium transition ${
-            compact
-              ? "min-h-8 rounded-full px-3 text-xs"
-              : "rounded-[10px] px-4 py-2.5 text-sm"
-          } ${
-            watched
-              ? "bg-[color:var(--ink)] text-[color:var(--paper)]"
-              : "border border-[color:var(--line-strong)] bg-[color:var(--panel)] text-[color:var(--ink)] hover:border-[color:var(--ink)]"
-          }`}
+      <button
+        ref={trigger}
+        type="button"
+        className="watch-trigger"
+        data-watched={watched}
+        aria-haspopup={watched ? "dialog" : undefined}
+        aria-label={watched ? `编辑${name}降价提醒，${local ? "本机" : ""}${savedTarget ? "目标价" : ""}${summary}` : undefined}
+        aria-disabled={pending ? true : undefined}
+        onClick={watched ? edit : () => void commit("add")}
+      >
+        {watched ? <BellRinging size={16} weight="fill" aria-hidden /> : <Bell size={16} aria-hidden />}
+        {watched ? (
+          <>
+            {(savedTarget || local) && <span>{local ? "本机" : ""}{savedTarget ? "目标价" : ""}</span>}
+            <strong>{summary}</strong>
+            <CaretDown size={13} weight="bold" aria-hidden />
+          </>
+        ) : pending === "add" ? "保存中…" : "降价提醒"}
+      </button>
+      <span className="sr-only" role="status">{notice}</span>
+      {!watched && error && <p className="watch-error" role="alert">{error}</p>}
+      {watched && (
+        <dialog
+          ref={dialog}
+          aria-labelledby={titleId}
+          className="watch-editor"
+          onCancel={event => {
+            event.preventDefault();
+            if (pending) return;
+            if (confirmRemove) setConfirmRemove(false);
+            else closeEditor();
+          }}
+          onClick={event => { if (event.target === event.currentTarget && !pending) closeEditor(); }}
         >
-          {watched ? <BellRinging size={compact ? 14 : 17} weight="fill" aria-hidden="true" /> : <Bell size={compact ? 14 : 17} aria-hidden="true" />}
-          <span>{watched ? "已设降价提醒" : "降价提醒"}</span>
-        </button>
-        {watched && !showTargetBar ? (
-          <button
-            type="button"
-            onClick={() => setShowTargetBar(true)}
-            className="text-xs text-[color:var(--muted)] underline underline-offset-4 hover:text-[color:var(--ink)]"
-          >
-            {targetDraft ? `目标价 ≤ ${currencySymbol}${targetDraft}` : "设置目标价"}
-          </button>
-        ) : null}
-      </div>
-      {watched && showTargetBar ? (
-        <div className="watch-target-bar mt-2 flex flex-wrap items-center gap-2 rounded-[8px] border border-[color:var(--line-strong)] bg-[color:var(--panel)] px-3 py-2 text-xs">
-          <label className="inline-flex items-center gap-1.5 text-[color:var(--muted)]">
-            <span>低于</span>
-            <span className="inline-flex items-center rounded border border-[color:var(--line-strong)] bg-[color:var(--paper)] px-1.5 py-0.5 text-[color:var(--ink)]">
-              <span className="text-[color:var(--muted)]">{currencySymbol}</span>
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                inputMode="decimal"
-                value={targetDraft}
-                onChange={(e) => {
-                  setTargetDraft(e.target.value);
-                  setTargetSaved(false);
-                }}
-                placeholder="不限"
-                aria-label={`${name} 目标提醒价`}
-                className="w-16 bg-transparent pl-0.5 text-xs tabular-nums outline-none"
-              />
-            </span>
-            <span>提醒</span>
-          </label>
-          <button
-            type="button"
-            onClick={() => void saveTargetPrice()}
-            disabled={savingTarget || authStatus === "loading" || authStatus === "error"}
-            className="rounded border border-[color:var(--line-strong)] px-2 py-0.5 font-medium text-[color:var(--ink)] hover:border-[color:var(--ink)] disabled:opacity-50"
-          >
-            {targetSaved ? <span className="inline-flex items-center gap-1"><Check size={11} weight="bold" aria-hidden="true" />已保存</span> : savingTarget ? "保存中…" : "保存"}
-          </button>
-          <span className="text-[color:var(--muted)]">
-            {authStatus === "authenticated" ? "已同步云端" : "已暂存本浏览器"} ·{" "}
-            <Link prefetch={false} href="/watchlist" className="font-medium text-[color:var(--ink)] underline underline-offset-4">
-              {authStatus === "authenticated" ? "管理关注清单" : "管理 / 绑定 QQ 推送"}
-            </Link>
-          </span>
-        </div>
-      ) : null}
-      {error && (
-        <p className="mt-1.5 text-xs text-[color:var(--danger)]" role="alert">
-          {error}
-        </p>
+          <form onSubmit={event => { event.preventDefault(); void commit("save"); }}>
+            <header>
+              <div>
+                <h2 id={titleId}>降价提醒</h2>
+                <p>{name}{suggestedPrice && ` · 当前有货价 ${money(suggestedPrice, currency)}`}</p>
+              </div>
+              <button type="button" className="watch-close" disabled={!!pending} onClick={closeEditor} aria-label="关闭降价提醒设置">
+                <X size={19} aria-hidden />
+              </button>
+            </header>
+            <label htmlFor={`${titleId}-price`}>目标价</label>
+            <div className="watch-price-row">
+              <div className="watch-price-field">
+                <span>{currencySymbol}</span>
+                <input
+                  ref={field}
+                  id={`${titleId}-price`}
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  value={targetDraft}
+                  onChange={event => { setTargetDraft(event.target.value); setError(""); }}
+                  placeholder="不限"
+                  aria-describedby={hintId}
+                  aria-invalid={!!error}
+                  disabled={!!pending}
+                />
+              </div>
+              <button type="submit" disabled={!!pending}>{pending === "save" ? "保存中…" : "保存"}</button>
+            </div>
+            {error && <p className="watch-error" role="alert">{error}</p>}
+            <p id={hintId} className="watch-hint">留空表示关注任意降价。{local ? "仅保存在本机，登录后可接收邮件或 QQ 提醒。" : "已同步到账号，可在关注清单管理邮件和 QQ 提醒。"}</p>
+            <div className="watch-controls">
+              {confirmRemove ? (
+                <div className="watch-remove-confirm" role="group" aria-label="确认取消降价提醒">
+                  <span>取消提醒？</span>
+                  <button ref={keepButton} type="button" disabled={!!pending} onClick={() => setConfirmRemove(false)}>保留</button>
+                  <button type="button" className="watch-remove-commit" disabled={!!pending} onClick={() => void commit("remove")}>
+                    {pending === "remove" ? "取消中…" : "确认取消"}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {pending ? <span>管理关注与推送</span> : (
+                    <Link href="/watchlist" prefetch={false} onClick={closeEditor}>管理关注与推送<CaretRight size={14} aria-hidden /></Link>
+                  )}
+                  <button ref={cancelTrigger} type="button" disabled={!!pending} onClick={() => setConfirmRemove(true)}>取消提醒</button>
+                </>
+              )}
+            </div>
+          </form>
+        </dialog>
       )}
     </div>
   );

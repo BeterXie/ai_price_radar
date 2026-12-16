@@ -2,6 +2,15 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.158] - 2026-12-17
+
+- Redesign the main site home, quote controls, mobile navigation, footer, lab, reading pages and dialogs. Keep manual theme selection alongside the system default, and preserve sponsorship labels and campaign attribution.
+- Show saved price targets next to quote counts. Edit them in a separate panel and confirm removal in the watchlist and product view.
+- Limit merchant profile lock waits during publication. Keep unsaved edits visible and return a retryable response on a database timeout.
+- Classify ChatGPT Plus listings by the product sold. Preserve low-price warnings and separate base accounts, verification services, trial access and mailbox delivery.
+- Add an optional Jev second opinion to the admin offer list. Send only recognized product terms and keep all decisions with moderators.
+- Prevent duplicate follows and login migrations from resetting saved targets or notification preferences.
+
 ## [3.9.157] - 2026-12-16
 
 - Filter by the shop connector directly so the database can estimate source sizes during searches. Handle the shared LDXP and Yunmao connector explicitly and keep platform identities unchanged.

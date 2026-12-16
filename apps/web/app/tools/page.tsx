@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  ArrowRight,
+  CaretRight,
   Bell,
   BookOpenText,
   Calculator,
@@ -153,9 +153,9 @@ export default async function ToolsHubPage() {
 
   return (
     <InfoPage
-      eyebrow="工具中心"
+      className="tools-page"
       title="工具与行情"
-      description="常用验证与测算工具、实时行情榜单和购买参考。"
+      description="计算订阅成本、比较模型，或查看本周价格变化。"
     >
       <GuideJsonLd
         data={breadcrumbJsonLd([
@@ -172,7 +172,7 @@ export default async function ToolsHubPage() {
             >
               {section.heading}
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="tool-list">
               {section.items.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -180,21 +180,21 @@ export default async function ToolsHubPage() {
                     key={item.href}
                     href={item.href}
                     prefetch={false}
-                    className="group flex items-start gap-3 rounded-xl border border-[color:var(--line)] bg-[color:var(--panel)] p-4 transition-colors hover:border-[color:var(--ink)] hover:bg-[color:var(--subtle)]"
+                    className="tool-entry group"
                   >
-                    <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[color:var(--line)] bg-[color:var(--subtle)] text-[color:var(--ink)]">
-                      <Icon size={18} aria-hidden="true" />
+                    <span className="tool-icon">
+                      <Icon size={21} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2 text-sm font-semibold text-[color:var(--ink)]">
-                        <span className="truncate">{item.title}</span>
-                        <ArrowRight
+                      <span className="flex items-center justify-between gap-2 text-base font-semibold text-[color:var(--ink)]">
+                        <span>{item.title}</span>
+                        <CaretRight
                           size={14}
                           aria-hidden="true"
                           className="shrink-0 text-[color:var(--muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[color:var(--ink)]"
                         />
                       </span>
-                      <span className="mt-1 block text-xs leading-5 text-[color:var(--muted)]">
+                      <span className="mt-1 block text-[.8125rem] leading-5 text-[color:var(--muted)]">
                         {item.summary}
                       </span>
                     </span>

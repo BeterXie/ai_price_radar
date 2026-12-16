@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import { RelayGroupFields, groupInputs, type RelayGroupDraft } from "@/components/relay-group-fields";
 import { updateUserRelay, updateUserShop } from "@/lib/auth-client";
+import { exactTime } from "@/lib/format";
 import type { UserRelayItem, UserShopItem } from "@/lib/types";
 
 const SHOP_STATUS_LABELS: Record<string, { label: string; tone: string }> = {
@@ -120,7 +121,13 @@ function ShopSelfServiceCard({
       setEditing(false);
       setFeedback({ type: "success", text: "店铺名称与公开简介已保存" });
     } catch (err) {
-      setFeedback({ type: "error", text: err instanceof Error ? err.message : "保存失败，请重试" });
+      const message = err instanceof Error ? err.message : "";
+      setFeedback({
+        type: "error",
+        text: !message || message.startsWith("Request failed")
+          ? "店铺资料未能保存，编辑内容已保留。请稍后重试。"
+          : message,
+      });
     } finally {
       setSaving(false);
     }
@@ -147,6 +154,7 @@ function ShopSelfServiceCard({
               <>
                 <span>在售报价：{shop.offer_count} 条</span>
                 <span>累计点击：{shop.total_clicks} 次</span>
+                {shop.last_success_at && <span>最近成功采集 {exactTime(shop.last_success_at)}</span>}
                 {shop.shop_token ? (
                   <Link
                     href={`/shops/${encodeURIComponent(shop.shop_token)}`}
@@ -166,7 +174,7 @@ function ShopSelfServiceCard({
           <button
             type="button"
             onClick={handleOpenEdit}
-            className="button-secondary !min-h-8 !px-3 text-xs inline-flex items-center gap-1.5"
+            className="button-secondary !px-3 text-sm inline-flex items-center gap-1.5"
           >
             <PencilSimple size={14} /> 编辑名称与简介
           </button>
@@ -231,14 +239,14 @@ function ShopSelfServiceCard({
               type="button"
               disabled={saving}
               onClick={() => setEditing(false)}
-              className="button-secondary !min-h-8 !px-3 text-xs disabled:opacity-50"
+              className="button-secondary !px-3 text-sm disabled:opacity-50"
             >
               取消
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="button-primary !min-h-8 !px-4 text-xs disabled:opacity-50"
+              className="button-primary !px-4 text-sm disabled:opacity-50"
             >
               {saving ? "保存中…" : "保存修改"}
             </button>

@@ -25,18 +25,17 @@ export default async function ShopSubmitPage({ searchParams }: { searchParams: P
   const initialSourceType = SOURCE_INTAKE_OPTIONS.find((option) => option.id === type)?.id || "ldxp";
 
   return (
-    <main id="main-content" className="shell py-12 md:py-16" data-vds-schema="v3.1" data-vds-layer="field" data-vds-action="task-orientation eligibility-check structured-form explicit-feedback">
+    <main id="main-content" className="shell shop-submit-page py-12 md:py-16" data-vds-schema="v3.1" data-vds-layer="field" data-vds-action="task-orientation eligibility-check structured-form explicit-feedback">
       <section className="shop-submit-layout">
-        <div className="shop-submit-intro lg:pt-4">
-          <p className="eyebrow">来源收录</p>
-          <h1 className="page-title mt-4" data-vds-role="title">提交商品来源</h1>
-          <p className="lede mt-6" data-vds-role="explanation">提交公开店铺、商品页面、结构化 JSON Feed 或 API 中转站。商品来源核验报价信息；中转站使用提供的 Base URL、检测密钥和模型进行接口探活。</p>
+        <div className="shop-submit-intro">
+          <h1 className="page-title" data-vds-role="title">提交商品来源</h1>
+          <p className="lede" data-vds-role="explanation">提交公开店铺、商品页面或 JSON Feed，申请收录报价。API 中转站还需提供 Base URL、检测密钥和模型，用于检查接口可用性。</p>
         </div>
 
         <AdSlot placement="shop_submit" limit={1} variant="intake" className="shop-submit-sponsor" />
 
         <div className="shop-submit-criteria">
-          <div className="max-w-xl border-t border-black">
+          <div className="max-w-xl border-t hairline">
             {[
               { Icon: Eye, title: "核验来源信息", copy: "商品页面或 Feed 需公开可访问；中转站需提供公开官网和可用的接口信息。" },
               { Icon: ShieldCheck, title: "确认提交权限", copy: "使用已验证的登录邮箱提交。中转站密钥加密保存，请使用专门用于检测的低额度密钥。" },
@@ -54,17 +53,18 @@ export default async function ShopSubmitPage({ searchParams }: { searchParams: P
 
           <p className="mt-6 max-w-xl text-sm leading-6 text-[color:var(--muted)]">申请先进入审核队列。接口检测会发送简短模型请求，可能消耗少量额度；结果仅代表该密钥和模型在采样时的表现。</p>
           {meta?.advertise_enabled ? (
-            <div className="mt-6 max-w-xl rounded-[12px] border border-[color:var(--line)] bg-[color:var(--surface)] p-4 text-xs leading-6 text-[color:var(--muted)]">
-              <span className="font-semibold text-[color:var(--ink)]">💡 需要更多商业曝光与推广合作？</span>
+            <div className="mt-6 max-w-xl rounded-[16px] border border-[color:var(--line)] bg-[color:var(--panel)] p-4 text-sm leading-6 text-[color:var(--muted)]">
+              <span className="font-semibold text-[color:var(--ink)]">推广与赞助</span>
               <p className="mt-1">
                 如需开展核心分类置顶推荐、CPS 专属优惠码合作或品牌赞助，请参阅{" "}
                 <Link href="/advertise" className="font-medium underline text-[color:var(--ink)]">
                   商务合作 / 广告投放
                 </Link>
-                ，或直接发送邮件至{" "}
-                <a href={`mailto:${BUSINESS_EMAIL}`} className="font-medium underline text-[color:var(--ink)]">
-                  {BUSINESS_EMAIL}
-                </a>
+                {BUSINESS_EMAIL && <>，或发送邮件至{" "}
+                  <a href={`mailto:${BUSINESS_EMAIL}`} className="font-medium underline text-[color:var(--ink)]">
+                    {BUSINESS_EMAIL}
+                  </a>
+                </>}
                 。
               </p>
             </div>

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -233,6 +235,63 @@ def test_merchant_shop_selfservice_matches_email_and_updates_public_shop(client:
     _login_as(client, test_db, email="intruder@example.com")
     assert client.get("/api/v1/user/shops").json()["count"] == 0
     assert client.patch(f"/api/v1/user/shops/{intake.id}", json={"shop_name": "hijack"}).status_code == 404
+
+
+def test_merchant_can_retry_after_publisher_releases_intake():
+    url = os.getenv("TEST_POSTGRES_URL") or os.getenv("SITE_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Requires two independent PostgreSQL transactions")
+
+    schema = "shop_edit_" + uuid4().hex
+    admin = create_engine(url)
+    engine = create_engine(url, connect_args={"options": f"-csearch_path={schema} -cstatement_timeout=5000"})
+    sqlstates = []
+
+    @event.listens_for(engine, "handle_error")
+    def record_contention(context):
+        sqlstates.append(getattr(context.original_exception, "sqlstate", None))
+
+    with admin.begin() as conn:
+        conn.exec_driver_sql(f"CREATE SCHEMA {schema}")
+    try:
+        Base.metadata.create_all(engine)
+        factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+        with factory() as db, factory() as publisher:
+            client = TestClient(app)
+            app.dependency_overrides[get_db] = lambda: db
+            owner = _login_as(client, db, email="merchant@example.com")
+            shop = Shop(token="dujiao-next-demo", source_url="https://demo.example/", platform="dujiao_next",
+                        name="示例店", description="原简介", status="success")
+            intake = SourceIntake(source_type="dujiao_next", detected_platform="dujiao_next",
+                                  source_key=shop.source_url, source_url=shop.source_url,
+                                  contact_email=owner.email, origin="manual", status="published",
+                                  shop_description="原简介")
+            db.add_all([shop, intake])
+            db.commit()
+            path = f"/api/v1/user/shops/{intake.id}"
+            publisher.scalar(select(SourceIntake).where(SourceIntake.id == intake.id).with_for_update())
+            response = client.patch(path, json={"description": "新简介"})
+            assert response.status_code == 503
+            assert sqlstates == ["55P03"]  # lock_timeout, not statement_timeout
+            assert response.headers["Retry-After"] == "60"
+            assert "稍后重试" in response.json()["detail"]
+            publisher.rollback()
+            db.refresh(shop)
+            db.refresh(intake)
+            assert shop.description == intake.shop_description == "原简介"
+            assert intake.submitted_by is None
+            response = client.patch(path, json={"description": "新简介"})
+            assert response.status_code == 200
+            assert response.json()["description"] == "新简介"
+            db.refresh(shop)
+            db.refresh(intake)
+            assert shop.description == intake.shop_description == "新简介"
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
+        with admin.begin() as conn:
+            conn.exec_driver_sql(f"DROP SCHEMA {schema} CASCADE")
+        admin.dispose()
 
 
 def test_relay_operator_selfservice_updates_key_and_profile_without_admin_fields(client: TestClient, test_db):

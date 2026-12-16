@@ -58,7 +58,7 @@ function Caution({ offer, compact = false }: { offer: Offer; compact?: boolean }
 }
 
 function Heat({ activity, grouped, failed }: { activity?: QuoteActivity; grouped: boolean; failed: boolean }) {
-  return <span className="quote-heat" data-has-value={Boolean(activity)} title={`${grouped ? "本组同款商品各店铺" : "这条店铺报价"}最近 7 天访问原站次数，非销量。${activity ? `统计截至 ${exactTime(activity.endAt)}` : ""}`}><Fire size={13} aria-hidden /><span><span className="quote-heat-label">近7天访问 </span><b>{activity ? activity.count.toLocaleString("zh-CN") : failed || activity === null ? "暂不可用" : "加载中"}</b></span></span>;
+  return <span className="quote-heat" data-has-value={Boolean(activity)} title={`${grouped ? "本组同款商品各店铺" : "这条店铺报价"}最近 7 天访问原站次数，非销量。${activity ? `统计截至 ${exactTime(activity.endAt)}` : ""}`}><Fire size={13} aria-hidden /><span><span className="sr-only">{grouped ? "同款各店合计" : "该报价"}近 7 天访问原站次数 </span><span className="quote-heat-label" aria-hidden>近7天访问 </span><b>{activity ? activity.count.toLocaleString("zh-CN") : failed || activity === null ? "暂不可用" : "加载中"}</b></span></span>;
 }
 
 export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sponsor, standalone = false }: { quote: Quote; view: "shops" | "description"; snapshotId?: number | null; filterQuery: string; onClose?: () => void; sponsor?: ContextualAds["detail"]; standalone?: boolean }) {
@@ -129,8 +129,17 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
       {quote.offer.risk_flags.length > 0 && <p className="quote-detail-warning">商品说明提到：{quote.offer.risk_flags.join("、")}</p>}
   </section>;
   const Heading = standalone ? "h1" : "h2";
+  const stickyToolbar = isPrimaryMarket && !standalone;
+  const title = <Heading id="quote-dialog-title">{quote.offer.original_name}</Heading>;
   const content = <div className="quote-dialog-inner">
-      <header><div><p>{quote.name || quoteBrand(quote.slug)} · {quoteCategory(quote.offer)}</p><Heading id="quote-dialog-title">{quote.offer.original_name}</Heading></div>{!standalone && <button type="button" autoFocus className="quote-close" onClick={onClose} aria-label="关闭报价详情"><X size={22} /></button>}</header>
+      <header>
+        <div>
+          <p>{quote.name || quoteBrand(quote.slug)} · {quoteCategory(quote.offer)}</p>
+          {!stickyToolbar && title}
+        </div>
+        {!standalone && <button type="button" autoFocus className="quote-close" onClick={onClose} aria-label="关闭报价详情"><X size={22} /></button>}
+      </header>
+      {stickyToolbar && title}
       <div className={`quote-detail-overview${sponsor ? " has-sponsor" : ""}${sponsor && sponsor.length > 1 ? " has-sponsor-group" : ""}`}>
         <div className="quote-detail-facts">
           <Caution offer={quote.offer} />
@@ -206,7 +215,19 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
     );
   };
   const identity = (quote: Quote) => <div className="quote-identity"><div className="quote-product-label">{quote.slug ? <Link prefetch={false} href={quoteProductHref(quote.slug, filterQuery)}>{quote.name || quoteBrand(quote.slug)}</Link> : <span>商品报价</span>}{categoryMeta(quote.offer)}</div><h3>{isPrimaryMarket ? <button type="button" className="quote-title-trigger" onClick={() => setSelected({ quote, view: "description" })}>{quote.offer.original_name}</button> : quote.offer.original_name}</h3>{matchSnippet(quote)}<Caution offer={quote.offer} compact />{isMarketTable && <span className="quote-inline-shop">{shop(quote)}</span>}</div>;
-  const shop = (quote: Quote) => <Link prefetch={false} className="quote-shop" href={`/shops/${encodeURIComponent(quote.offer.shop_token)}`}>{quote.offer.shop_name}</Link>;
+  const shop = (quote: Quote, showObservation = false) => (
+    <>
+      <Link prefetch={false} className="quote-shop" href={`/shops/${encodeURIComponent(quote.offer.shop_token)}`}>
+        {showObservation ? <span className="quote-shop-name">{quote.offer.shop_name}</span> : quote.offer.shop_name}
+      </Link>
+      {showObservation && (
+        <span className="quote-mobile-meta">
+          <time dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}</time>
+          {heat(quote)}
+        </span>
+      )}
+    </>
+  );
   const stock = (quote: Quote) => {
     const label = quoteInventory(quote.offer);
     const available = quoteAvailable(quote.offer);
@@ -218,17 +239,11 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
   const heat = (quote: Quote) => <Heat activity={activity[quote.offer.id]} grouped={grouped} failed={heatFailed} />;
   const price = (quote: Quote) => <strong className="quote-price">{money(quote.offer.price, quote.offer.currency)}</strong>;
   const purchase = (quote: Quote) => quote.group && quote.group.shop_count > 1
-    ? <button type="button" className="quote-visit" onClick={() => setSelected({ quote, view: "shops" })} aria-haspopup="dialog" aria-label={`去原站下单：选择 ${quote.offer.original_name} 的店铺`}><ResponsiveLabel full="去原站下单" short="下单" /><Storefront size={14} aria-hidden /></button>
+    ? <button type="button" className="quote-visit" onClick={() => setSelected({ quote, view: "shops" })} aria-haspopup="dialog" aria-label={`去原站下单，选店 · ${quote.group.shop_count} 家，${quote.offer.original_name}`}><ResponsiveLabel full="去原站下单" short={`选店 · ${quote.group.shop_count} 家`} /><Storefront size={14} aria-hidden /></button>
     : <Visit offer={quote.offer} compact clickContext={quote.position ? searchClickContext(filterQuery, quote.position) : undefined} />;
   const more = (quote: Quote) => <button type="button" className={`quote-more${isMarketTable ? " quote-compare" : ""}`} onClick={() => setSelected({ quote, view: "shops" })} aria-label={`查看 ${quote.offer.original_name} 的同款店铺报价`}>{quote.group && quote.group.shop_count > 1 ? <>同款 <b className="quote-shop-count">{quote.group.shop_count}</b> 家</> : "商品详情"}</button>;
   const details = (quote: Quote) => <button type="button" className="quote-more quote-details" onClick={() => setSelected({ quote, view: "description" })} aria-label={`查看 ${quote.offer.original_name} 的商品详情`}><ResponsiveLabel full="商品详情" short="详情" /></button>;
   const updated = (quote: Quote) => <time className="quote-updated" dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}更新</time>;
-  const mobileUpdated = (quote: Quote) => (
-    <span className="quote-mobile-meta">
-      <span aria-hidden="true">·</span>
-      <time dateTime={quote.offer.observed_at} title={exactTime(quote.offer.observed_at)} suppressHydrationWarning>{relativeTime(quote.offer.observed_at)}</time>
-    </span>
-  );
   let body: ReactNode;
   if (isMarketTable) {
     const mobileToolbarSponsor = contextAds?.toolbar;
@@ -240,7 +255,25 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
         <th scope="col">商品热度{SITE_ID === "pricememo" && <small title="最近 7 天访问原站次数，非销量">近 7 天访问</small>}</th>
         <th scope="col">来源</th>
       </tr></thead><tbody>{quotes.flatMap((quote, index) => {
-      const row = <tr key={quote.offer.id}><td>{identity(quote)}{updated(quote)}</td><td>{shop(quote)}{isPrimaryMarket && mobileUpdated(quote)}<small>{quote.offer.source_platform_label}</small></td><td>{price(quote)}</td><td>{stock(quote)}</td><td>{heat(quote)}</td><td><div className="quote-market-actions">{purchase(quote)}{quote.group && quote.group.shop_count > 1 && more(quote)}{details(quote)}</div></td></tr>;
+      const row = (
+        <tr key={quote.offer.id}>
+          <td>{identity(quote)}{updated(quote)}</td>
+          <td>
+            {shop(quote, isPrimaryMarket)}
+            <small>{quote.offer.source_platform_label}</small>
+          </td>
+          <td>{price(quote)}</td>
+          <td>{stock(quote)}</td>
+          <td>{heat(quote)}</td>
+          <td>
+            <div className="quote-market-actions">
+              {purchase(quote)}
+              {quote.group && quote.group.shop_count > 1 && more(quote)}
+              {details(quote)}
+            </div>
+          </td>
+        </tr>
+      );
       if (mobileToolbarSponsor && index === sponsorInsertAfter) {
         return [
           row,

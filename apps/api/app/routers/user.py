@@ -9,8 +9,8 @@ import threading
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -328,9 +328,11 @@ def _subscription_to_read(
 
 @router.get("/subscriptions", response_model=UserSubscriptionListOut)
 def get_user_subscriptions(
+    request: Request,
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ) -> UserSubscriptionListOut:
+    _verify_expected_user_header(request, current_user)
     subs = list(
         db.scalars(
             select(UserProductSubscription)
@@ -359,9 +361,11 @@ def get_user_subscriptions(
 @router.post("/subscriptions", response_model=UserSubscriptionRead)
 def create_or_update_subscription(
     payload: UserSubscriptionCreateOrUpdate,
+    request: Request,
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ) -> UserSubscriptionRead:
+    _verify_expected_user_header(request, current_user)
     clean_slug = canonical_product_slug(payload.product_slug)
     product = db.scalar(
         select(Product).where(Product.slug == clean_slug, Product.is_visible.is_(True))
@@ -376,6 +380,7 @@ def create_or_update_subscription(
         ).with_for_update()
     )
     now = datetime.now(timezone.utc)
+    created = False
     if sub is None:
         try:
             with db.begin_nested():
@@ -387,6 +392,7 @@ def create_or_update_subscription(
                 )
                 db.add(sub)
                 db.flush()
+            created = True
         except IntegrityError:
             sub = db.scalar(
                 select(UserProductSubscription)
@@ -398,10 +404,13 @@ def create_or_update_subscription(
             )
             if sub is None:
                 raise
-    sub.target_price = payload.target_price
-    sub.notify_email = payload.notify_email
-    sub.notify_bot = payload.notify_bot
-    sub.updated_at = now
+    # A stale tab or a local migration must also respect the winner of a
+    # concurrent INSERT, including both notification preferences.
+    if created or not payload.create_only:
+        sub.target_price = payload.target_price
+        sub.notify_email = payload.notify_email
+        sub.notify_bot = payload.notify_bot
+        sub.updated_at = now
 
     db.commit()
     db.refresh(sub)
@@ -411,9 +420,11 @@ def create_or_update_subscription(
 @router.delete("/subscriptions/{slug}")
 def delete_subscription(
     slug: str,
+    request: Request,
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
+    _verify_expected_user_header(request, current_user)
     clean_slug = canonical_product_slug(slug)
     res = db.execute(
         delete(UserProductSubscription).where(
@@ -429,9 +440,11 @@ def delete_subscription(
 def patch_subscription(
     slug: str,
     payload: UserSubscriptionPatch,
+    request: Request,
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ) -> UserSubscriptionRead:
+    _verify_expected_user_header(request, current_user)
     clean_slug = canonical_product_slug(slug)
     sub = db.scalar(
         select(UserProductSubscription).where(
@@ -1313,6 +1326,10 @@ def patch_user_shop(
     )
     response.headers["Cache-Control"] = "no-store"
     try:
+        # Publishing holds the intake and shop rows during its replay. A merchant
+        # edit should return promptly and leave both rows untouched if they are busy.
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SET LOCAL lock_timeout = '1500ms'"))
         updated = update_user_shop(db, current_user, intake_id, payload)
         db.add(
             UserActionLog(
@@ -1330,6 +1347,15 @@ def patch_user_shop(
     except SelfServiceError as exc:
         db.rollback()
         _raise_selfservice(exc)
+    except OperationalError as exc:
+        db.rollback()
+        if getattr(exc.orig, "sqlstate", None) not in {"55P03", "57014"}:
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="店铺资料暂时无法保存，请保留编辑内容，稍后重试。",
+            headers={"Cache-Control": "no-store", "Retry-After": "60"},
+        ) from None
     from ..services.catalog import clear_public_read_caches
     clear_public_read_caches()
     return updated

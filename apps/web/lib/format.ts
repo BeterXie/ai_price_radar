@@ -14,9 +14,14 @@ export function money(value: string | number | null, currency = "CNY") {
   }
 }
 
+// SQLite drops the zone suffix on the API's UTC datetime fields.
+export function apiTimestamp(value: string) {
+  return Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?$/.test(value) ? value + "Z" : value);
+}
+
 export function exactTime(value: string | null) {
   if (!value) return "暂无";
-  const date = new Date(value);
+  const date = new Date(apiTimestamp(value));
   if (!Number.isFinite(date.getTime())) return "暂无";
   const parts = new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
@@ -33,7 +38,7 @@ export function exactTime(value: string | null) {
 
 export function relativeTime(value: string | null, now = Date.now()) {
   if (!value) return "暂无更新";
-  const diff = now - new Date(value).getTime();
+  const diff = now - apiTimestamp(value);
   if (!Number.isFinite(diff)) return "暂无更新";
   const minutes = Math.max(0, Math.floor(diff / 60000));
   if (minutes < 1) return "刚刚";

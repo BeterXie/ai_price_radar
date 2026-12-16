@@ -28,6 +28,7 @@ test("catalog and standalone offers expose purchasing directly in the market tab
     assert.match(html, /<th scope="col">店铺<\/th><th scope="col">报价<\/th><th scope="col">库存<\/th>/);
     assert.ok(purchase > 0 && purchase < html.indexOf("商品详情"));
     assert.match(html.slice(purchase, purchase + 500), /target="_blank".*去原站下单/s);
+    assert.match(html, /class="quote-label-short" aria-hidden="true">下单<\/span>/);
     assert.match(html, /去原站下单：示例店铺 · Gemini Plus 6 个月激活链接（新窗口打开）/);
     assert.doesNotMatch(html, /<details|查看店铺报价/);
   }
@@ -51,7 +52,8 @@ test("same-product ordering asks the user to choose a shop and keeps a separate 
     groups: [{ product_slug: "gemini-plus", product_name: "Google AI Plus", fingerprint: "one", representative: offer, offer_count: 3, shop_count: 2 }],
   }));
   assert.match(html, /<button[^>]+class="quote-visit"[^>]+aria-haspopup="dialog"/);
-  assert.match(html, /去原站下单：选择 Gemini Plus 6 个月激活链接 的店铺/);
+  assert.match(html, /aria-label="去原站下单，选店 · 2 家，Gemini Plus 6 个月激活链接"/);
+  assert.match(html, /class="quote-label-short" aria-hidden="true">选店 · 2 家/);
   assert.match(html, /同款 <b\b[^>]*>2<\/b> 家/);
   assert.match(html, /class="quote-more quote-details"[^>]*>.*商品详情.*<\/button>/);
   assert.doesNotMatch(html, /href="https:\/\/shop.example\/products\/42"/);

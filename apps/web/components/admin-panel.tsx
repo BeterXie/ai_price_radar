@@ -25,6 +25,7 @@ import {
 import { money, stockLabel } from "@/lib/format";
 import { publicSourcePlatform } from "@/lib/source-intake.mjs";
 import { SourceDiscoveryPanel } from "@/components/source-discovery-panel";
+import { OfferClassificationReview } from "@/components/offer-classification-review";
 import { SkillsAdminPanel } from "@/components/skills-admin-panel";
 import { CouponsAdminPanel } from "@/components/coupons-admin-panel";
 import { PromoAdminPanel } from "@/components/promo-admin-panel";
@@ -2065,6 +2066,10 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
                     {offer.original_category && (
                       <p className="mt-1 text-xs text-black/50">商家原始分类：{offer.original_category}</p>
                     )}
+                    <OfferClassificationReview
+                      key={JSON.stringify([offer.id, offer.product_slug, offer.title, offer.original_category, offer.updated_at])}
+                      api={API} headers={verifiedHeaders} offerId={offer.id} currentSlug={offer.product_slug}
+                    />
                     {offer.hidden_reason && (
                       <div className="mt-2 rounded-[8px] border border-[color:var(--danger)]/25 bg-[color:var(--danger-soft)] px-2.5 py-1.5 text-xs text-[color:var(--danger)]">
                         <strong>🚫 受限拦截原因：</strong>{offer.hidden_reason}

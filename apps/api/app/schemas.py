@@ -1287,6 +1287,7 @@ class UserSubscriptionRead(BaseModel):
 
 class UserSubscriptionCreateOrUpdate(BaseModel):
     product_slug: str = Field(min_length=1, max_length=120)
+    create_only: bool = False
     target_price: Decimal | None = Field(default=None, ge=0, le=Decimal("99999999.99"), max_digits=10, decimal_places=2)
     notify_email: bool = True
     notify_bot: bool = True

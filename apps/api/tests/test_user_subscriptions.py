@@ -116,6 +116,7 @@ def test_user_subscriptions_crud(client: TestClient, test_db):
         json={
             "product_slug": "chatgpt-plus",
             "target_price": "140.00",
+            "create_only": True,
             "notify_email": True,
             "notify_bot": True,
         },
@@ -161,6 +162,21 @@ def test_user_subscriptions_crud(client: TestClient, test_db):
     assert patch_resp.json()["notify_email"] is False
     assert patch_resp.json()["notify_bot"] is False
     assert patch_resp.json()["target_price"] == "130.00"
+
+    stale = client.post(
+        "/api/v1/user/subscriptions",
+        headers=headers,
+        json={"product_slug": "chatgpt-plus", "target_price": "145.00", "create_only": True},
+    )
+    assert stale.status_code == 200
+    assert stale.json() == patch_resp.json()
+    wrong_account = {**headers, "X-Expected-User-Id": "999999999"}
+    path = "/api/v1/user/subscriptions"
+    assert client.get(path, headers=wrong_account).status_code == 409
+    assert client.post(path, headers=wrong_account, json={"product_slug": "chatgpt-plus"}).status_code == 409
+    assert client.patch(f"{path}/chatgpt-plus", headers=wrong_account, json={"notify_email": True}).status_code == 409
+    assert client.delete(f"{path}/chatgpt-plus", headers=wrong_account).status_code == 409
+    assert client.get(path, headers=headers).json()["items"] == [patch_resp.json()]
 
     # 8. Delete subscription
     del_resp = client.delete("/api/v1/user/subscriptions/chatgpt-plus", headers=headers)

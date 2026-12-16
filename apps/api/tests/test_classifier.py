@@ -540,6 +540,139 @@ def test_detail_description_and_robust_exclusions(
         assert result.delivery_type == expected_delivery, f"Delivery mismatch for '{title}': got {result.delivery_type}"
 
 
+@pytest.mark.parametrize(("title", "category", "description", "delivery"), [
+    ("PIX Plus成品号 未接马｜账号----密码----2FA未接马", "日抛plus", "发货形式：邮箱----密码----2FA", "semi_finished_account"),
+    ("【Upi渠道】Plus独享成品账号 | iCloud邮箱 | 质保首登", "Plus账号", "", "finished_account"),
+])
+def test_low_price_plus_keeps_plan_when_email_is_part_of_delivery(title, category, description, delivery):
+    result = classify_product(title, category, description, source_platform="ldxp", price="4.95")
+    assert result.slug == "chatgpt-plus"
+    assert result.delivery_type == delivery
+    assert result.is_comparable
+    assert "abnormal_low_price" in result.risk_flags
+
+
+def test_low_price_email_or_eligibility_alone_is_not_a_plus_subscription():
+    assert classify_product("ChatGPT Plus 注册专用邮箱", "邮箱", price=1.20).slug != "chatgpt-plus"
+    result = classify_product("ChatGPT Plus 成品号", "Plus账号", "仅发半价资格号，邮箱交付", price=4.95)
+    assert result.slug == "chatgpt-account"
+
+
+@pytest.mark.parametrize(("title", "delivery"), [
+    ("【gopay-Plus】独享成品号｜纯手工注册｜ic｜账密2FA｜未接🐎 | 主页接马低至0.04元/次| 质保首登|", "semi_finished_account"),
+    ("Plus独享账号|新注册的upi或pix|未接马|购物30分钟内质保|自己改2fa不售后|codex需要手机接🐎", "semi_finished_account"),
+    ("Plus成品号 pix渠道 带账密2fa 未接马 质保一小时内首登 5h", "semi_finished_account"),
+    ("【gopay-Plus】独享成品号｜纯手工注册｜ic｜账密2FA｜已接🐎 | 质保首登", "finished_account"),
+    ("Open Plus 账号，登录后可更换邮箱", "finished_account"),
+    ("GPT 已开通Plus 成品账号", "finished_account"),
+    ("ChatGPT Ｐｌｕｓ 日抛 未接马", "trial_account"),
+])
+@pytest.mark.parametrize("price", [4.60, 7.99, 8, 50, None])
+def test_plus_subscription_is_independent_of_price_and_login_method(title, delivery, price):
+    result = classify_product(title, "Plus成品号", "发货邮箱和密码，主页另有接码服务。取消订阅会降为 Free。", price=price)
+    assert result.slug == "chatgpt-plus"
+    assert result.delivery_type == delivery
+    assert result.is_comparable == (delivery != "trial_account")
+    assert ("abnormal_low_price" in result.risk_flags) == (price is not None and price < 8)
+
+
+@pytest.mark.parametrize(("title", "description", "expected"), [
+    ("ChatGPT Plus 成品号", "并非 Plus，只提供升级资格", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "仅发半价资格号，邮箱交付", "chatgpt-account"),
+    ("ChatGPT Plus 代充专用底号", "", "chatgpt-account"),
+    ("Plus半价资格账号，试用1-3个月随机(不是 成品Plus!!!) 住宅IP注册", "该账号并未直接开通 Plus 订阅", "chatgpt-account"),
+    ("ChatGPT Plus 半价资格账号｜非成品号 · DEFAULT", "本商品不是成品 Plus 会员！", "chatgpt-account"),
+    ("ChatGPT Plus 半价直充｜需账号有半价资格没有别拍退款扣百分之20·非成品号", "", "chatgpt-plus"),
+    ("半价资格plus会员成品号订阅质保一个月当日开，不能屯无邮箱接码只有2fa", "", "chatgpt-plus"),
+    ("ChatGPT Plus 已订阅独享成品号（非代充底号）", "", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号，无需提供底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 商家提供升级底号", "", "chatgpt-account"),
+    ("ChatGPT Plus 代充 需底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 成品号", "本商品仅售注册专用邮箱", "email-account"),
+    ("ChatGPT Plus 已订阅独享成品号", "如交付的账号未开通 Plus 请前往售后专区申请补发", "chatgpt-plus"),
+    ("ChatGPT Plus 成品号", "自动发货｜附带邮箱（注册专用邮箱）", "chatgpt-plus"),
+    ("ChatGPT Plus 成品号", "自动发货｜附带邮箱（本商品未开通 Plus）", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "实际交付的账号未开通 Plus 请前往会员专区升级", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "本商品未开通<br>Plus 会员", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "（附带接码｜赠送注册专用邮箱）", "chatgpt-plus"),
+    ("ChatGPT Plus 已订阅独享成品号", "如发现交付的账号未开通 Plus 请前往售后专区申请补发", "chatgpt-plus"),
+    ("ChatGPT Plus 成品号", "自动发货，附带邮箱！本商品未开通 Plus", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "交付账号未开通 Plus 请前往会员专区升级", "chatgpt-account"),
+    ("ChatGPT Plus 账号", "本商品不含成品 Plus 会员，账号需自行付费升级", "chatgpt-account"),
+    ("ChatGPT Plus 账号", "本商品未开通 Plus（若遇到以下问题，请联系客服）", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "未开通 Plus 的账号请移步普号专区购买", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "（附带接码，赠送注册专用邮箱）", "chatgpt-plus"),
+    ("ChatGPT Plus 半价直充", "本商品不含成品 Plus 会员账号，直接给您的账号充值", "chatgpt-plus"),
+    ("ChatGPT Plus 账号", "（附赠邮箱）未订阅", "chatgpt-account"),
+    ("ChatGPT Plus 账号", "（附带邮箱，未开通 Plus）", "chatgpt-account"),
+    ("ChatGPT Plus 账号", "本商品不含成品 Plus 会员，需自行付费升级", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "若遇到以下情况，Plus 未激活或无法使用，请联系客服", "chatgpt-plus"),
+    ("ChatGPT Plus 账号", "本商品仅出售未开通 Plus 的账号请看清楚再下单", "chatgpt-account"),
+    ("ChatGPT Plus 账号", "若有疑问请联系客服，仅出售半价资格账号，不含 Plus", "chatgpt-account"),
+    ("ChatGPT Plus 半价直充｜需半价资格账号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 半价直充", "本商品不是成品 Plus 账号，是给您的账号充值", "chatgpt-plus"),
+    ("ChatGPT Plus 已订阅独享成品号", "仅出售半价资格账号的链接请到首页查看", "chatgpt-plus"),
+    ("ChatGPT Plus 已订阅独享成品号（附带半价资格账号）", "", "chatgpt-plus"),
+    ("ChatGPT Plus 商家提供代充服务无需提供底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "售后说明：若账号未开通 Plus，请联系客服。", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "交付已开通 Plus 的独享账号（附赠注册专用邮箱）。", "chatgpt-plus"),
+    ("ChatGPT Plus 账号", "仅出售资格号（会员需另购）。", "chatgpt-account"),
+    ("ChatGPT Plus 商家提供代充底号", "", "chatgpt-account"),
+    ("ChatGPT Plus 成品号（不提供代充底号）", "", "chatgpt-plus"),
+    ("ChatGPT Plus 代充 买家下单后提交底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 账号", "如果需要成品号请看首页，此链接仅售资格号，不含 Plus", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "本商品仅售资格号（会员需另购）", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "主页另有未开通 Plus 的账号", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "更多套餐请到首页查看，未开通 Plus 的账号也有货", "chatgpt-plus"),
+    ("ChatGPT Plus 代充 底号", "", "chatgpt-account"),
+    ("ChatGPT Plus 代充 买家提供升级底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 账号", "账号不含 Plus，升级请到首页购买", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "如果取消订阅，该账号将不含 Plus 权益", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号，不用自备底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 账号", "如需成品号请看首页，此链接仅售资格号，不含 Plus", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "未开通 Plus 的账号请到首页购买", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "如需成品号请看首页，当前商品只售资格号", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "如果取消订阅，就不含 Plus 权益。", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "本商品仅发升级资格号（详情请看主页）。", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "无需自行升级 Plus", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "需自行升级 Plus", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "另一个产品仅提供接码，本商品仅售资格号", "chatgpt-account"),
+    ("ChatGPT Plus 独享成品号", "其他商品仅提供接码服务", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "另一个产品只提供邮箱，取消订阅后无订阅", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "其他商品仅提供接码服务。本商品仅发半价资格号", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "未订阅，请自行开通 Plus", "chatgpt-account"),
+    ("ChatGPT Plus 成品号 未订阅", "", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "只提供手机接码", "chatgpt-access-service"),
+    ("ChatGPT Plus 成品号", "仅出售注册邮箱", "email-account"),
+    ("ChatGPT Plus 代接码服务", "", "chatgpt-access-service"),
+    ("ChatGPT Plus 成品号", "仅限首登，附赠半价资格号", "chatgpt-plus"),
+    ("ChatGPT Plus 成品号", "仅支持反代，没有账号密码", "chatgpt-plus"),
+])
+@pytest.mark.parametrize("price", [4.80, 39])
+def test_plus_explicit_delivery_qualifications(title, description, expected, price):
+    result = classify_product(title, "Plus成品号", description, price=price)
+    assert result.slug == expected
+    if "仅支持反代" in description:
+        assert result.delivery_type == "session_token"
+
+
+@pytest.mark.parametrize("title", ["网易云音乐 Plus 成品号", "京东PLUS 独享账号", "百度网盘 Plus 成品号", "iCloud邮箱 自动发货"])
+def test_another_brand_or_mailbox_cannot_become_a_paid_chatgpt_plan(title):
+    assert classify_product(title, "独享账号", "邮箱，支持升级", price=4.80).slug != "chatgpt-plus"
+
+
+def test_wholesale_group_ad_is_not_a_plus_account():
+    result = classify_product("高质量谷歌号、gmail、codex、Plus 等各类货源批发拿货交流群", "ChatGPT", price=1)
+    assert result.slug is None
+    assert not result.is_comparable
+
+
+@pytest.mark.parametrize("term", ["官方直充", "官方直冲", "官充", "卡充", "充值", "代充"])
+def test_explicit_plus_recharge_wins_over_a_store_service_category(term):
+    result = classify_product(f"Plus {term}", "G / Codex接码", price=4.60)
+    assert (result.slug, result.delivery_type) == ("chatgpt-plus", "subscription_recharge")
+
+
 def test_chatgpt_plus_low_price_safeguard():
     # Free helper / base account with plus in title demoted to account if price < 8
     res1 = classify_product("Plus底号 可升级", "账号", price=0.30)

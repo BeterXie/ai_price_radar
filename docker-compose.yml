@@ -28,6 +28,7 @@ services:
       PUBLIC_DATA_DIR: /app/public-data
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
       ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY must be set in .env}
+      LLMP_JEV_API_KEY: ${LLMP_JEV_API_KEY:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       CONTENT_WEB_URL: ${CONTENT_WEB_URL:-http://web:3000}
       CONTENT_REVALIDATE_KEY: ${CONTENT_REVALIDATE_KEY:-}

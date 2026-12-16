@@ -203,7 +203,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
     <main id="main-content" className="catalog-page shell" aria-labelledby="catalog-page-title">
       {catalogBrand ? <JsonLd data={breadcrumbJsonLd([{ name: "首页", path: "/" }, { name: `${catalogBrand} 比价`, path: basePath }])} /> : null}
 
-      <BrandCatalogFrame title={headingTitle} intro={intro} navigation={
+      <BrandCatalogFrame brand={activeBrand} product={product} title={headingTitle} intro={intro} navigation={
           <CatalogScrollNav className="catalog-brands" label="品牌与商品筛选" activeKey={activeBrand || product?.slug || "all"}>
             <Link prefetch={false} rel={scopedRel} href={catalogHref()} aria-current={!activeBrand ? "page" : undefined}><PlatformIcon platform="" size={19} />全部商品</Link>
             {PRODUCT_CATEGORIES.map((brand) => (

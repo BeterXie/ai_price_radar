@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import and_, case, cast, delete, func, nullslast, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -523,6 +523,42 @@ def update_offer(offer_id: int, payload: AdminOfferUpdate, db: Session = Depends
     from ..services.catalog import clear_public_read_caches
     clear_public_read_caches()
     return {"ok": True, "id": offer.id}
+
+
+@router.post("/offers/{offer_id}/classification-review")
+def review_offer_classification(offer_id: int, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    """Give the moderator a second opinion without changing the offer."""
+    from ..core.config import get_settings
+    from ..services.jev_review import ReviewUnavailable, review_listing
+    from .public import _enforce_client_rate_limit
+
+    response.headers["Cache-Control"] = "no-store"
+    key = get_settings().llmp_jev_api_key
+    if not key.get_secret_value().strip():
+        raise HTTPException(503, "尚未配置 Jev，仍可使用自动分类或人工选择。")
+    _enforce_client_rate_limit(
+        request, db, namespace="admin-classification-review", max_requests=30, window_seconds=60,
+        detail="本分钟复核次数已满，请稍后再试。",
+    )
+    offer = db.scalar(select(Offer).options(
+        joinedload(Offer.raw_product), joinedload(Offer.shop), joinedload(Offer.product)
+    ).where(Offer.id == offer_id))
+    if not offer:
+        raise HTTPException(404, "未找到这条报价。")
+    products = {slug: (platform, name) for slug, platform, name in db.execute(
+        select(Product.slug, Product.platform, Product.display_name)
+        .where(Product.is_visible.is_(True)).order_by(Product.slug)
+    )}
+    current = offer.product.slug if offer.product else None
+    rule = classify_offer(offer).slug
+    title, category = offer.raw_product.original_name, offer.raw_product.original_category
+    db.rollback()  # Release the read transaction and connection before network I/O.
+    try:
+        review = review_listing(title=title, category=category or "", rule_slug=rule,
+                                current_slug=current, products=products, key=key)
+    except ReviewUnavailable:
+        raise HTTPException(503, "Jev 暂时不可用，原分类未更改。") from None
+    return {"offer_id": offer_id, "rule_slug": rule, "current_slug": current, **review}
 
 
 @router.post("/offers/{offer_id}/reclassify")

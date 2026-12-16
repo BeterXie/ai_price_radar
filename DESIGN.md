@@ -1,46 +1,51 @@
-# AI Price Memory · UI Product Design Governance
+# AI Price Memory 主站界面规范
 
-## Product posture
+访问者需要在选择订阅前确认有货价格、更新时间和来源。首页把当前报价与历史观测放在一起，查找商品后可继续查看交付方式、库存和店铺。独立品牌站保留各自的导航和主题。
 
-AI Price Memory is a trust-first comparison utility, not a marketplace and not a generic SaaS dashboard. The redesign keeps dense buying evidence visible while making the interface calmer, easier to scan and more coherent across every route.
+## 信息层级
 
-## Visual direction
+```text
+宽屏首页                             窄屏首页
++----------------------------------+  +---------------------+
+| 站点标识    主导航与更多    账户 |  | 站点标识       收录 |
+| 订阅比价与更新量            搜索 |  | 标题、更新量、搜索  |
++---------------------+------------+  | 商品、观测价、走势  |
+| 商品和观测价        | 品牌入口   |  | 品牌入口与更多分类  |
+| 历史走势            | 更多分类   |  | 排序与当前报价      |
++---------------------+------------+  | ...                 |
+| 排序、商品、店铺、库存、时间、价 |  | 底部主导航          |
++----------------------------------+  +---------------------+
+```
 
-- **Base:** mist white / cool paper background
-- **Primary:** violet-indigo for navigation, actions and current state
-- **Signal:** electric cyan, used sparingly for trust / live-data emphasis
-- **Text:** deep navy rather than pure black
-- **Typography:** Geist Sans + Geist Mono for numeric evidence
-- **Surfaces:** 18–24px radii, subtle glass treatment and low-contrast shadows
-- **Motion:** short tactile state changes only; reduced-motion respected
-- **Density:** compact for data tables, more generous for reading and onboarding pages
+- 搜索框支持输入关键词、用方向键选择建议、回车打开商品和 Esc 收起建议。直接搜索进入报价目录。
+- 价格、库存和店铺来自相同的查询范围。历史图按 UTC 日期分组，缺价留空，少于两个有效价格时提示数据不足。精确时间按北京时间显示。
+- 主站保留赞助标识、购买前的来源提示和风险确认。以下单前来源页面的信息为准。
+- 桌面首页使用横向顶栏，价格动态、指南等放在“更多”中。目录和其他内页保留侧栏。窄屏使用悬浮底栏，横屏高度不足时把导航和账户移回顶部。手机页脚的三组链接并排，末行给回顶按钮留出空间。
+- 卡密小店来源筛选保留品牌图标，专属赞助卡仅出现一次。手机目录与报价弹窗中的注册按钮采用 32 像素高的圆角矩形，点按范围为 44 像素。收录页保留完整注册条件和按钮文案。
+- 商品页的降价提醒与报价标题共用一行，已关注时显示目标价或任意降价。点按摘要打开编辑面板，未登录时注明仅保存在本机，取消前单独确认。
+- 手机报价行左边分两行显示店名与更新时间，有访问记录时在时间旁显示热度。右边保留等高的“详情”和“下单”按钮。同款有多家店铺时，“选店”按钮显示店铺数并打开店铺列表。关闭详情面板后恢复原操作焦点。
 
-## Governance rules
+## 字体、颜色与反馈
 
-1. Price is never shown without surrounding context such as stock, source, fulfillment or observation time where the data model provides it.
-2. Primary actions use violet; risk, warning and success states keep their semantic colors and are not repurposed decoratively.
-3. Shared navigation, page hero, section intro, form fields, status pills, data surfaces and footer must be reused across route families.
-4. Marketing-like gradients are reserved for hero emphasis and primary actions; dense comparison surfaces remain predominantly neutral.
-5. Links and controls keep visible focus states, minimum touch targets and reduced-motion support.
-6. Policy, methodology and guide pages optimize line length and reading rhythm instead of inheriting data-table density.
-7. Admin and conversion tools use the same tokens as public pages so they remain recognizably part of one product.
+标题、正文和辅助说明使用系统字体栈。主标题为 2.125rem，分组标题为 1.375rem，正文为 1rem 至 1.0625rem，辅助文字以 0.8125rem 为主。价格使用等宽数字，通用图标使用 Phosphor。颜色和断点是主站设计选择。
 
-## Route coverage
+| 用途 | 浅色 | 深色 | 对比度（浅色 / 深色） |
+| --- | --- | --- | --- |
+| 分组背景 | #f5f5f7 | #101012 | — |
+| 内容表面 | #ffffff | #1c1c1e | — |
+| 主要文字与分组背景 | #1d1d1f | #f5f5f7 | 15.46 / 17.46 |
+| 次要文字与内容表面 | #626269 | #b8b8c0 | 6.05 / 8.63 |
+| 操作文字与内容表面 | #005fbf | #70b7ff | 6.20 / 8.03 |
+| 主按钮底色与白字 | #006bd6 | #0974df | 5.15 / 4.59 |
 
-The shared design system intentionally covers:
+以上数值用技能的 contrast.mjs 对主站 directory.css 的颜色变量计算。技能建议所有文字达到 4.5:1。图表和库存同时提供文本说明，焦点使用可见轮廓。移动端主要控件的点击区域以 44 × 44 CSS 像素为目标。详情面板入场持续 0.32 秒，尊重系统的减少动态效果与降低透明度设置。
 
-- `/`
-- `/products` and `/products/[slug]`
-- `/watchlist`
-- `/guides` and all guide detail route families
-- `/shops/submit` and `/shops/[token]`
-- `/methodology`
-- `/developers`
-- `/corrections`
-- `/about`
-- `/privacy`
-- `/terms`
-- `/security`
-- `/admin`
-- `/tools/json-to-cockpit`
-- global not-found, header, footer, community prompts and reusable comparison components
+## 设计依据
+
+以下引用对应 [apple-design 技能的 HIG 参考页](https://github.com/dickwu/apple-design-skill/tree/eb3fb3a0dccdd957c53a48a28c258cd9163d942b/references/hig)。这里采用网页控件和本地资源。
+
+- 搜索与列表参考 `search-fields.md › Best practices` 和 `lists-and-tables.md › Best practices`。用简洁列名说明价格口径，展示可选的商品建议。
+- 布局参考 `layout.md › Adaptability`、`sidebars.md › Best practices` 和 `tab-bars.md › Best practices`。按可用空间组织入口。
+- 图表参考 `charts.md › Best practices`。价格与首尾变化可直接阅读，指针、触摸和键盘可查看某个观测日。
+- 参考 `dark-mode.md › Best practices`，默认跟随系统。主站另提供浅色和深色选项，手动选择优先并在刷新后保留。半透明只用于悬浮导航，依据 `materials.md › Liquid Glass` 中的 “Don’t use Liquid Glass in the content layer.”
+- 字体、状态和操作区域分别参考 `typography.md › Using system fonts`、`accessibility.md › Vision` 和 `accessibility.md › Mobility`。

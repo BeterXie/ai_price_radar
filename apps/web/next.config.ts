@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: process.cwd(),
   poweredByHeader: false,
+  // The development badge otherwise covers the first mobile navigation item.
+  devIndicators: IS_PRIMARY_SITE ? false : undefined,
   // Keep auth and browser requests on the visited domain, including the apex alias.
   env: { NEXT_PUBLIC_API_BASE_URL: "" },
   async redirects() {

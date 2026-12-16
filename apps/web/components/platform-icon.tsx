@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { SiAnthropic, SiGooglegemini, SiOpenai, SiX } from "@icons-pack/react-simple-icons";
+import { SiClaude, SiAnthropic, SiGooglegemini, SiOpenai, SiX } from "@icons-pack/react-simple-icons";
 import { AppleLogo, ArrowsLeftRight, CreditCard, DeviceMobile, EnvelopeSimple, Gift, HardDrives, ShieldCheck, SquaresFour, UsersThree } from "@phosphor-icons/react/ssr";
 
 function BrandImage({ src, size }: { src: string; size: number }) {
@@ -30,4 +30,13 @@ export function PlatformIcon({ platform, size = 16 }: { platform: string; size?:
   if (platform === "VPS") return <HardDrives {...props} />;
   if (platform === "中转站" || platform === "relay") return <ArrowsLeftRight {...props} />;
   return <SquaresFour aria-hidden size={size} className="shrink-0" />;
+}
+
+/** The home grid uses colored marks, while filters keep their monochrome icons. */
+export function AppMark({ platform }: { platform: string }) {
+  return (
+    <span className="app-mark" data-platform={platform} aria-hidden="true">
+      {platform === "Claude" ? <SiClaude size={26} /> : <PlatformIcon platform={platform} size={26} />}
+    </span>
+  );
 }

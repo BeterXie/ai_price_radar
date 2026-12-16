@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { TrendChart } from "@/components/trend-chart";
 import { PriceHistory } from "@/components/price-history";
 import type { PriceTrendPoint, ProductHistory } from "@/lib/types";
 
@@ -27,14 +28,24 @@ export function ProductHistoryPanel({
   slug,
   sourcePlatform = "",
   previewEmpty = false,
+  days,
 }: {
   slug: string;
   sourcePlatform?: string;
   previewEmpty?: boolean;
+  days?: number;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [trend, setTrend] = useState<PriceTrendPoint[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [attempt, retry] = useState(0);
+
+  useEffect(() => {
+    if (!days || previewEmpty) return;
+    const day = 86_400_000;
+    const timer = window.setTimeout(() => retry(value => value + 1), day - Date.now() % day + 1000);
+    return () => window.clearTimeout(timer);
+  }, [attempt, days, previewEmpty]);
 
   useEffect(() => {
     setTrend(previewEmpty ? [] : null);
@@ -82,10 +93,23 @@ export function ProductHistoryPanel({
       observer.disconnect();
       controller.abort();
     };
-  }, [previewEmpty, slug, sourcePlatform]);
+  }, [previewEmpty, slug, sourcePlatform, attempt]);
 
   if (previewEmpty) return <PriceHistory points={[]} />;
-  if (loadError) return <div ref={panelRef} className="empty-state grid h-56 place-items-center !p-6 text-sm" role="alert">历史数据暂时无法加载，请稍后刷新页面重试</div>;
-  if (trend === null) return <div ref={panelRef} className="grid h-56 place-items-center rounded-[9px] border hairline bg-[color:var(--panel)] p-6 text-sm text-[color:var(--muted)]" role="status" aria-busy="true">正在加载历史趋势…</div>;
-  return <div ref={panelRef}><PriceHistory points={trend} /></div>;
+  let content;
+  if (loadError) {
+    content = (
+      <div className="trend-message" role="alert">
+        历史价格暂时无法加载
+        <button type="button" className="button-tertiary" onClick={() => retry(attempt + 1)}>重新加载</button>
+      </div>
+    );
+  } else if (trend === null) {
+    content = <div className="trend-message" role="status" aria-busy="true">正在加载历史价格…</div>;
+  } else if (days) {
+    content = <TrendChart key={days} points={trend} days={days} />;
+  } else {
+    content = <PriceHistory points={trend} />;
+  }
+  return <div ref={panelRef} className={days ? "home-history" : undefined}>{content}</div>;
 }

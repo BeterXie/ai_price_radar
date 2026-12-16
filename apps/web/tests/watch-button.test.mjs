@@ -4,6 +4,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ANONYMOUS_WATCHLIST_KEY,
+  addCloudReminder,
+  removeReminder,
+  saveCloudTarget,
   migrateAnonymousWatchlistToCloud,
   migrateAnonymousWatchlistToCloudDetailed,
   normalizeWatchThreshold,
@@ -51,6 +54,72 @@ function installMockBrowser(initialStore = {}, { throwOnGet = false } = {}) {
     },
   };
 }
+
+test("a stale tab adds only when missing and retains a pending anonymous target, even an empty one", async () => {
+  for (const threshold of ["", "65.55"]) {
+    const slug = "chatgpt-plus";
+    const env = installMockBrowser({
+      [ANONYMOUS_WATCHLIST_KEY]: JSON.stringify([{ slug, name: "Plus", added_at: "today", threshold }]),
+    });
+    try {
+      globalThis.fetch = async (_url, init) => {
+        assert.equal(init.headers["X-Expected-User-Id"], "17");
+        assert.equal(init.method, "POST");
+        assert.deepEqual(JSON.parse(init.body), { product_slug: slug, create_only: true, target_price: threshold || null });
+        return Response.json({ product_slug: slug, target_price: "59.00", notify_bot: false });
+      };
+      const saved = await addCloudReminder(slug, "85", 17);
+      assert.equal(saved.target_price, "59.00");
+      assert.equal(saved.notify_bot, false);
+      assert.deepEqual(readAnonymousWatchlist(), []);
+    } finally {
+      env.restore();
+    }
+  }
+});
+
+test("cancelling or updating a subscription clears only the affected pending migration", async () => {
+  const items = ["chatgpt-plus", "claude-pro"].map(slug => ({
+    slug, name: slug, added_at: "today", threshold: "100", pendingThresholdSync: true,
+  }));
+  const env = installMockBrowser({ [ANONYMOUS_WATCHLIST_KEY]: JSON.stringify(items) });
+  try {
+    const methods = [];
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init.headers["X-Expected-User-Id"], "12");
+      methods.push(init.method);
+      return Response.json({ success: true });
+    };
+    await removeReminder("chatgpt-plus", 12);
+    assert.deepEqual(readAnonymousWatchlist().map(item => item.slug), ["claude-pro"]);
+    await saveCloudTarget("claude-pro", "75", 12);
+    assert.deepEqual(readAnonymousWatchlist(), []);
+    assert.equal(await migrateAnonymousWatchlistToCloud(12), 0);
+    assert.deepEqual(methods, ["DELETE", "PATCH"]);
+  } finally {
+    env.restore();
+  }
+});
+
+test("a timed out mutation reconciles once with the same account without resending", async () => {
+  const env = installMockBrowser();
+  const slug = "chatgpt-plus";
+  try {
+    const methods = [];
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init.headers["X-Expected-User-Id"], "17");
+      methods.push(init.method || "GET");
+      if (init.method) throw new DOMException("waiting", init.method === "DELETE" ? "AbortError" : "TimeoutError");
+      return Response.json({ items: [{ product_slug: slug, target_price: "34.00" }] });
+    };
+    assert.equal((await saveCloudTarget(slug, "34", 17)).target_price, "34.00");
+    await assert.rejects(saveCloudTarget(slug, "75", 17), /尚未确认/);
+    await assert.rejects(removeReminder(slug, 17), /尚未确认/);
+    assert.deepEqual(methods, ["PATCH", "GET", "PATCH", "GET", "DELETE", "GET"]);
+  } finally {
+    env.restore();
+  }
+});
 
 test("normalizeWatchThreshold validates positive prices and allows empty threshold", () => {
   assert.equal(normalizeWatchThreshold(""), "");
@@ -283,7 +352,8 @@ test("migration uses navigator.locks to serialize cross-tab reads and PATCH writ
     configurable: true,
     value: {
       locks: {
-        request(_name, callback) {
+        request(_name, { signal }, callback) {
+          assert.equal(signal.aborted, false);
           const id = ++lockSeq;
           const run = tail.then(async () => {
             timeline.push(`enter:${id}`);

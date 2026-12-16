@@ -62,13 +62,21 @@ async function jsonFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export function requestTimeout(ms: number): AbortSignal {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException("请求超时", "TimeoutError")), ms);
+  return controller.signal;
+}
+
 export async function fetchAuthMe(): Promise<AuthSessionState> {
-  return jsonFetch<AuthSessionState>("/api/v1/auth/me");
+  return jsonFetch<AuthSessionState>("/api/v1/auth/me", { signal: requestTimeout(10000) });
 }
 
 export async function requestEmailLoginCode(email: string): Promise<{ success: boolean; retry_after: number; message: string }> {
   return jsonFetch("/api/v1/auth/email/code", {
     method: "POST",
+    signal: requestTimeout(20000),
     body: JSON.stringify({ email }),
   });
 }
@@ -76,6 +84,7 @@ export async function requestEmailLoginCode(email: string): Promise<{ success: b
 export async function verifyEmailLoginCode(email: string, code: string): Promise<AuthSessionState> {
   const session = await jsonFetch<AuthSessionState>("/api/v1/auth/email/verify", {
     method: "POST",
+    signal: requestTimeout(20000),
     body: JSON.stringify({ email, code }),
   });
   if (session?.authenticated) {
@@ -96,6 +105,7 @@ export async function logout(): Promise<void> {
 export async function loginWithPassword(email: string, password: string): Promise<AuthSessionState> {
   const session = await jsonFetch<AuthSessionState>("/api/v1/auth/password/login", {
     method: "POST",
+    signal: requestTimeout(20000),
     body: JSON.stringify({ email, password }),
   });
   if (session?.authenticated) {
@@ -214,8 +224,12 @@ export interface UserSubscriptionListResponse {
   bot_bound: boolean;
 }
 
-export async function fetchUserSubscriptions(): Promise<UserSubscriptionListResponse> {
-  const data = await jsonFetch<UserSubscriptionListResponse>("/api/v1/user/subscriptions");
+function subscriptionOptions(expectedUserId?: number, timeout = 10000): RequestInit {
+  return { headers: expectedUserHeaders(expectedUserId), signal: requestTimeout(timeout) };
+}
+
+export async function fetchUserSubscriptions(expectedUserId?: number): Promise<UserSubscriptionListResponse> {
+  const data = await jsonFetch<UserSubscriptionListResponse>("/api/v1/user/subscriptions", subscriptionOptions(expectedUserId));
   const bySlug = new Map<string, UserSubscriptionItem>();
   for (const item of data.items) {
     const slug = canonicalProductSlug(item.product_slug);
@@ -227,41 +241,76 @@ export async function fetchUserSubscriptions(): Promise<UserSubscriptionListResp
 
 export interface UserSubscriptionSaveInput {
   product_slug: string;
+  create_only?: boolean;
   target_price?: string | null;
   notify_email?: boolean;
   notify_bot?: boolean;
 }
 
-/**
- * Create or update a subscription.
- *
- * The API endpoint is a full replace (missing fields fall back to server
- * defaults of target_price=null / notify_email=true / notify_bot=true), so a
- * partial update would silently reset the other settings. Callers that only
- * change one field should call {@link updateUserSubscription}, which merges the
- * current values first.
- */
-export async function saveUserSubscription(payload: UserSubscriptionSaveInput): Promise<UserSubscriptionItem> {
-  return jsonFetch<UserSubscriptionItem>("/api/v1/user/subscriptions", {
+type SubscriptionChanges = Omit<UserSubscriptionSaveInput, "product_slug" | "create_only">;
+
+// A timed-out write may already have committed. Check the original account
+// once instead of repeating the mutation or claiming that it failed.
+async function writeReminder<T>(
+  slug: string,
+  expectedUserId: number | undefined,
+  request: () => Promise<T>,
+  reconcile: (current?: UserSubscriptionItem) => T | undefined,
+): Promise<T> {
+  try {
+    return await request();
+  } catch (error) {
+    // These mutations only use our own deadline. Older browsers report a
+    // controller abort as AbortError even when a timeout reason is supplied.
+    if (!(error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name))) throw error;
+    if (expectedUserId !== undefined) {
+      const cloud = await fetchUserSubscriptions(expectedUserId).catch(() => null);
+      if (cloud) {
+        const result = reconcile(cloud.items.find(item => item.product_slug === slug));
+        if (result !== undefined) return result;
+      }
+    }
+    throw new Error("请求超时，尚未确认结果。请刷新清单核对后再试。");
+  }
+}
+
+/** Full replacement unless create_only is set. Use PATCH for individual settings. */
+export async function saveUserSubscription(payload: UserSubscriptionSaveInput, expectedUserId?: number): Promise<UserSubscriptionItem> {
+  const slug = canonicalProductSlug(payload.product_slug);
+  return writeReminder(slug, expectedUserId, () => jsonFetch<UserSubscriptionItem>("/api/v1/user/subscriptions", {
+    ...subscriptionOptions(expectedUserId, 15000),
     method: "POST",
-    body: JSON.stringify({ ...payload, product_slug: canonicalProductSlug(payload.product_slug) }),
-  });
+    body: JSON.stringify({ ...payload, product_slug: slug }),
+  }), current => payload.create_only ? current : undefined);
 }
 
 export async function updateUserSubscription(
   productSlug: string,
-  changes: Omit<UserSubscriptionSaveInput, "product_slug">
+  changes: SubscriptionChanges,
+  expectedUserId?: number,
 ): Promise<UserSubscriptionItem> {
-  return jsonFetch<UserSubscriptionItem>(`/api/v1/user/subscriptions/${encodeURIComponent(canonicalProductSlug(productSlug))}`, {
+  const slug = canonicalProductSlug(productSlug);
+  return writeReminder(slug, expectedUserId, () => jsonFetch<UserSubscriptionItem>(`/api/v1/user/subscriptions/${encodeURIComponent(slug)}`, {
+    ...subscriptionOptions(expectedUserId, 15000),
     method: "PATCH",
     body: JSON.stringify(changes),
+  }), current => {
+    if (!current) return;
+    if (changes.notify_email !== undefined && current.notify_email !== changes.notify_email) return;
+    if (changes.notify_bot !== undefined && current.notify_bot !== changes.notify_bot) return;
+    if (changes.target_price !== undefined && current.target_price !== changes.target_price) {
+      if (current.target_price === null || changes.target_price === null || Number(current.target_price) !== Number(changes.target_price)) return;
+    }
+    return current;
   });
 }
 
-export async function deleteUserSubscription(slug: string): Promise<{ success: boolean }> {
-  return jsonFetch<{ success: boolean }>(`/api/v1/user/subscriptions/${encodeURIComponent(canonicalProductSlug(slug))}`, {
+export async function deleteUserSubscription(productSlug: string, expectedUserId?: number): Promise<{ success: boolean }> {
+  const slug = canonicalProductSlug(productSlug);
+  return writeReminder(slug, expectedUserId, () => jsonFetch<{ success: boolean }>(`/api/v1/user/subscriptions/${encodeURIComponent(slug)}`, {
+    ...subscriptionOptions(expectedUserId, 15000),
     method: "DELETE",
-  });
+  }), current => current ? undefined : { success: true });
 }
 
 export async function fetchUserCoupons(): Promise<UserCouponListOut> {

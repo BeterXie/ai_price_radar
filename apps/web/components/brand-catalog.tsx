@@ -3,11 +3,21 @@ import Link from "next/link";
 import { SITE_ID, IS_PRIMARY_SITE } from "@/lib/brands";
 import type { ProductDetail } from "@/lib/types";
 import { money, relativeTime } from "@/lib/format";
-import { PlatformIcon } from "./platform-icon";
+import { AppMark, PlatformIcon } from "./platform-icon";
 
-export function BrandCatalogFrame({ navigation, title, intro, children }: { navigation: ReactNode; title: string; intro: string; children: ReactNode }) {
+export function BrandCatalogFrame({ navigation, title, intro, children, brand, product }: { brand?: string; product?: ProductDetail | null; navigation: ReactNode; title: string; intro: string; children: ReactNode }) {
   if (IS_PRIMARY_SITE) return <>
-    <h1 id="catalog-page-title" className="directory-title">{title}</h1>
+    <header className="directory-heading">
+      {brand && <AppMark platform={brand} />}
+      <h1 id="catalog-page-title" className="directory-title">{title}</h1>
+      {product && (
+        <a href="#price-history" className="directory-history-link">
+          <span>当前筛选有货价</span>
+          <strong>{money(product.lowest_price, product.price_currency)}</strong>
+          <span>查看商品走势 ↓</span>
+        </a>
+      )}
+    </header>
     {navigation}
     {children}
   </>;

@@ -16,9 +16,9 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Se
   const previewState = rawState === "empty" || rawState === "loading" || rawState === "error" ? rawState : undefined;
   return (
     <InfoPage
-      eyebrow="价格监控与提醒"
-      title="关注清单与降价提醒"
-      description="监控重点商品价格走势与现货库存。支持设定目标预期价，并在达到降价条件时通过已绑定的邮箱或 QQ 机器人私聊接收实时推送。"
+      className="watchlist-page"
+      title="关注清单"
+      description="查看有货价和库存，管理降价提醒。"
     >
       <WatchlistClient previewState={previewState} />
     </InfoPage>

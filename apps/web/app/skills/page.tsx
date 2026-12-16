@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { SITE_URL } from "@/lib/site";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Clock, Fire, ListBullets, MagnifyingGlass, Sparkle, SquaresFour, Sword, TerminalWindow } from "@phosphor-icons/react/ssr";
+import { ListBullets, MagnifyingGlass, SquaresFour } from "@phosphor-icons/react/ssr";
 import { getSkills } from "@/lib/api";
 import { getTotalPages, PaginationNav, parsePage } from "@/components/pagination-nav";
+import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
 import { SkillCard } from "@/components/skills/skill-card";
+import { skillKinds } from "@/lib/skill-kinds";
 import { formatSeoTitle } from "@/lib/seo-text";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +34,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
 }
 
 const SKILLS_PAGE_SIZE = 20;
+const CATEGORIES = [["", "全部"], ...Object.entries(skillKinds)] as const;
 
 function single(params: Record<string, string | string[] | undefined>, key: string): string {
   const value = params[key];
@@ -105,24 +108,13 @@ export default async function SkillsPage({ searchParams }: { searchParams: Searc
   };
 
   return (
-    <main className="shell py-8">
-      {/* Hero Heading */}
-      <header className="rounded-3xl border border-[color:var(--line)] bg-[color:var(--panel)] p-6 sm:p-10 shadow-sm">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--brand-line)] bg-[color:var(--brand-soft)] px-3 py-1 text-xs font-semibold text-[color:var(--brand-strong)]">
-            <Sparkle size={14} weight="fill" />
-            AI 实验专区 · 持续精选输出
-          </div>
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[color:var(--foreground)] sm:text-4xl">
-            AI 技能与降智体检实验室
-          </h1>
-          <p className="mt-2.5 text-sm sm:text-base text-[color:var(--muted)] leading-relaxed">
-            汇聚大模型抗降智实测跑分（鹈鹕骑车等零测试 2D 动效对比）、社区顶流开源 Agent Skills（审美规范、Figma 交付、自动化浏览器）、以及资深工程师实战技巧持续输出。
-          </p>
+    <main className="shell skills-page">
+      <header className="page-hero">
+        <div>
+          <h1 className="page-title">技能与实验室</h1>
+          <p className="lede">对比模型表现，查找开源技能和实用教程。</p>
         </div>
-
-        {/* Search Input Form */}
-        <form action="/skills" method="GET" className="mt-6 flex max-w-lg items-center gap-2">
+        <form action="/skills" method="GET" className="skills-search search-shell" role="search" aria-label="搜索技能与文章">
           {kind ? <input type="hidden" name="kind" value={kind} /> : null}
           {tag ? <input type="hidden" name="tag" value={tag} /> : null}
           {model ? <input type="hidden" name="model" value={model} /> : null}
@@ -133,150 +125,65 @@ export default async function SkillsPage({ searchParams }: { searchParams: Searc
               type="text"
               name="q"
               defaultValue={query}
-              placeholder="搜索技能名称、作者、Prompt 或关键字..."
-              className="w-full rounded-xl border border-[color:var(--line)] bg-[color:var(--card)] py-2.5 pl-10 pr-4 text-xs sm:text-sm text-[color:var(--foreground)] placeholder-[color:var(--muted)] transition focus:border-[color:var(--brand)] focus:outline-none focus:ring-1 focus:ring-[color:var(--brand)]"
+              placeholder="搜索技能或作者" aria-label="搜索技能、作者或关键词"
+              className="min-h-11 w-full bg-transparent pl-10 pr-2 text-base outline-none"
             />
           </div>
           <button
             type="submit"
-            className="shrink-0 rounded-xl bg-[color:var(--foreground)] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[color:var(--panel)] transition hover:opacity-90 active:scale-95"
+            className="button-primary"
           >
             搜索
           </button>
         </form>
       </header>
 
-      {/* Kind Navigation Tabs */}
-      <div className="mt-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[color:var(--line)] pb-4">
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href={tabHref("")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
-              !kind
-                ? "border-[color:var(--foreground)] bg-[color:var(--foreground)] text-[color:var(--panel)] shadow-sm"
-                : "border-[color:var(--line)] bg-[color:var(--panel)] text-[color:var(--muted)] hover:border-[color:var(--line-strong)] hover:text-[color:var(--foreground)]"
-            }`}
-          >
-            {kind ? "全部" : `全部 (${total})`}
-          </Link>
-
-          <Link
-            href={tabHref("benchmark")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
-              kind === "benchmark"
-                ? "border-rose-600 bg-rose-600 text-white shadow-sm"
-                : "border-[color:var(--line)] bg-[color:var(--panel)] text-[color:var(--muted)] hover:border-rose-500/50 hover:text-rose-600"
-            }`}
-          >
-            <Fire size={14} weight="fill" />
-            🔥 降智检测
-          </Link>
-
-          <Link
-            href={tabHref("pk")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
-              kind === "pk"
-                ? "border-amber-600 bg-amber-600 text-white shadow-sm"
-                : "border-[color:var(--line)] bg-[color:var(--panel)] text-[color:var(--muted)] hover:border-amber-500/50 hover:text-amber-600"
-            }`}
-          >
-            <Sword size={14} weight="fill" />
-            ⚔️ 模型PK
-          </Link>
-
-          <Link
-            href={tabHref("skill")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
-              kind === "skill"
-                ? "border-purple-600 bg-purple-600 text-white shadow-sm"
-                : "border-[color:var(--line)] bg-[color:var(--panel)] text-[color:var(--muted)] hover:border-purple-500/50 hover:text-purple-600"
-            }`}
-          >
-            <Sparkle size={14} weight="fill" />
-            🎨 实用 Skills
-          </Link>
-
-          <Link
-            href={tabHref("article")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
-              kind === "article"
-                ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                : "border-[color:var(--line)] bg-[color:var(--panel)] text-[color:var(--muted)] hover:border-emerald-500/50 hover:text-emerald-600"
-            }`}
-          >
-            <TerminalWindow size={14} weight="fill" />
-            ✍️ 技巧与博文
-          </Link>
-        </div>
-
-        {/* Quick Tag Pills */}
-        {allTags.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[color:var(--muted)] mr-1">热门标签:</span>
-            {allTags.slice(0, 6).map((t) => {
-              const isSelected = t === tag;
-              return (
-                <Link
-                  key={t}
-                  href={tagHref(t)}
-                  className={`rounded-lg px-2 py-1 transition ${
-                    isSelected
-                      ? "bg-[color:var(--brand-soft)] font-bold text-[color:var(--brand-strong)]"
-                      : "bg-[color:var(--hover)] text-[color:var(--muted)] hover:text-[color:var(--foreground)]"
-                  }`}
-                >
-                  #{t}
-                </Link>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
-
-      {/* Subheader status */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-[color:var(--muted)]">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span>收录精选项目 ({total})</span>
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <Clock size={13} aria-hidden className="text-[color:var(--brand-strong)]" />
-            置顶优先，其余按发布时间倒序
-          </span>
-        </div>
-        <div role="group" aria-label="文章展示方式" className="inline-flex items-center gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--panel)] p-1">
-          {(["card", "list"] as const).map((mode) => {
+      <div className="skills-toolbar">
+        <CatalogScrollNav className="skill-categories" label="实验室分类" activeKey={kind}>
+          {CATEGORIES.map(([value, label]) => (
+            <Link key={value} href={tabHref(value)} scroll={false} aria-current={kind === value ? "page" : undefined}>
+              <span>{label}</span>
+            </Link>
+          ))}
+        </CatalogScrollNav>
+        <div role="group" aria-label="文章展示方式" className="skill-views">
+          {(["card", "list"] as const).map(mode => {
             const ModeIcon = mode === "card" ? SquaresFour : ListBullets;
+            const label = mode === "card" ? "卡片展示" : "列表展示";
             return (
-              <Link
-                key={mode}
-                href={viewHref(mode)}
-                scroll={false}
-                aria-label={mode === "card" ? "卡片展示" : "列表展示"}
-                aria-current={view === mode ? "true" : undefined}
-                className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] ${
-                  view === mode
-                    ? "bg-[color:var(--brand-soft)] text-[color:var(--brand-strong)]"
-                    : "hover:bg-[color:var(--hover)] hover:text-[color:var(--foreground)]"
-                }`}
-              >
-                <ModeIcon size={16} aria-hidden />
-                {mode === "card" ? "卡片" : "列表"}
+              <Link key={mode} href={viewHref(mode)} scroll={false} title={label}
+                aria-label={label} aria-current={view === mode ? "true" : undefined}>
+                <span><ModeIcon size={18} weight={view === mode ? "bold" : "regular"} aria-hidden /></span>
               </Link>
             );
           })}
         </div>
       </div>
+      {allTags.length > 0 && (
+        <CatalogScrollNav className="skill-tags" label="热门标签" activeKey={tag}>
+          {Array.from(new Set([...(tag ? [tag] : []), ...allTags.slice(0, 6)])).map(t => (
+            <Link key={t} href={tagHref(t)} scroll={false} aria-current={t === tag ? "page" : undefined}>
+              <span>#{t}</span>
+            </Link>
+          ))}
+        </CatalogScrollNav>
+      )}
+      <div className="skills-results">
+        <h2>{kind || query || model || tag ? "筛选结果" : "全部内容"} <span>{total}</span></h2>
+        <span>置顶优先，按发布时间排序</span>
+      </div>
 
       {/* Skills Collection */}
       {items.length > 0 ? (
-        <div className={`mt-4 grid [overflow-anchor:none] ${view === "list" ? "gap-3" : "gap-6 sm:grid-cols-2 lg:grid-cols-3"}`}>
+        <div className="skill-collection" data-view={view}>
           {items.map((skill) => (
-            <SkillCard key={skill.id} skill={skill} view={view} />
+            <SkillCard key={skill.id} skill={skill} view={view} model={model} tag={tag} />
           ))}
         </div>
       ) : (
-        <div className="mt-16 text-center py-12 rounded-2xl border border-dashed border-[color:var(--line)] bg-[color:var(--panel)]">
-          <p className="text-sm text-[color:var(--muted)]">未找到匹配的技能或体检测试项</p>
-          <Link href={view === "list" ? "/skills?view=list" : "/skills"} className="mt-3 inline-block text-xs font-semibold text-[color:var(--brand-strong)] underline underline-offset-2">
+        <div className="empty-state">
+          <p className="text-sm text-[color:var(--muted)]">没有找到匹配的内容</p>
+          <Link href={view === "list" ? "/skills?view=list" : "/skills"} className="text-action">
             查看全部技能
           </Link>
         </div>

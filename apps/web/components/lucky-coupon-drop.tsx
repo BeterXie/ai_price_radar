@@ -371,13 +371,13 @@ export function LuckyCouponDrop() {
             role="dialog"
             aria-modal="true"
             aria-label="店铺专享优惠券"
-            className="relative w-full max-w-md overflow-hidden rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 shadow-2xl z-10 space-y-4 outline-none"
+            className="site-dialog coupon-dialog relative w-full max-w-md overflow-hidden rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 shadow-2xl z-10 space-y-4 outline-none"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-800">
                 <Gift size={14} weight="fill" />
-                <span>比价锦鲤福利 · 合作店铺立减券</span>
+                <span>合作店铺优惠</span>
               </div>
               <button
                 type="button"
@@ -391,12 +391,12 @@ export function LuckyCouponDrop() {
 
             <div>
               <h3 className="text-xl font-extrabold text-[color:var(--ink)] tracking-tight">
-                🎉 触发店铺立减券！
+                {claimedCoupon ? "立减券已存入卡包" : "领取店铺立减券"}
               </h3>
               <p className="text-xs text-[color:var(--muted)] mt-1 leading-relaxed">
-                感谢您对 AI Price Memory 的支持。领取后即可获得一张合作店铺的立减优惠券，具体店铺与面额以领取结果为准。
+                {claimedCoupon ? "下单前请确认适用店铺、使用门槛和有效期。" : "领取后可在卡包查看适用店铺和抵扣金额。"}
               </p>
-              <p className="text-[10px] text-[color:var(--muted)] mt-1.5">
+              <p className="text-xs text-[color:var(--muted)] mt-1.5">
                 优惠券由对应店铺提供，不影响 PriceMemo 的报价排序。
               </p>
             </div>
@@ -507,7 +507,7 @@ export function LuckyCouponDrop() {
                   className="button-primary tactile w-full py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
                 >
                   <Sparkle size={16} weight="fill" />
-                  <span>{claiming ? "正在领取..." : "一键领取并存入卡包"}</span>
+                  <span>{claiming ? "正在领取..." : "领取并存入卡包"}</span>
                 </button>
               ) : (
                 <div className="flex gap-2.5">

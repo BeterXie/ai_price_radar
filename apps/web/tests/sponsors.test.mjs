@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AdSlot } from "../components/ad-slot.tsx";
-import { SponsorCard } from "../components/sponsor-card.tsx";
-import { SponsorShowcase } from "../components/sponsor-showcase.tsx";
-import { SponsorGroup } from "../components/sponsor-group.tsx";
-import { getContextualAds } from "../lib/contextual-ads.ts";
+process.env.NEXT_PUBLIC_SITE_ID = "pricememo";
+const { AdSlot } = await import("../components/ad-slot.tsx");
+const { SponsorCard } = await import("../components/sponsor-card.tsx");
+const { SponsorShowcase } = await import("../components/sponsor-showcase.tsx");
+const { SponsorGroup } = await import("../components/sponsor-group.tsx");
+const { getContextualAds } = await import("../lib/contextual-ads.ts");
 
 const slot = (id, placement = "home_hero") => ({ id, placement, title: "Claude API / Claude Code", description: "Line details", sponsor_name: `Sponsor ${id}`, link_url: `https://example.com/?placement=${placement}`, image_url: "/sponsors/sidrune.svg", badge: "", cta_text: "了解 API" });
 
@@ -44,6 +45,30 @@ test("intake sponsor keeps referral attribution, terms and its independent place
   assert.match(html, /nofollow sponsored/);
   context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
   assert.equal(await AdSlot({ placement: "shop_submit", variant: "intake", limit: 1 }), null);
+});
+
+test("a multiline shop campaign retains the whole first offer, conditions and long action", () => {
+  const item = {
+    ...slot(13, "shop_submit"),
+    sponsor_name: "卡密小店",
+    title: "专业数字卡密自动交易服务",
+    description: "专属费率说明\r\n从专属链接注册\r\n按条件同步收录。",
+    image_url: "/sponsors/kmdian.svg",
+    link_url: "https://m.kmdian.com/register?ref=PRICEMEMORY",
+    cta_text: "立即注册 · 免费获得流量曝光",
+  };
+  const render = props => renderToStaticMarkup(createElement(SponsorCard, { item: props, variant: "intake" }));
+  const html = render(item);
+  assert.match(html, /data-sponsor="卡密小店"/);
+  assert.match(html, /class="sponsor-offer">专属费率说明<\/strong>从专属链接注册\n按条件同步收录。/);
+  assert.match(html, /aria-label="立即注册 · 免费获得流量曝光 · 卡密小店"/);
+  assert.match(html, /href="https:\/\/m.kmdian.com\/register\?ref=PRICEMEMORY"/);
+  const detail = renderToStaticMarkup(createElement(SponsorGroup, { items: [item], className: "quote-detail-sponsor" }));
+  assert.match(detail, /class="sponsor-cta-short">立即注册<\/span>/);
+  assert.match(detail, /aria-label="立即注册 · 免费获得流量曝光 · 卡密小店"/);
+  assert.match(detail, /按条件同步收录。/);
+  assert.match(detail, /ref=PRICEMEMORY/);
+  assert.doesNotMatch(render({ ...item, link_url: "" }), /sponsor-cta/);
 });
 
 test("sponsor showcase preserves configured order and hides empty placements", async (context) => {
