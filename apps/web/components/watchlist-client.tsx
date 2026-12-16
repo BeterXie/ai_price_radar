@@ -61,7 +61,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
   const [actionNotice, setActionNotice] = useState<{ type: "info" | "warning" | "success"; text: string } | null>(null);
 
   // Threshold draft inputs to allow smooth typing before persisting
-  const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, { value: string; status: "editing" | "saving" | "failed" }>>({});
+  const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, { value: string; status: "editing" | "saving" | "failed" | "invalid" }>>({});
   // Slugs whose product card request finished without data (non-2xx, network
   // error or empty result) so the row can offer a retry instead of spinning.
   const [productLoadFailed, setProductLoadFailed] = useState<Set<string>>(new Set());
@@ -293,15 +293,15 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
   const handleThresholdCommit = async (slug: string, retry = false) => {
     const generation = loadGeneration.current;
     const draft = thresholdDrafts[slug];
-    if (!draft || draft.status === "saving" || (draft.status === "failed" && !retry)) return;
+    if (!draft || draft.status !== (retry ? "failed" : "editing")) return;
     const normalized = normalizeWatchThreshold(draft.value);
     const saving = { value: draft.value, status: "saving" as const };
-    const finish = (warning?: string) => {
+    const finish = (warning?: string, failure: "failed" | "invalid" | "discard" = "failed") => {
       if (generation !== loadGeneration.current) return;
       setThresholdDrafts(prev => {
         if (prev[slug] !== saving) return prev;
         const next = { ...prev };
-        if (warning) next[slug] = { value: draft.value, status: "failed" };
+        if (warning && failure !== "discard") next[slug] = { value: draft.value, status: failure };
         else delete next[slug];
         return next;
       });
@@ -310,14 +310,14 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
     };
     setThresholdDrafts(prev => ({ ...prev, [slug]: saving }));
     if (normalized === null) {
-      finish("目标价须大于 0，最多保留两位小数。");
+      finish("目标价须大于 0，最多保留两位小数。", "invalid");
       return;
     }
     if (authenticated && userId !== null) {
       try {
         const updated = await saveCloudTarget(slug, normalized, userId);
         if (generation !== loadGeneration.current) return;
-        setSubscriptions(prev => prev.map(s => s.product_slug === slug ? { ...s, ...updated } : s));
+        setSubscriptions(prev => prev.map(s => s.product_slug === slug ? { ...s, target_price: updated.target_price } : s));
         finish();
       } catch (err) {
         finish(err instanceof Error ? err.message : "更新目标价失败，请重试。");
@@ -329,7 +329,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
     const current = latest.find(item => item.slug === slug);
     if (!current || !previous || previous.added_at !== current.added_at || previous.threshold !== current.threshold) {
       setLocalItems(latest);
-      finish("本机关注记录已变化，请核对后再试。");
+      finish("本机记录已变化，已载入最新目标价。", "discard");
       return;
     }
     const next = latest.map(item => item.slug === slug ? { ...item, threshold: normalized } : item);
@@ -353,13 +353,15 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
         text: "您尚未绑定接收邮箱。请前往个人中心绑定邮箱后，降价邮件提醒即可自动激活。",
       });
     }
+    const generation = loadGeneration.current;
+    if (userId === null) return;
     try {
-      const updated = await updateUserSubscription(slug, { notify_email: !currentVal }, userId ?? undefined);
-      setSubscriptions((prev) =>
-        prev.map((s) => (s.product_slug === slug ? { ...s, ...updated } : s))
-      );
-    } catch (err: any) {
-      setActionNotice({ type: "warning", text: err.message || "更新提醒渠道失败" });
+      const updated = await updateUserSubscription(slug, { notify_email: !currentVal }, userId);
+      if (generation !== loadGeneration.current) return;
+      setSubscriptions(prev => prev.map(s => s.product_slug === slug ? { ...s, notify_email: updated.notify_email } : s));
+    } catch (err) {
+      if (generation !== loadGeneration.current) return;
+      setActionNotice({ type: "warning", text: err instanceof Error ? err.message : "更新提醒渠道失败" });
     }
   };
 
@@ -375,13 +377,15 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
         text: "您尚未连接 QQ 机器人。请前往个人中心扫码加好友，即可通过私聊接收降价推送与指令交互。",
       });
     }
+    const generation = loadGeneration.current;
+    if (userId === null) return;
     try {
-      const updated = await updateUserSubscription(slug, { notify_bot: !currentVal }, userId ?? undefined);
-      setSubscriptions((prev) =>
-        prev.map((s) => (s.product_slug === slug ? { ...s, ...updated } : s))
-      );
-    } catch (err: any) {
-      setActionNotice({ type: "warning", text: err.message || "更新提醒渠道失败" });
+      const updated = await updateUserSubscription(slug, { notify_bot: !currentVal }, userId);
+      if (generation !== loadGeneration.current) return;
+      setSubscriptions(prev => prev.map(s => s.product_slug === slug ? { ...s, notify_bot: updated.notify_bot } : s));
+    } catch (err) {
+      if (generation !== loadGeneration.current) return;
+      setActionNotice({ type: "warning", text: err instanceof Error ? err.message : "更新提醒渠道失败" });
     }
   };
 
@@ -571,29 +575,36 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
                   </div>
                 </div>
                 <div>
-                <label className="watchlist-target">
-                  <span><span className="sr-only">{item.name} </span>目标价</span>
-                  <span className="watch-price-field">
-                    <span aria-hidden>{currency === "USD" ? "$" : currency === "CNY" ? "¥" : currency}</span>
-                    <input
-                      value={thresholdDrafts[item.slug]?.value ?? item.threshold}
-                      readOnly={thresholdDrafts[item.slug]?.status === "saving"}
-                      onChange={event => handleThresholdChange(item.slug, event.target.value)}
-                      onBlur={() => void handleThresholdCommit(item.slug)}
-                      onKeyDown={event => {
-                        if (event.key === "Enter") event.currentTarget.blur();
-                      }}
-                      inputMode="decimal"
-                      placeholder="任意降价"
-                    />
-                  </span>
-                </label>
-                {thresholdDrafts[item.slug]?.status === "failed" && (
-                  <button type="button" className="text-xs text-[color:var(--danger)] underline min-h-11"
-                    onClick={() => void handleThresholdCommit(item.slug, true)}>
-                    未确认保存，点按重试
-                  </button>
-                )}
+                  <label className="watchlist-target">
+                    <span><span className="sr-only">{item.name} </span>目标价</span>
+                    <span className="watch-price-field">
+                      <span aria-hidden>{currency === "USD" ? "$" : currency === "CNY" ? "¥" : currency}</span>
+                      <input
+                        value={thresholdDrafts[item.slug]?.value ?? item.threshold}
+                        readOnly={thresholdDrafts[item.slug]?.status === "saving"}
+                        aria-invalid={thresholdDrafts[item.slug]?.status === "invalid"}
+                        onChange={event => handleThresholdChange(item.slug, event.target.value)}
+                        onBlur={() => void handleThresholdCommit(item.slug)}
+                        onKeyDown={event => {
+                          if (event.key === "Enter") event.currentTarget.blur();
+                        }}
+                        inputMode="decimal"
+                        placeholder="任意降价"
+                      />
+                    </span>
+                  </label>
+                  {thresholdDrafts[item.slug]?.status === "invalid" && (
+                    <p className="text-xs text-[color:var(--danger)]">请输入正数，最多两位小数，或留空。</p>
+                  )}
+                  {thresholdDrafts[item.slug]?.status === "failed" && (
+                    <button type="button" className="text-xs text-[color:var(--danger)] underline min-h-11"
+                      onClick={event => {
+                        event.currentTarget.parentElement?.querySelector("input")?.focus();
+                        void handleThresholdCommit(item.slug, true);
+                      }}>
+                      未确认保存，点按重试
+                    </button>
+                  )}
                 </div>
                 <div className="watchlist-actions">
                   <button type="button" onClick={() => void handleToggleEmail(item.slug, item.notifyEmail)}
