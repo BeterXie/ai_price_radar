@@ -1307,7 +1307,7 @@ def _classify_identity_raw(
 def _without_gifts(text: str) -> str:
     # Only the gift is incidental. A second clause in the same parentheses
     # can still exclude the subscription, e.g. "附带邮箱，未开通 Plus".
-    return re.sub(r"(?:[（(]|(?<=[，,;；]))\s*(?:附赠|赠送|额外赠送|附带)[^）)，,;；。\n]*[）)]?", " ", text)
+    return re.sub(r"(?:[（(]|(?<=[，,;；]))\s*(?:附赠|赠送|额外赠送|附带)[^）)，,;；。！？!?|｜\n]*[）)]?", " ", text)
 
 
 def _listing_claims(description: str) -> str:
@@ -1345,7 +1345,7 @@ def _listing_claims(description: str) -> str:
                 claim = part[:match.start()]
                 if re.search(r"的(?:商品|账号|链接|产品|页面|地址)\s*$", claim):
                     continue
-                if not own and not re.search(r"(?:仅|只)(?:出售|售|发|交付|提供)", claim):
+                if not own and not re.search(r"(?:仅|只)(?:出售|售|发|交付|提供)|(?:交付|发货)(?:的)?账号", claim):
                     continue
                 part = claim
             conditional = re.search(r"(?:如果|若|假如)", part)
@@ -1355,7 +1355,7 @@ def _listing_claims(description: str) -> str:
                     break
                 part = part[:conditional.start()]
             claims.append(part)
-    return normalize_title(" ".join(claims))
+    return normalize_title("。".join(claims))
 
 
 def _sells_base_account(title: str) -> bool:
