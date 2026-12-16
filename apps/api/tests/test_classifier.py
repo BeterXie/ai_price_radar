@@ -580,9 +580,18 @@ def test_plus_subscription_is_independent_of_price_and_login_method(title, deliv
     ("ChatGPT Plus 成品号", "并非 Plus，只提供升级资格", "chatgpt-account"),
     ("ChatGPT Plus 成品号", "仅发半价资格号，邮箱交付", "chatgpt-account"),
     ("ChatGPT Plus 代充专用底号", "", "chatgpt-account"),
+    ("Plus半价资格账号，试用1-3个月随机(不是 成品Plus!!!) 住宅IP注册", "该账号并未直接开通 Plus 订阅", "chatgpt-account"),
+    ("ChatGPT Plus 半价资格账号｜非成品号 · DEFAULT", "本商品不是成品 Plus 会员！", "chatgpt-account"),
+    ("ChatGPT Plus 半价直充｜需账号有半价资格没有别拍退款扣百分之20·非成品号", "", "chatgpt-plus"),
+    ("半价资格plus会员成品号订阅质保一个月当日开，不能屯无邮箱接码只有2fa", "", "chatgpt-plus"),
     ("ChatGPT Plus 已订阅独享成品号（非代充底号）", "", "chatgpt-plus"),
     ("ChatGPT Plus 独享成品号，无需提供底号", "", "chatgpt-plus"),
     ("ChatGPT Plus 商家提供升级底号", "", "chatgpt-account"),
+    ("ChatGPT Plus 代充 需底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 商家提供代充服务无需提供底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "售后说明：若账号未开通 Plus，请联系客服。", "chatgpt-plus"),
+    ("ChatGPT Plus 独享成品号", "交付已开通 Plus 的独享账号（附赠注册专用邮箱）。", "chatgpt-plus"),
+    ("ChatGPT Plus 账号", "仅出售资格号（会员需另购）。", "chatgpt-account"),
     ("ChatGPT Plus 商家提供代充底号", "", "chatgpt-account"),
     ("ChatGPT Plus 成品号（不提供代充底号）", "", "chatgpt-plus"),
     ("ChatGPT Plus 代充 买家下单后提交底号", "", "chatgpt-plus"),
@@ -625,6 +634,12 @@ def test_plus_explicit_delivery_qualifications(title, description, expected, pri
 @pytest.mark.parametrize("title", ["网易云音乐 Plus 成品号", "京东PLUS 独享账号", "百度网盘 Plus 成品号", "iCloud邮箱 自动发货"])
 def test_another_brand_or_mailbox_cannot_become_a_paid_chatgpt_plan(title):
     assert classify_product(title, "独享账号", "邮箱，支持升级", price=4.80).slug != "chatgpt-plus"
+
+
+def test_wholesale_group_ad_is_not_a_plus_account():
+    result = classify_product("高质量谷歌号、gmail、codex、Plus 等各类货源批发拿货交流群", "ChatGPT", price=1)
+    assert result.slug is None
+    assert not result.is_comparable
 
 
 @pytest.mark.parametrize("term", ["官方直充", "官方直冲", "官充", "卡充", "充值", "代充"])

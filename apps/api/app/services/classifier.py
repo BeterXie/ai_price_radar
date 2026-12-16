@@ -88,7 +88,7 @@ CHATGPT_FREE_MARKERS = [
     "可升级plus", "可升plus", "升级plus", "可开plus", "开plus专用", "开通plus专用", "开通plus必备", "升级专用", "plus底号", "好底号", "未绑卡",
     "不含plus", "不含 plus", "不是plus", "不是 plus", "非plus", "非 plus", "无plus", "无 plus"
 ]
-CHATGPT_NON_PRODUCT_MARKERS = ["镜像站", "教程", "使用指南", "购买指南", "攻略", "授权神器", "自动化授权"]
+CHATGPT_NON_PRODUCT_MARKERS = ["镜像站", "教程", "使用指南", "购买指南", "攻略", "授权神器", "自动化授权", "拿货交流群", "货源交流群"]
 CHATGPT_AMBIGUOUS_CREDIT_MARKERS = ["刀额度", "美元额度"]
 IMPLICIT_CHATGPT_MARKERS = ["成品", "半成品", "首登", "卡充", "官充"]
 NON_TARGET_PLUS_MARKERS = ["百度", "网盘", "小红书", "加速器", "梯子", "夸克", "迅雷", "网易云音乐", "京东plus", "京东 plus", "youtube", "netflix", "spotify", "office", "wps"]
@@ -1337,12 +1337,14 @@ def _listing_claims(description: str) -> str:
                 # Keep an explicit claim followed by ancillary terms, e.g.
                 # "本商品仅售资格号（会员需另购）". Otherwise this is a cross-sell.
                 claim = part[:match.start()]
-                if not own and not re.search(r"(?:仅|只)(?:售|发|交付|提供)", claim):
+                if not own and not re.search(r"(?:仅|只)(?:出售|售|发|交付|提供)", claim):
                     continue
                 part = claim
-            if re.match(r"(?:如果|若|假如)", part):
+            part = re.sub(r"[（(]\s*(?:附赠|赠送|额外赠送|附带)[^）)]*[）)]", "", part)
+            conditional = re.search(r"(?:如果|若|假如)", part)
+            if conditional:
                 promotion = True
-                continue
+                part = part[:conditional.start()]
             claims.append(part)
     return normalize_title(" ".join(claims))
 
@@ -1352,10 +1354,8 @@ def _sells_base_account(title: str) -> bool:
     for clause in re.split(r"[，,。；;｜()（）]+", title):
         for match in re.finditer(r"底号|升级专用", clause):
             context = clause[:match.start()].strip()
-            if re.search(r"(?:商家|卖家|店铺|本店|我们)\s*(?:出售|提供|交付|发货|发送)", context):
-                return True
             if re.search(
-                r"(?:并非|不是|非|不含|不提供|不出售|附赠|赠送|自备|自带|无需|无须|不用|不必|不需要)"
+                r"(?:并非|不是|非|不含|不提供|不出售|附赠|赠送|自备|自带|无需|无须|不用|不必|不需要|需要|需)"
                 r"\s*(?:(?:自己|自行)?(?:提供|提交|准备))?\s*(?:代充|充值|升级)?\s*(?:专用)?$"
                 r"|(?:买家|客户|本人|用户|您|你|自己|需(?:要)?|请).{0,10}(?:提供|提交|准备|自备|自带)"
                 r"\s*(?:代充|充值|升级)?\s*(?:专用)?$",
@@ -1375,10 +1375,13 @@ def _plus_identity(title: str, category: str, description: str) -> str:
     evidence = re.sub(r"(?:无需|无须|不用|不必|不需要)\s*(?:自行)?(?:升级|开通|订阅)\s*plus", "", evidence)
     if _sells_base_account(title):
         return "chatgpt-account"
+    if re.search(r"资格账[户号]", re.sub(r"(?:自带|自备|附赠|赠送|需提供|无需提供)(?:半价|试用|优惠|升级)?资格账[户号]", "", title)):
+        return "chatgpt-account"
     # Explicit exclusions describe what is delivered. A warning about losing a
     # subscription, the email used to log in, or a link to another item doesn't.
     if re.search(
-        r"(?:不含|不包含|并非|不是|未开通|未订阅|未升级|没有开通|没有订阅|不带)\s*(?:(?:chatgpt|gpt|openai)\s*)?plus"
+        r"(?:不含|不包含|并非|不是|未(?:直接)?开通|未订阅|未升级|没有开通|没有订阅|不带)\s*"
+        r"(?:成品\s*)?(?:(?:chatgpt|gpt|openai)\s*)?plus"
         r"|(?:^|[\s，,。；;｜【（])(?:未订阅|未开通|无订阅|不含会员)(?:$|[\s，,。；;｜】）])"
         r"|plus\s*(?:尚未|未)(?:开通|订阅|激活)"
         r"|(?:仅|只)(?:出售|售|发|提供|交付)?\s*(?:半价|试用|升级|注册|优惠)?(?:资格号?|底号|白号|普号|免费账号)"
