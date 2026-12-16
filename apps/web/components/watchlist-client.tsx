@@ -583,6 +583,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
                         value={thresholdDrafts[item.slug]?.value ?? item.threshold}
                         readOnly={thresholdDrafts[item.slug]?.status === "saving"}
                         aria-invalid={thresholdDrafts[item.slug]?.status === "invalid"}
+                        aria-describedby={thresholdDrafts[item.slug]?.status === "invalid" ? `target-error-${item.slug}` : undefined}
                         onChange={event => handleThresholdChange(item.slug, event.target.value)}
                         onBlur={() => void handleThresholdCommit(item.slug)}
                         onKeyDown={event => {
@@ -594,7 +595,7 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
                     </span>
                   </label>
                   {thresholdDrafts[item.slug]?.status === "invalid" && (
-                    <p className="text-xs text-[color:var(--danger)]">请输入正数，最多两位小数，或留空。</p>
+                    <p id={`target-error-${item.slug}`} className="text-xs text-[color:var(--danger)]">请输入正数，最多两位小数，或留空。</p>
                   )}
                   {thresholdDrafts[item.slug]?.status === "failed" && (
                     <button type="button" className="text-xs text-[color:var(--danger)] underline min-h-11"
