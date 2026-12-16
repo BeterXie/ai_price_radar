@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_PASSWORD: site-migration-ci-only
           POSTGRES_DB: brand_migration_test
@@ -167,6 +167,15 @@ jobs:
       - run: python -m pytest collector/tests -q
       - run: COLLECTOR_RELEASE=ci docker compose -f collector/compose.yml config -q
       - run: COLLECTOR_RELEASE=ci docker compose -f collector/compose.yml -f collector/compose.proxy.yml config -q
+      - name: Cache the collector base images from the Docker Hub mirror
+        shell: pwsh
+        run: |
+          foreach ($image in @('python:3.13-slim', 'caddy:2-alpine')) {
+            docker pull "mirror.gcr.io/library/$image"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to pull $image" }
+            docker image tag "mirror.gcr.io/library/$image" $image
+            if ($LASTEXITCODE -ne 0) { throw "Failed to tag $image" }
+          }
       - run: docker build -t pricememo-collector:ci -f collector/Dockerfile .
       - run: docker build -t pricememo-egress-gateway:ci -f collector/proxy.Dockerfile .
       - name: Verify isolated collector runtime
@@ -223,6 +232,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate base Compose configuration
         run: docker compose --profile tools config -q
+      - name: Cache production base images from the Docker Hub mirror
+        shell: pwsh
+        run: |
+          foreach ($image in @('python:3.13-slim', 'python:3.11-slim', 'node:22-alpine')) {
+            docker pull "mirror.gcr.io/library/$image"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to pull $image" }
+            docker image tag "mirror.gcr.io/library/$image" $image
+            if ($LASTEXITCODE -ne 0) { throw "Failed to tag $image" }
+          }
       - name: Build base production images
         run: docker compose --profile tools build api source-detector importer web
       - name: Verify importer notification runtime dependencies
