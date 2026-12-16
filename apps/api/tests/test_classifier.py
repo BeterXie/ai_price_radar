@@ -588,6 +588,8 @@ def test_plus_subscription_is_independent_of_price_and_login_method(title, deliv
     ("ChatGPT Plus 独享成品号，无需提供底号", "", "chatgpt-plus"),
     ("ChatGPT Plus 商家提供升级底号", "", "chatgpt-account"),
     ("ChatGPT Plus 代充 需底号", "", "chatgpt-plus"),
+    ("ChatGPT Plus 成品号", "自动发货｜附带邮箱（本商品未开通 Plus）", "chatgpt-account"),
+    ("ChatGPT Plus 成品号", "实际交付的账号未开通 Plus 请前往会员专区升级", "chatgpt-account"),
     ("ChatGPT Plus 成品号", "本商品未开通<br>Plus 会员", "chatgpt-account"),
     ("ChatGPT Plus 独享成品号", "（附带接码｜赠送注册专用邮箱）", "chatgpt-plus"),
     ("ChatGPT Plus 已订阅独享成品号", "如发现交付的账号未开通 Plus 请前往售后专区申请补发", "chatgpt-plus"),
