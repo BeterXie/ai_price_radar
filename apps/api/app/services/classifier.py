@@ -1307,7 +1307,7 @@ def _classify_identity_raw(
 def _without_gifts(text: str) -> str:
     # Only the gift is incidental. A second clause in the same parentheses
     # can still exclude the subscription, e.g. "附带邮箱，未开通 Plus".
-    return re.sub(r"[（(]\s*(?:附赠|赠送|额外赠送|附带)[^）)，,;；。\n]*", " ", text)
+    return re.sub(r"(?:[（(]|(?<=[，,;；]))\s*(?:附赠|赠送|额外赠送|附带)[^）)，,;；。\n]*[）)]?", " ", text)
 
 
 def _listing_claims(description: str) -> str:
@@ -1317,7 +1317,7 @@ def _listing_claims(description: str) -> str:
     own_item = r"(?:本|此|当前|该|这个|本次)(?:品|商品|产品|单|链接|款|账号|选项|规格)"
     advert = (
         r"其[他它](?:的)?(?:商品|产品|服务|店铺)|另一(?:款|个)|另售|另购|另有|另外购买|"
-        r"主页|首页|如需|如果需要|若需|请(?:去|到|移步|前往|看)(?=.{0,10}(?:主页|首页|其他|链接|页面|店铺))"
+        r"主页|首页|如需|如果需要|若需|请(?:去|到|移步|前往|看)(?=.{0,10}(?:主页|首页|其他|链接|页面|店铺|专区|分区))"
     )
     claims = []
     for sentence in re.split(r"[。！？!?\n；;|｜]+", text):
@@ -1351,6 +1351,7 @@ def _listing_claims(description: str) -> str:
             conditional = re.search(r"(?:如果|若|假如)", part)
             if conditional:
                 if re.search(r"以下(?:情况|问题|情形)|遇到如下|出现如下", part):
+                    claims.append(part[:conditional.start()])
                     break
                 part = part[:conditional.start()]
             claims.append(part)
@@ -1388,7 +1389,7 @@ def _plus_identity(title: str, category: str, description: str) -> str:
     if re.search(
         r"(?:不含|不包含|并非|不是|未(?:直接)?开通|未订阅|未升级|没有开通|没有订阅|不带)\s*"
         r"(?:(?:chatgpt|gpt|openai)\s*)?plus"
-        r"|(?:不含|不包含|不带)\s*成品\s*(?:chatgpt\s*)?plus\s*(?:权益|会员|订阅)"
+        r"|(?:不含|不包含|不带)\s*成品\s*(?:chatgpt\s*)?plus\s*(?:权益|会员|订阅)(?!\s*(?:账号|帐号|账户|号))"
         r"|(?:^|[\s，,。；;｜【（])(?:未订阅|未开通|无订阅|不含会员)(?:$|[\s，,。；;｜】）])"
         r"|plus\s*(?:尚未|未)(?:开通|订阅|激活)"
         r"|(?:仅|只)(?:出售|售|发|提供|交付)?\s*(?:半价|试用|升级|注册|优惠)?(?:资格号?|底号|白号|普号|免费账号)"
