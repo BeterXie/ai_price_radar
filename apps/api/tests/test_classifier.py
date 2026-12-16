@@ -692,6 +692,9 @@ def test_free_accounts_in_combined_plus_categories(title, category, price, expec
 @pytest.mark.parametrize(("title", "description", "expected"), [
     ("G（Plus特别优惠 首月 $10/月）——仅Plus半价名额｜不是成品Plus｜不是代充", "需自行完成订阅", "chatgpt-account"),
     ("Plus 官方直充", "过期号 无订阅 free 号均可使用", "chatgpt-plus"),
+    ("ChatGPT Plus 月订阅代充，不仅提供 Plus 优惠名额，还负责开通一个月", "", "chatgpt-plus"),
+    ("ChatGPT Plus 仅提供 Plus 优惠名额", "", "chatgpt-account"),
+    ("ChatGPT Plus", "本商品仅售 Plus 优惠名额", "chatgpt-account"),
     ("Plus 月卡", "官方卡充渠道，过期 无订阅 free账号 可用", "chatgpt-plus"),
     ("Plus 成品号", "无订阅，需自行开通 Plus", "chatgpt-account"),
     ("实卡-PLUS-成品-未接马-支持登录网页端-接马登录codex", "", "chatgpt-plus"),
