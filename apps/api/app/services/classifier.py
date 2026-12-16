@@ -815,7 +815,10 @@ def _chatgpt_tier_core(text: str) -> str | None:
         return "chatgpt-pro-20x"
 
     if _contains(text, CHATGPT_PLUS_MARKERS):
-        if any(w in text for w in ["team", "周额", "周限额", "子号", "额度", "中转"]):
+        quota_text = text
+        if _contains(text, ["成品", "独享账号"]) and not _contains(text, ["api", "余额", "token"]):
+            quota_text = text.replace("满额度", "")
+        if any(w in quota_text for w in ["team", "周额", "周限额", "子号", "额度", "中转"]):
             return None
         if re.search(r"(?<!\d)(?:1|2|3|4|5|6|7|8|9|10|15|25|30|50|100|200|300|500|1000)\s*[刀$]", text):
             if not re.search(r"(?<!\d)20\s*[刀$]", text):
@@ -1235,6 +1238,8 @@ def _classify_identity_raw(
         "成品号", "独享成品", "独享账号", "独享号", "成品plus", "plus成品",
         "free号", "free账号", "free成品", "普号", "白号", "资格号", "带rt",
     ])
+    if re.search(r"plus\s*成品\s*未接[码马🐎]", title_text) and "登录" in title_text:
+        title_is_explicit_account = True
     title_free_text = _strip_attached_eligibility(title_text)
     title_is_account_or_plan = (
         title_is_explicit_account
@@ -1392,7 +1397,27 @@ def _plus_identity(title: str, category: str, description: str) -> str:
         return "chatgpt-account"
     category = normalize_title(category)
     description = _listing_claims(description)
+    # "仅提供" excludes an actual plan, whereas "不仅提供" does not.
+    for claim in (title, description):
+        for offer in re.finditer(
+            r"(?:仅|只)(售|卖|发|提供|出售)?\s*(?:chatgpt\s*)?plus\s*(?:半价|优惠|试用)名额", claim,
+        ):
+            prefix = claim[:offer.start()].rstrip()
+            if prefix.endswith(("不", "不是", "非")):
+                continue
+            if offer[1] in {"提供", "发"} and prefix.endswith(("买家", "客户", "用户", "您", "你", "买方", "请")):
+                continue
+            if not offer[1] and re.match(r"\s*(?:才能|才可|可用|适用|可充|可以|的账号)", claim[offer.end():]):
+                continue
+            return "chatgpt-account"
     evidence = _strip_attached_eligibility(f"{title} {description}")
+    # A recharge can require a Free account as its input. "无订阅 free 号均可使用"
+    # does not negate the plan that the seller will activate for that account.
+    if "无订阅" in evidence and (
+        _delivery_type(title) == "subscription_recharge"
+        or _delivery_type(description, description=True) == "subscription_recharge"
+    ):
+        evidence = re.sub(r"无订阅(?=\s*free\s*(?:账号|号)\s*(?:均|都)?可(?:以)?(?:使用|用|充))", "", evidence)
     evidence = re.sub(r"(?:无需|无须|不用|不必|不需要)\s*(?:自行)?(?:升级|开通|订阅)\s*plus", "", evidence)
     if _sells_base_account(title):
         return "chatgpt-account"
