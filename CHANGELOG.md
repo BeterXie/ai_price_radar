@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.159] - 2026-12-17
+
+- Keep explicit OpenAI Free accounts and eligibility-only offers out of Plus when the merchant groups both plans together.
+
 ## [3.9.158] - 2026-12-17
 
 - Redesign the main site home, quote controls, mobile navigation, footer, lab, reading pages and dialogs. Keep manual theme selection alongside the system default, and preserve sponsorship labels and campaign attribution.

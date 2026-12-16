@@ -673,6 +673,22 @@ def test_explicit_plus_recharge_wins_over_a_store_service_category(term):
     assert (result.slug, result.delivery_type) == ("chatgpt-plus", "subscription_recharge")
 
 
+@pytest.mark.parametrize(("title", "category", "price", "expected"), [
+    ("【3个月老号·稳定可用】OpenAI Free 独享成品号（iCloud邮箱｜未接🐎｜账密+2FA+AT｜质保首登）",
+     "Codex / Plus", "0.35", "chatgpt-account"),
+    ("OpenAI Free 独享成品号", "Codex / Plus", "12.00", "chatgpt-account"),
+    ("free  plus订阅半价资格老号--更稳定-- 试用1-3月不等 注意只是资格不是成品",
+     "OpenAI Plus", "10.63", "chatgpt-account"),
+    ("OpenAI Plus 独享成品号（iCloud邮箱｜未接🐎｜质保首登）", "Codex / Plus", "4.60", "chatgpt-plus"),
+    ("ChatGPT Plus 半价直充 需自备半价资格账号", "Codex / Plus", "9.89", "chatgpt-plus"),
+])
+def test_free_accounts_in_combined_plus_categories(title, category, price, expected):
+    result = classify_product(title, category, source_platform="ldxp", price=price)
+    assert result.slug == expected
+    if expected == "chatgpt-account":
+        assert "abnormal_low_price" not in result.risk_flags
+
+
 def test_chatgpt_plus_low_price_safeguard():
     # Free helper / base account with plus in title demoted to account if price < 8
     res1 = classify_product("Plus底号 可升级", "账号", price=0.30)
