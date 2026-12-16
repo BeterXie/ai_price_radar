@@ -1307,11 +1307,17 @@ def _classify_identity_raw(
 def _without_gifts(text: str) -> str:
     # Only the gift is incidental. A second clause in the same parentheses
     # can still exclude the subscription, e.g. "附带邮箱，未开通 Plus".
-    return re.sub(r"(?:[（(]|(?<=[，,;；]))\s*(?:附赠|赠送|额外赠送|附带)[^）)，,;；。！？!?|｜\n]*[）)]?", " ", text)
+    delimiters = r"，,;；。！？!?|｜\n"
+    return re.sub(rf"(?:[（(]|(?<=[{delimiters}]))\s*(?:附赠|赠送|额外赠送|附带)[^）){delimiters}]*[）)]?", " ", text)
 
 
 def _listing_claims(description: str) -> str:
     """Read delivery claims separately from navigation and cancellation notes."""
+    # An HTML line break can occur inside the plan name or a negation.
+    description = re.sub(
+        r"(未开通|未订阅|不含|不带|非|没有开通)\s*(?:<br\s*/?>|\r?\n)\s*(?=(?:chatgpt\s*)?plus)",
+        r"\1 ", description, flags=re.I,
+    )
     text = re.sub(r"<(?:br|/p|/div|/li)\b[^>]*>", "。", description, flags=re.I)
     text = _without_gifts(html.unescape(re.sub(r"<[^>]+>", "", text)))
     own_item = r"(?:本|此|当前|该|这个|本次)(?:品|商品|产品|单|链接|款|账号|选项|规格)"
@@ -1345,10 +1351,10 @@ def _listing_claims(description: str) -> str:
                 claim = part[:match.start()]
                 if re.search(r"的(?:商品|账号|链接|产品|页面|地址)\s*$", claim):
                     continue
-                if not own and not re.search(r"(?:仅|只)(?:出售|售|发|交付|提供)|(?:交付|发货)(?:的)?账号", claim):
+                if not own and not re.match(r"(?:仅|只)(?:出售|售|发|交付|提供)|(?:交付|发货)(?:的)?账号", claim):
                     continue
                 part = claim
-            conditional = re.search(r"(?:如果|若|假如)", part)
+            conditional = re.search(r"(?:如果|若|假如|如发现|如遇到)", part)
             if conditional:
                 if re.search(r"以下(?:情况|问题|情形)|遇到如下|出现如下", part):
                     claims.append(part[:conditional.start()])
