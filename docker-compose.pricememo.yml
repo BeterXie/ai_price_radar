@@ -13,6 +13,7 @@ services:
     environment:
       # Shared read-only export directory served by the /data/* feed endpoints.
       PUBLIC_DATA_DIR: /app/public-data
+      INDEXNOW_KEY: ${INDEXNOW_KEY:-}
     volumes:
       - ./extensions:/app/extensions:ro
       - ./apps/web/public/data:/app/public-data:ro

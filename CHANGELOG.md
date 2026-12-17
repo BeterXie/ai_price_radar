@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.164] - 2026-12-17
+
+- Notify Bing via IndexNow when new public pages appear in the primary sitemap. Keep the existing URL inventory and retry state across restarts.
+- Verify canonical URLs, robots directives and the public ownership file before submitting.
+
 ## [3.9.163] - 2026-12-17
 
 - Measure artwork in natural CSS pixels within a fixed viewport to prevent progressive shrinking.
