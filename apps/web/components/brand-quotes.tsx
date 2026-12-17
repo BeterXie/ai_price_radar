@@ -79,19 +79,26 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
   useEffect(() => {
     const panel = dialog.current;
     const toolbar = header.current;
-    const target = riskNote.current ?? shopList.current;
-    if (!canJump || !atShops || !panel || !toolbar || !target) return;
+    const prices = shopList.current;
+    if (!canJump || !atShops || !panel || !toolbar || !prices) return;
     // Descriptions, images and multi-shop prices can arrive after the click.
     // Keep the warning in view until the reader takes over scrolling.
     let alignedTop = panel.scrollTop;
     const align = () => {
-      const gap = target.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
-      panel.scrollTop += gap - 12;
+      const top = toolbar.getBoundingClientRect().bottom + 12;
+      const listTop = prices.getBoundingClientRect().top;
+      const noteTop = riskNote.current?.getBoundingClientRect().top ?? listTop;
+      // On short screens, keep the heading and the first shop together even
+      // when a multi-line notice cannot fit above both of them.
+      const first = prices.querySelector("li");
+      const reveal = first ? first.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom + 12 : 0;
+      panel.scrollTop += Math.min(listTop - top, Math.max(noteTop - top, reveal));
       alignedTop = panel.scrollTop;
     };
     align();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(align);
     if (panel.firstElementChild) observer?.observe(panel.firstElementChild);
+    observer?.observe(panel);
     const handleScroll = () => {
       if (Math.abs(panel.scrollTop - alignedTop) < 1) return;
       observer?.disconnect();
