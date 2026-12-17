@@ -1,6 +1,7 @@
 import asyncio
 from email.utils import formatdate
 import json
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 from xml.sax.saxutils import escape
@@ -33,6 +34,8 @@ def site(monkeypatch):
     def handle(request):
         url = str(request.url)
         site.requests.append(url)
+        if url == getattr(site, "limited", None):
+            return httpx.Response(429, headers={"Retry-After": "1800"})
         if url == ORIGIN + "/sitemap.xml":
             entries = "".join(f"<url><loc>{escape(u)}</loc><lastmod>{site.now}</lastmod></url>" for u in site.urls)
             return httpx.Response(200, text=f'<urlset xmlns="{ix.NAMESPACE[1:-1]}">{entries}</urlset>')
@@ -52,9 +55,9 @@ def site(monkeypatch):
         with db() as session:
             return json.loads(session.get(SystemSetting, ix.STATE_KEY).value)
 
-    def sync():
+    def sync(stop=None):
         with httpx.Client(transport=httpx.MockTransport(handle)) as client:
-            return ix.sync_indexnow(db, client, KEY)
+            return ix.sync_indexnow(db, client, KEY, stop)
 
     site.sync = sync
     site.state = state
@@ -93,7 +96,7 @@ def test_excludes_non_public_urls_and_filters_before_fetch(site):
 
 
 def test_defers_bad_pages_without_blocking_valid_ones_or_retaining_withdrawn_urls(site):
-    cases = [httpx.Response(200, text=f'<meta name="robots" content="NOINDEX, follow"><link rel="canonical" href="{NEW}">'),
+    cases = [httpx.Response(200, text=f'<meta name="robots" content="NOINDEX, follow"><link rel="canonical" href="{ORIGIN}/articles/0">'),
              httpx.Response(301, headers={"Location": "https://elsewhere.example"}),
              httpx.Response(503), httpx.Response(404),
              httpx.Response(200, text='<link rel="canonical" href="https://elsewhere.example/">'),
@@ -192,3 +195,80 @@ def test_background_loop_never_submits_from_development_or_other_sites(monkeypat
         app_env=env, public_site_url=origin, indexnow_key=SecretStr(key)))
     monkeypatch.setattr(ix.asyncio, "sleep", Mock(side_effect=AssertionError("loop should be disabled")))
     asyncio.run(ix.indexnow_loop(None))
+
+
+@pytest.mark.parametrize("limited", [ORIGIN + "/sitemap.xml", ix.KEY_URL, SHOP])
+def test_site_rate_limit_stops_all_requests_including_sitemap(site, limited):
+    site.urls.extend([SHOP, NEW])
+    site.limited = limited
+    assert site.sync() == 0 and site.requests[-1] == limited
+    n = len(site.requests)
+    site.now += 1799
+    site.limited = None
+    assert site.sync() == 0 and len(site.requests) == n
+    site.now += 1
+    assert site.sync() == 2
+
+
+def test_rejected_batch_retries_urls_separately(site):
+    site.status = 422
+    site.urls.extend([SHOP, NEW])
+    assert site.sync() == 0
+    site.now += ix.RETRY_SECONDS
+    assert site.sync() == 0
+    assert site.posts[-1]["urlList"] == [SHOP]
+    site.status = 200
+    assert site.sync() == 1
+    assert site.posts[-1]["urlList"] == [NEW]
+    assert site.state()["separate"] == [SHOP]
+
+
+def test_briefly_absent_page_keeps_its_cooldown(site):
+    site.urls.append(NEW)
+    site.pages[NEW] = httpx.Response(503)
+    assert site.sync() == 0
+    site.pages.clear()
+    site.urls.remove(NEW)
+    site.now += 60
+    assert site.sync() == 0
+    site.urls.append(NEW)
+    site.now += 60
+    assert site.sync() == 0 and site.requests.count(NEW) == 1
+    site.now += ix.RETRY_SECONDS - 120
+    assert site.sync() == 1
+
+
+def test_shutdown_during_validation_cancels_remaining_requests(site, monkeypatch):
+    site.urls.extend([SHOP, NEW])
+    stop = Event()
+    ready = Mock(side_effect=lambda client, url: stop.set() or True)
+    monkeypatch.setattr(ix, "_ready", ready)
+    assert site.sync(stop) == 0
+    assert not site.posts and ready.call_count == 1
+    assert set(site.state()["pending"]) == {SHOP, NEW}
+
+
+def test_production_loop_waits_for_worker_to_stop(monkeypatch):
+    monkeypatch.setattr(ix, "get_settings", lambda: SimpleNamespace(
+        app_env=" Production ", public_site_url=ORIGIN + "/", indexnow_key=SecretStr(KEY)))
+    started, stopped = Event(), Event()
+
+    def run(factory, client, key, stop):
+        started.set()
+        if stop.wait(3):
+            stopped.set()
+
+    async def immediate(_):
+        pass
+
+    async def shutdown():
+        task = asyncio.create_task(ix.indexnow_loop(None))
+        assert await asyncio.to_thread(started.wait, 3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert stopped.is_set()
+
+    monkeypatch.setattr(ix, "sync_indexnow", run)
+    monkeypatch.setattr(ix.asyncio, "sleep", immediate)
+    asyncio.run(shutdown())

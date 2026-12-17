@@ -97,7 +97,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     apiFetch<SitemapCatalog>("/api/v1/catalog/sitemap"),
     getMeta(),
     IS_PRIMARY_SITE ? getAllSkills() : Promise.resolve({ items: [] } as unknown as CommunitySkillPage),
-    getWeeklyReports().catch(() => []),
+    // IndexNow uses the primary sitemap as a complete inventory. A partial
+    // response would present existing reports as new when the API recovers.
+    IS_PRIMARY_SITE ? getWeeklyReports() : getWeeklyReports().catch(() => []),
   ]);
 
 
