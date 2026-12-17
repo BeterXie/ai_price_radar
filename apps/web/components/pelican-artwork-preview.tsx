@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   createPelicanPreviewChannel,
   createPelicanPreviewDocument,
-  fitPelicanArtwork,
+  pelicanFrameLayout,
   readPelicanSizeMessage,
   type PelicanArtworkSize,
   type PelicanPreviewMode,
@@ -71,9 +71,7 @@ export function PelicanArtworkPreview({
     };
   }, [html]);
 
-  const fitted = fitPelicanArtwork(artwork, available, mode);
-  const innerScale = fitPelicanArtwork(artwork, viewport, "fit").scale || 1;
-  const scale = innerScale > 0 ? fitted.scale / innerScale : 1;
+  const fitted = pelicanFrameLayout(viewport, artwork, available, mode);
 
   return (
     <div
@@ -97,9 +95,9 @@ export function PelicanArtworkPreview({
               title={title}
               className="absolute left-0 top-0 block border-0"
               style={{
-                width: `${viewport.width}px`,
-                height: `${viewport.height}px`,
-                transform: `scale(${scale})`,
+                width: `${fitted.frameWidth}px`,
+                height: `${fitted.frameHeight}px`,
+                transform: `scale(${fitted.frameScale})`,
                 transformOrigin: "top left",
                 pointerEvents: interactive ? "auto" : "none",
               }}

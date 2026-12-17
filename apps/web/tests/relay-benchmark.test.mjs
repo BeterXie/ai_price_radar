@@ -3,7 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RelayHealthPanel } from "../components/relay-health.tsx";
-import { RelayPelicanGallery } from "../components/relay-pelican-gallery.tsx";
+import { galleryPageStart, RelayPelicanGallery } from "../components/relay-pelican-gallery.tsx";
 
 test("health panel renders 5 core metrics without candy test and labels nonzero cache samples", () => {
   const health = {
@@ -44,6 +44,14 @@ test("cache rate distinguishes insufficient samples from no data", () => {
   }
 });
 
+test("partial gallery pages return to the same group and stay within bounds", () => {
+  const starts = [0];
+  for (const direction of [1, 1, 1, -1, -1, -1]) starts.push(galleryPageStart(starts.at(-1), 3, 7, direction));
+  assert.deepEqual(starts, [0, 3, 4, 4, 3, 0, 0]);
+  assert.equal(galleryPageStart(0, 6, 2, 1), 0);
+  assert.equal(galleryPageStart(6, 6, 12, -1), 0);
+});
+
 test("pelican gallery renders waiting state, failure reason, and Asia/Shanghai timestamps", () => {
   const empty = renderToStaticMarkup(createElement(RelayPelicanGallery, {
     stationId: 1, stationName: "LLMPort", health: { pelican_artworks: [] }, now: Date.UTC(2026, 11, 12, 9, 0),
@@ -70,7 +78,7 @@ test("pelican gallery renders waiting state, failure reason, and Asia/Shanghai t
     },
     now: Date.UTC(2026, 11, 12, 9, 0),
   }));
-  assert.match(withArtworks, /近 7 天 2 张实测画作/);
+  assert.match(withArtworks, /近 7 天 2 张<span class="relay-pelican-long-label">实测画作<\/span>/);
   assert.match(withArtworks, /12-12 16:30/);
   assert.match(withArtworks, /14\.2 s/);
   assert.match(withArtworks, /放大查看 LLMPort/);
