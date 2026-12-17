@@ -1,7 +1,6 @@
 import asyncio
 from email.utils import formatdate
 import json
-from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 from xml.sax.saxutils import escape
@@ -11,20 +10,22 @@ from pydantic import SecretStr
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.models import SystemSetting
 from app.services import indexnow as ix
 
 ORIGIN = ix.ORIGIN
 KEY = "check-site-key-123"
-BASE = [ORIGIN, ORIGIN + "/products", ORIGIN + "/skills"]
+BASE = [ORIGIN, ORIGIN + "/products", ORIGIN + "/skills", ORIGIN + "/skills/old",
+        ORIGIN + "/products/old", ORIGIN + "/shops/old", ORIGIN + "/reports/old"]
 NEW = ORIGIN + "/skills/how-to"
 SHOP = ORIGIN + "/shops/catfk%3Ashop"
 
 
 @pytest.fixture
 def site(monkeypatch):
-    engine = create_engine("sqlite://")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SystemSetting.__table__.create(engine)
     db = sessionmaker(bind=engine)
     site = SimpleNamespace(db=db, now=1_800_000_000, urls=BASE.copy(), key=KEY,
@@ -47,7 +48,7 @@ def site(monkeypatch):
             site.posts.append(json.loads(request.content))
             if site.status is None:
                 raise httpx.ReadTimeout("No response")
-            return httpx.Response(site.status, headers={"Retry-After": site.retry_after})
+            return httpx.Response(site.status, headers={"Retry-After": site.retry_after}, stream=HeadersOnly())
         assert url in site.urls
         return site.pages.get(url, httpx.Response(200, text=f'<link href="{url}" rel="canonical">'))
 
@@ -55,9 +56,17 @@ def site(monkeypatch):
         with db() as session:
             return json.loads(session.get(SystemSetting, ix.STATE_KEY).value)
 
-    def sync(stop=None):
-        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
-            return ix.sync_indexnow(db, client, KEY, stop)
+    class HeadersOnly(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            raise AssertionError("Do not wait for Bing response body")
+            yield b""
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            return await ix.sync_indexnow(db, client, KEY)
+
+    def sync():
+        return asyncio.run(run())
 
     site.sync = sync
     site.state = state
@@ -172,7 +181,7 @@ def test_bad_key_incomplete_sitemap_and_transiently_missing_sections(site, caplo
     site.now += ix.RETRY_SECONDS
     site.sync()
     site.urls.append(NEW)
-    assert site.sync() == 1
+    assert site.sync() == 0
 
 
 def test_batches_are_bounded_and_reservations_expire_after_restart(site):
@@ -238,37 +247,61 @@ def test_briefly_absent_page_keeps_its_cooldown(site):
     assert site.sync() == 1
 
 
-def test_shutdown_during_validation_cancels_remaining_requests(site, monkeypatch):
+def test_partial_catalog_or_report_outage_does_not_create_incomplete_baseline(site):
+    with site.db.begin() as db:
+        db.delete(db.get(SystemSetting, ix.STATE_KEY))
+    for prefix in ("/reports/", "/products/", "/shops/", "/skills/"):
+        site.urls = [url for url in BASE if not url.startswith(ORIGIN + prefix)]
+        with pytest.raises(ValueError, match="Incomplete IndexNow baseline"):
+            site.sync()
+    site.urls = BASE.copy()
+    assert site.sync() == 0 and not site.posts
+
+
+def test_429_after_a_valid_page_does_not_starve_it(site):
     site.urls.extend([SHOP, NEW])
-    stop = Event()
-    ready = Mock(side_effect=lambda client, url: stop.set() or True)
-    monkeypatch.setattr(ix, "_ready", ready)
-    assert site.sync(stop) == 0
-    assert not site.posts and ready.call_count == 1
-    assert set(site.state()["pending"]) == {SHOP, NEW}
+    site.limited = NEW
+    assert site.sync() == 1 and site.posts[-1]["urlList"] == [SHOP]
+    assert site.state()["pause_until"] == site.now + 1800
+    assert NEW in site.state()["pending"]
 
 
-def test_production_loop_waits_for_worker_to_stop(monkeypatch):
+def test_initial_sitemap_rate_limit_cannot_skip_baseline(site):
+    with site.db.begin() as db:
+        db.delete(db.get(SystemSetting, ix.STATE_KEY))
+    site.limited = ORIGIN + "/sitemap.xml"
+    assert site.sync() == 0
+    assert site.state() == {"pause_until": site.now + 1800}
+    site.now += 1800
+    site.limited = None
+    assert site.sync() == 0 and not site.posts
+    assert set(site.state()["known"]) == set(BASE)
+
+
+def test_shutdown_interrupts_pending_http_request(site, monkeypatch):
     monkeypatch.setattr(ix, "get_settings", lambda: SimpleNamespace(
         app_env=" Production ", public_site_url=ORIGIN + "/", indexnow_key=SecretStr(KEY)))
-    started, stopped = Event(), Event()
-
-    def run(factory, client, key, stop):
-        started.set()
-        if stop.wait(3):
-            stopped.set()
 
     async def immediate(_):
         pass
 
-    async def shutdown():
-        task = asyncio.create_task(ix.indexnow_loop(None))
-        assert await asyncio.to_thread(started.wait, 3)
+    async def scenario():
+        started, stopped = asyncio.Event(), asyncio.Event()
+
+        async def wait_for_page(client, url, **kwargs):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        monkeypatch.setattr(httpx.AsyncClient, "get", wait_for_page)
+        monkeypatch.setattr(ix.asyncio, "sleep", immediate)
+        task = asyncio.create_task(ix.indexnow_loop(site.db))
+        await asyncio.wait_for(started.wait(), timeout=3)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await task
+            await asyncio.wait_for(task, timeout=1)
         assert stopped.is_set()
 
-    monkeypatch.setattr(ix, "sync_indexnow", run)
-    monkeypatch.setattr(ix.asyncio, "sleep", immediate)
-    asyncio.run(shutdown())
+    asyncio.run(scenario())

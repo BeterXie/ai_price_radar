@@ -7,7 +7,6 @@ from html.parser import HTMLParser
 import json
 import logging
 import re
-from threading import Event
 import time
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
@@ -43,9 +42,15 @@ def _public_url(url: str) -> bool:
     return "?" not in url or (path == "/alerts" and parsed.query in {"view=drops", "view=rises", "view=team"})
 
 
-def sitemap_urls(client: httpx.Client) -> set[str]:
-    response = client.get(ORIGIN + "/sitemap.xml")
-    response.raise_for_status()
+async def _get(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    async with asyncio.timeout(15):
+        response = await client.get(url)
+        response.raise_for_status()
+        return response
+
+
+async def sitemap_urls(client: httpx.AsyncClient) -> set[str]:
+    response = await _get(client, ORIGIN + "/sitemap.xml")
     if response.status_code != 200 or b"<!DOCTYPE" in response.content:
         raise ValueError("Invalid sitemap response")
     root = ElementTree.fromstring(response.content)
@@ -74,13 +79,15 @@ class _PageMetadata(HTMLParser):
             self.blocked |= _noindex(attributes.get("content") or "")
 
 
-def _ready(client: httpx.Client, url: str) -> bool:
+async def _ready(client: httpx.AsyncClient, url: str) -> bool:
     try:
-        page = client.get(url)
-    except httpx.HTTPError:
+        page = await _get(client, url)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 429:
+            raise
         return False
-    if page.status_code == 429:
-        page.raise_for_status()
+    except (httpx.RequestError, TimeoutError):
+        return False
     if page.status_code != 200 or _noindex(page.headers.get("X-Robots-Tag", "")):
         return False
     meta = _PageMetadata()
@@ -88,29 +95,36 @@ def _ready(client: httpx.Client, url: str) -> bool:
     return not meta.blocked and meta.canonical.rstrip("/") == url
 
 
+def _paused(session_factory) -> bool:
+    with session_factory() as db:
+        row = db.get(SystemSetting, STATE_KEY)
+        return bool(row and json.loads(row.value)["pause_until"] > time.time())
+
+
 def _claim(session_factory, urls: set[str], now: int) -> list[str]:
-    # Lock only during state transitions. A restarted worker can pick up a
-    # reserved batch after the cooldown, without holding a DB connection for I/O.
+    # No open transaction during HTTP requests. A reservation expires if the
+    # process exits before recording the result.
     with session_factory.begin() as db:
         row = db.get(SystemSetting, STATE_KEY, with_for_update=True)
         state = json.loads(row.value) if row else {}
         if state.get("pause_until", 0) > now:
             return []
         if "known" not in state:
-            state = {"known": sorted(urls), "missing": {}, "pending": {}, "pause_until": 0}
+            # The public sitemap may omit reports or return an empty catalog
+            # on partial failure. Only initialize from a populated primary site.
+            sections = ("shops", "products", "skills", "reports")
+            if not all(any(url.startswith(f"{ORIGIN}/{s}/") for url in urls) for s in sections):
+                raise ValueError("Incomplete IndexNow baseline")
             if row is None:
-                db.add(SystemSetting(key=STATE_KEY, value=json.dumps(state)))
-            else:
-                row.value = json.dumps(state)
+                row = SystemSetting(key=STATE_KEY)
+                db.add(row)
+            row.value = json.dumps({"known": sorted(urls), "pending": {}, "pause_until": 0})
             logger.info("IndexNow baseline: %d URLs, no historical submissions", len(urls))
             return []
 
+        # Keep known URLs through delistings and partial snapshots. Price and
+        # stock churn must not repeatedly notify Bing for the same address.
         known = set(state["known"])
-        # A transiently missing sitemap section must not trigger a mass resend.
-        missing = {url: state["missing"].get(url, now) for url in known - urls}
-        state["missing"] = {url: since for url, since in missing.items() if now - since < RETRY_SECONDS}
-        known.intersection_update(urls | state["missing"].keys())
-        state["known"] = sorted(known)
         pending = {url: due for url, due in state["pending"].items() if due > now or url in urls}
         for url in sorted(urls - known):
             pending.setdefault(url, 0)
@@ -141,66 +155,16 @@ def _retry_time(response: httpx.Response, now: int) -> int:
     return max(now + RETRY_SECONDS, retry)
 
 
-def sync_indexnow(session_factory, client: httpx.Client, key: str, stop: Event | None = None) -> int:
-    with session_factory() as db:
-        row = db.get(SystemSetting, STATE_KEY)
-        if row and json.loads(row.value)["pause_until"] > time.time():
-            return 0
-    try:
-        return _submit_new(session_factory, client, key, stop or Event())
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code != 429:
-            raise
-        until = _retry_time(exc.response, int(time.time()))
-        with session_factory.begin() as db:
-            row = db.get(SystemSetting, STATE_KEY, with_for_update=True)
-            state = json.loads(row.value) if row else {}
-            state["pause_until"] = max(until, state.get("pause_until", 0))
-            if row is None:
-                row = SystemSetting(key=STATE_KEY)
-                db.add(row)
-            row.value = json.dumps(state)
-        logger.warning("IndexNow site rate limit; paused until %d", until)
-        return 0
-
-
-def _submit_new(session_factory, client: httpx.Client, key: str, stop: Event) -> int:
-    urls = sitemap_urls(client)
-    if stop.is_set():
-        return 0
-    batch = _claim(session_factory, urls, int(time.time()))
-    if not batch:
-        return 0
-    # Use the same key as Web. Neither the key nor Bing response bodies belong in logs.
-    check = client.get(KEY_URL)
-    if check.status_code == 429:
-        check.raise_for_status()
-    if check.status_code != 200 or check.text.strip() != key:
-        logger.warning("IndexNow ownership file mismatch, retry pending")
-        return 0
-
-    ready = []
-    for url in batch:
-        if stop.is_set():
-            return 0
-        if _ready(client, url):
-            ready.append(url)
-    if stop.is_set():
-        return 0
-    if len(ready) < len(batch):
-        logger.warning("IndexNow deferred %d pages awaiting canonical HTML", len(batch) - len(ready))
-    response = None
-    if ready:
-        response = client.post(ENDPOINT, json={
-            "host": HOST, "key": key, "keyLocation": KEY_URL, "urlList": ready,
-        }, headers={"Content-Type": "application/json; charset=utf-8"})
-
+def _record(session_factory, ready: list[str], response: httpx.Response | None, site_pause: int) -> int:
     now = int(time.time())
     accepted = response is not None and response.status_code in (200, 202)
     with session_factory.begin() as db:
         row = db.get(SystemSetting, STATE_KEY, with_for_update=True)
+        if row is None:  # Sitemap throttled before the first complete baseline.
+            row = SystemSetting(key=STATE_KEY, value="{}")
+            db.add(row)
         state = json.loads(row.value)
-        state["pause_until"] = 0
+        state["pause_until"] = site_pause
         if response is not None:
             state["last_submission"] = {"at": now, "http_status": response.status_code, "urls": ready}
             if accepted:
@@ -211,11 +175,48 @@ def _submit_new(session_factory, client: httpx.Client, key: str, stop: Event) ->
             elif response.status_code in (400, 422):
                 state["separate"] = sorted(set(state["separate"]).union(ready))
             else:
-                state["pause_until"] = _retry_time(response, now)
+                state["pause_until"] = max(site_pause, _retry_time(response, now))
             logger.log(logging.INFO if accepted else logging.WARNING,
                        "IndexNow Bing HTTP %d: %s", response.status_code, ready)
         row.value = json.dumps(state)
     return len(ready) if accepted else 0
+
+
+async def sync_indexnow(session_factory, client: httpx.AsyncClient, key: str) -> int:
+    if await asyncio.to_thread(_paused, session_factory):
+        return 0
+    ready = []
+    site_pause = 0
+    try:
+        urls = await sitemap_urls(client)
+        batch = await asyncio.to_thread(_claim, session_factory, urls, int(time.time()))
+        if not batch:
+            return 0
+        check = await _get(client, KEY_URL)
+        if check.status_code != 200 or check.text.strip() != key:
+            logger.warning("IndexNow ownership file mismatch, retry pending")
+            return 0
+        for url in batch:
+            if await _ready(client, url):
+                ready.append(url)
+        if len(ready) < len(batch):
+            logger.warning("IndexNow deferred %d pages awaiting canonical HTML", len(batch) - len(ready))
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 429:
+            raise
+        # Stop contacting our site, but deliver any already verified pages.
+        site_pause = _retry_time(exc.response, int(time.time()))
+        logger.warning("IndexNow site rate limit, paused until %d", site_pause)
+
+    if not ready:
+        return await asyncio.to_thread(_record, session_factory, [], None, site_pause)
+    payload = {"host": HOST, "key": key, "keyLocation": KEY_URL, "urlList": ready}
+    async with asyncio.timeout(15):
+        # Only the response status and Retry-After are needed. A stalled body
+        # after HTTP 200/202 must not turn an acknowledgement into a retry.
+        async with client.stream("POST", ENDPOINT, json=payload,
+                                 headers={"Content-Type": "application/json; charset=utf-8"}) as response:
+            return await asyncio.to_thread(_record, session_factory, ready, response, site_pause)
 
 
 async def indexnow_loop(session_factory) -> None:
@@ -227,23 +228,12 @@ async def indexnow_loop(session_factory) -> None:
         logger.warning("IndexNow disabled: invalid ownership key format")
         return
 
-    stop = Event()
-
-    def run():
-        with httpx.Client(timeout=10, trust_env=False, follow_redirects=False,
-                          headers={"User-Agent": "PriceMemo-IndexNow/1.0"}) as client:
-            sync_indexnow(session_factory, client, key, stop)
-
     while True:
         # Let both the API and Web start before requesting the dynamic sitemap.
         await asyncio.sleep(60)
         try:
-            worker = asyncio.create_task(asyncio.to_thread(run))
-            try:
-                await asyncio.shield(worker)
-            except asyncio.CancelledError:
-                stop.set()
-                await asyncio.gather(worker, return_exceptions=True)
-                raise
+            async with httpx.AsyncClient(timeout=10, trust_env=False, follow_redirects=False,
+                                         headers={"User-Agent": "PriceMemo-IndexNow/1.0"}) as client:
+                await sync_indexnow(session_factory, client, key)
         except Exception as exc:
             logger.warning("IndexNow sync deferred (%s)", type(exc).__name__)
