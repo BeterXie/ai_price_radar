@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.163] - 2026-12-17
+
+- Measure artwork in natural CSS pixels within a fixed viewport to prevent progressive shrinking.
+- Fit whole relay artwork cards into each row and add controls for browsing recent samples.
+
 ## [3.9.162] - 2026-12-17
 
 - Size grouped quote actions by their labels so multi-digit shop counts stay on one line. Keep the mobile shop picker unchanged.

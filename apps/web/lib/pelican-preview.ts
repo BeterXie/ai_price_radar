@@ -43,6 +43,17 @@ export function fitPelicanArtwork(artwork: PelicanArtworkSize, available: Pelica
   return { scale, width: artwork.width * scale, height: artwork.height * scale };
 }
 
+// The sandbox's layout viewport must not grow with its reported bounds.
+// In particular, a fixed element at top: 43px and height: 100% would add
+// another 43px on each resize. Undo only the sandbox's visual fit here.
+export function pelicanFrameLayout(
+  viewport: PelicanArtworkSize, artwork: PelicanArtworkSize, available: PelicanArtworkSize, mode: PelicanPreviewMode,
+) {
+  const fitted = fitPelicanArtwork(artwork, available, mode);
+  const inside = fitPelicanArtwork(artwork, viewport, "fit");
+  return { ...fitted, frameWidth: viewport.width, frameHeight: viewport.height, frameScale: fitted.scale / inside.scale };
+}
+
 export function createPelicanPreviewChannel(): string {
   const bytes = new Uint8Array(16);
   if (typeof crypto !== "undefined" && crypto.getRandomValues) {
@@ -71,11 +82,7 @@ export function installPelicanMeasurement(target: Window & typeof globalThis, ch
   let sent = 0;
   let lastWidth = 0;
   let lastHeight = 0;
-  let offsetX = 0;
-  let offsetY = 0;
-  let innerScale = 1;
-  let authorZoom = 1;
-  let originalTranslate = ["0px", "0px"];
+  let restorePresentation: (() => void) | undefined;
   let resizeObserver: ResizeObserver | undefined;
   let mutationObserver: MutationObserver | undefined;
   const timers: number[] = [];
@@ -154,36 +161,59 @@ export function installPelicanMeasurement(target: Window & typeof globalThis, ch
     timer = 0;
     if (disposed || !doc.body || measures >= MAX_MEASURES || sent >= 60) return;
     measures++;
+    // Always measure in the document's original coordinate space. These
+    // synchronous style changes finish before the next paint. Never infer
+    // natural sizes by dividing rounded, already scaled rectangles.
+    restorePresentation?.();
+    restorePresentation = undefined;
     const elements = prepareElements();
     const root = doc.documentElement;
+    const zoom = target.getComputedStyle(root).getPropertyValue("zoom");
+    const parsed = parseFloat(zoom);
+    const authorZoom = Number.isFinite(parsed) && parsed > 0 ? parsed / (zoom.endsWith("%") ? 100 : 1) : 1;
     let width = Math.max(viewport.width, doc.body.scrollWidth * authorZoom);
     let height = Math.max(viewport.height, doc.body.scrollHeight * authorZoom);
     let left = 0;
     let top = 0;
     for (const element of elements) {
       const rect = element.getBoundingClientRect();
-      left = Math.min(left, (rect.left + target.scrollX) / innerScale - offsetX);
-      top = Math.min(top, (rect.top + target.scrollY) / innerScale - offsetY);
-      width = Math.max(width, (rect.right + target.scrollX) / innerScale - offsetX);
-      height = Math.max(height, (rect.bottom + target.scrollY) / innerScale - offsetY);
+      left = Math.min(left, rect.left + target.scrollX);
+      top = Math.min(top, rect.top + target.scrollY);
+      width = Math.max(width, rect.right + target.scrollX);
+      height = Math.max(height, rect.bottom + target.scrollY);
     }
-    const nextX = Math.min(limit, Math.max(offsetX, Math.ceil(-left)));
-    const nextY = Math.min(limit, Math.max(offsetY, Math.ceil(-top)));
-    if (nextX !== offsetX || nextY !== offsetY) {
-      offsetX = nextX;
-      offsetY = nextY;
-      root.style.setProperty("translate", `calc(${originalTranslate[0]} + ${offsetX / authorZoom}px) calc(${originalTranslate[1]} + ${offsetY / authorZoom}px)`, "important");
-    }
+    const offsetX = Math.min(limit, Math.max(0, Math.ceil(-left)));
+    const offsetY = Math.min(limit, Math.max(0, Math.ceil(-top)));
     width = Math.min(limit, Math.ceil(width + offsetX));
     height = Math.min(limit, Math.ceil(height + offsetY));
-    width = Math.max(lastWidth, width);
-    height = Math.max(lastHeight, height);
+    const fit = Math.min(1, viewport.width / width, viewport.height / height);
+    if (fit < 1 || offsetX || offsetY) {
+      const style = root.style;
+      // Zoom is applied for presentation only. Leave transform/scale animations
+      // and fixed-position containing blocks alone, including on short pages.
+      const properties = ["zoom"];
+      if (offsetX || offsetY) properties.push("translate");
+      const saved = properties.map(key => [key, style.getPropertyValue(key), style.getPropertyPriority(key)]);
+      if (offsetX || offsetY) {
+        const translate = target.getComputedStyle(root).translate;
+        const [tx = "0px", ty = "0px", tz = ""] = !translate || translate === "none"
+          ? [] : translate.split(/\s+(?![^()]*\))/);
+        style.setProperty("translate", `calc(${tx} + ${offsetX / authorZoom}px) calc(${ty} + ${offsetY / authorZoom}px) ${tz}`, "important");
+      }
+      style.setProperty("zoom", String(authorZoom * fit), "important");
+      const applied = saved.map(([key]) => style.getPropertyValue(key));
+      restorePresentation = () => {
+        saved.forEach(([key, value, priority], i) => {
+          if (style.getPropertyValue(key) !== applied[i] || style.getPropertyPriority(key) !== "important") return;
+          if (value) style.setProperty(key, value, priority);
+          else style.removeProperty(key);
+        });
+      };
+    }
     if (width === lastWidth && height === lastHeight) return;
     lastWidth = width;
     lastHeight = height;
-    innerScale = Math.min(1, viewport.width / width, viewport.height / height);
-    root.style.zoom = String(authorZoom * innerScale);
-    root.style.setProperty("zoom", root.style.zoom, "important");
+    // Only publish changes in natural size, independent of the visual fit.
     sent++;
     target.parent.postMessage({ type: "pelican-preview:size", channel, width, height }, "*");
   }
@@ -197,14 +227,9 @@ export function installPelicanMeasurement(target: Window & typeof globalThis, ch
     prepareElements();
     const root = doc.documentElement;
     const rootStyle = target.getComputedStyle(root);
-    const originalZoom = rootStyle.getPropertyValue("zoom") || root.style.getPropertyValue("zoom") || root.style.zoom;
-    const parsedZoom = parseFloat(originalZoom);
-    if (Number.isFinite(parsedZoom) && parsedZoom > 0) authorZoom = originalZoom.endsWith("%") ? parsedZoom / 100 : parsedZoom;
     const pixelSize = (value: string, fallback: number) => (/^\d+(?:\.\d+)?px$/.test(value) && parseFloat(value) > 0 ? Math.min(limit, parseFloat(value)) : fallback);
     const width = pixelSize(rootStyle.width, viewport.width);
     const height = pixelSize(rootStyle.height, viewport.height);
-    originalTranslate = rootStyle.translate && rootStyle.translate !== "none" ? rootStyle.translate.split(/\s+(?![^()]*\))/) : ["0px", "0px"];
-    if (!originalTranslate[1]) originalTranslate[1] = "0px";
     root.style.setProperty("width", `${width}px`, "important");
     root.style.setProperty("height", `${height}px`, "important");
     if (target.ResizeObserver) resizeObserver = new target.ResizeObserver(schedule);
@@ -215,7 +240,6 @@ export function installPelicanMeasurement(target: Window & typeof globalThis, ch
       timers.push(target.setTimeout(() => mutationObserver?.disconnect(), 3000));
     }
     doc.addEventListener("load", schedule, true);
-    target.addEventListener("resize", schedule);
     doc.fonts?.ready.then(schedule).catch(() => {});
     measure();
     for (const delay of [100, 500, 1500]) timers.push(target.setTimeout(schedule, delay));
@@ -229,7 +253,6 @@ export function installPelicanMeasurement(target: Window & typeof globalThis, ch
     mutationObserver?.disconnect();
     doc.removeEventListener("load", schedule, true);
     doc.removeEventListener("DOMContentLoaded", start);
-    target.removeEventListener("resize", schedule);
     target.removeEventListener("pagehide", stop);
   }
 

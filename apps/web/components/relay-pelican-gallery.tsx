@@ -5,6 +5,7 @@ import { CaretLeft, CaretRight, X } from "@phosphor-icons/react/ssr";
 import { PelicanArtworkPreview } from "@/components/pelican-artwork-preview";
 import { promoApiPath } from "@/lib/brands";
 import { exactTime, relativeTime } from "@/lib/format";
+import { computeScrollEdgeState } from "@/lib/scroll-rail";
 import { extractPelicanHtml } from "@/lib/pelican-html";
 import type { PelicanPreviewMode } from "@/lib/pelican-preview";
 import type { RelayHealth, RelayPelicanArtworkDetail, RelayPelicanArtworkSummary } from "@/lib/types";
@@ -192,11 +193,13 @@ function PelicanThumbCard({
   stationId,
   stationName,
   item,
+  inView,
   onOpen,
 }: {
   stationId: number;
   stationName: string;
   item: RelayPelicanArtworkSummary;
+  inView: boolean;
   onOpen: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -249,11 +252,29 @@ function PelicanThumbCard({
       <button
         type="button"
         className="relay-pelican-trigger"
+        tabIndex={inView ? 0 : -1}
         aria-label={`放大查看 ${label}（${exactTime(item.checked_at)}）`}
         onClick={onOpen}
       />
     </div>
   );
+}
+
+// Page starts stay anchored to the first item. In a seven-item, three-column
+// strip the starts are 0, 3 and 4, so Back from the last group returns to 3.
+export function galleryPageStart(first: number, columns: number, count: number, direction: -1 | 1) {
+  const max = Math.max(0, count - columns);
+  const page = direction > 0 ? Math.floor(first / columns) + 1 : Math.ceil(first / columns) - 1;
+  return Math.min(max, Math.max(0, page * columns));
+}
+
+function stripLayout(strip: HTMLElement) {
+  const style = getComputedStyle(strip);
+  const columns = Number(style.getPropertyValue("--columns")) || 1;
+  const gap = parseFloat(style.columnGap) || 0;
+  const stride = (strip.clientWidth + gap) / columns;
+  const first = stride > 0 ? Math.max(0, Math.round(strip.scrollLeft / stride)) : 0;
+  return { first, columns, stride };
 }
 
 export function RelayPelicanGallery({
@@ -271,6 +292,51 @@ export function RelayPelicanGallery({
   const [openArtworkId, setOpenArtworkId] = useState<number | null>(null);
   const [mode, setMode] = useState<PelicanPreviewMode>("fit");
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const pagingRef = useRef<HTMLSpanElement | null>(null);
+  const [edges, setEdges] = useState({ fadeLeft: false, fadeRight: false, first: 0, columns: Infinity });
+
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const update = () => {
+      const { first, columns } = stripLayout(strip);
+      const next = computeScrollEdgeState(strip.scrollLeft, strip.clientWidth, strip.scrollWidth);
+      const focused = document.activeElement;
+      const hidesPager = !next.fadeLeft && !next.fadeRight && pagingRef.current?.contains(focused);
+      const focusedSlot = focused?.closest(".relay-pelican-slot");
+      const offscreen = focusedSlot && strip.contains(focusedSlot)
+        && !Array.from(strip.children).slice(first, first + columns).includes(focusedSlot);
+      if (hidesPager || offscreen) {
+        strip.children[first]?.querySelector<HTMLButtonElement>(".relay-pelican-trigger")?.focus({ preventScroll: true });
+      }
+      setEdges(prev => prev.fadeLeft === next.fadeLeft && prev.fadeRight === next.fadeRight
+        && prev.first === first && prev.columns === columns ? prev : { ...next, first, columns });
+    };
+    update();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(strip);
+    if (strip.firstElementChild) observer?.observe(strip.firstElementChild);
+    strip.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      strip.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [artworks.length, artworks[0]?.id]);
+
+  const scrollPage = (direction: -1 | 1) => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const { first, columns, stride } = stripLayout(strip);
+    const target = galleryPageStart(first, columns, artworks.length, direction);
+    if (target === first) return;
+    strip.scrollTo({
+      left: target * stride,
+      behavior: "instant",
+    });
+  };
 
   const openIndex = openArtworkId !== null ? artworks.findIndex((item) => item.id === openArtworkId) : -1;
   const activeItem = openIndex >= 0 ? artworks[openIndex] : null;
@@ -335,23 +401,34 @@ export function RelayPelicanGallery({
     <section className="relay-pelican-section" aria-label={`${stationName} 鹈鹕测智画作`}>
       <div className="relay-pelican-heading">
         <span>
-          鹈鹕测智 <span>· 近 7 天 {artworks.length} 张实测画作</span>
+          鹈鹕测智 <span>· 近 7 天 {artworks.length} 张<span className="relay-pelican-long-label">实测画作</span></span>
         </span>
-        <span>
+        <span ref={pagingRef} className="relay-pelican-paging">
           {artworks[0]?.checked_at ? (
             <time dateTime={artworks[0].checked_at} title={exactTime(artworks[0].checked_at)}>
               {relativeTime(artworks[0].checked_at, now)}绘制
             </time>
           ) : null}
+          {(edges.fadeLeft || edges.fadeRight) && (
+            <>
+              <button type="button" aria-label="上一组作品" aria-disabled={!edges.fadeLeft} onClick={() => scrollPage(-1)}>
+                <CaretLeft size={16} weight="bold" aria-hidden />
+              </button>
+              <button type="button" aria-label="下一组作品" aria-disabled={!edges.fadeRight} onClick={() => scrollPage(1)}>
+                <CaretRight size={16} weight="bold" aria-hidden />
+              </button>
+            </>
+          )}
         </span>
       </div>
-      <div className="relay-pelican-strip" role="list">
-        {artworks.map((item) => (
+      <div className="relay-pelican-strip" role="list" ref={stripRef}>
+        {artworks.map((item, index) => (
           <div key={item.id} role="listitem" className="relay-pelican-slot">
             <PelicanThumbCard
               stationId={stationId}
               stationName={stationName}
               item={item}
+              inView={index >= edges.first && index < edges.first + edges.columns}
               onOpen={() => {
                 setMode("fit");
                 setOpenArtworkId(item.id);
@@ -433,6 +510,7 @@ export function RelayPelicanGallery({
             <div className="relay-pelican-modal-stage">
               {activeBody?.status === "ready" ? (
                 <PelicanArtworkPreview
+                  key={activeItem.id}
                   html={activeBody.rawHtml}
                   mode={mode}
                   interactive={true}
