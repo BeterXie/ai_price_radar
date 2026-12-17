@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowsDownUp, Flask, Plugs, User, Wrench } from "@phosphor-icons/react";
+import { ArrowsDownUp, Flask, House, Plugs, User, Wrench } from "@phosphor-icons/react";
 import { activeMobileTab, getMobileTabs, type MobileTabId } from "@/lib/mobile-tabbar";
 
 type MobileTabBarProps = {
@@ -12,6 +12,7 @@ type MobileTabBarProps = {
 };
 
 const TAB_ICONS: Record<MobileTabId, typeof ArrowsDownUp> = {
+  home: House,
   quotes: ArrowsDownUp,
   relays: Plugs,
   lab: Flask,
@@ -41,7 +42,7 @@ export function MobileTabBarContent({
   const hookPathname = usePathname();
   const pathname = pathnameOverride ?? hookPathname;
   const active = activeMobileTab(pathname, queryString, relayHubEnabled);
-  const tabs = getMobileTabs(relayHubEnabled);
+  const tabs = getMobileTabs(relayHubEnabled, active);
 
   return (
     <nav className="mobile-tab-bar" aria-label="底部主导航">

@@ -16,6 +16,7 @@ import { releaseGlobalOverlay, tryAcquireGlobalOverlay } from "@/lib/global-over
 
 type PromptKind = "community" | "github" | "support";
 const OVERLAY_OWNER = "community-prompt";
+const PROMPT_BLOCKERS = ".floating-above-tabbar:not(.community-prompt), .report-form[data-in-view], .report-form:focus-within, .report-form[aria-busy=true]";
 
 const DAY = 24 * 60 * 60 * 1000;
 const storageKeys = {
@@ -175,7 +176,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
         } catch {
           return;
         }
-        if (!document.querySelector('dialog[open], [aria-modal="true"]') && tryAcquireGlobalOverlay(OVERLAY_OWNER)) {
+        if (!document.querySelector(`dialog[open], [aria-modal="true"], ${PROMPT_BLOCKERS}`) && tryAcquireGlobalOverlay(OVERLAY_OWNER)) {
           rememberPrompt();
           setPrompt(nextPrompt);
         } else {
@@ -191,6 +192,26 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
       return;
     }
   }, [pathname, rememberPrompt, isCommunityEnabled]);
+
+  // Release the slot when a higher-priority surface appears after the prompt.
+  useEffect(() => {
+    if (!prompt || supportOpen) return;
+    const dismissIfBlocked = () => {
+      if (!document.querySelector(PROMPT_BLOCKERS)) return;
+      setPrompt(null);
+      releaseGlobalOverlay(OVERLAY_OWNER);
+    };
+    const observer = new MutationObserver(dismissIfBlocked);
+    observer.observe(document.body, {
+      childList: true, subtree: true, attributeFilter: ["data-in-view", "aria-busy"],
+    });
+    document.addEventListener("focusin", dismissIfBlocked);
+    dismissIfBlocked();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("focusin", dismissIfBlocked);
+    };
+  }, [prompt, supportOpen]);
 
   useEffect(() => {
     if (!SUPPORT_AVAILABLE) return;
@@ -246,7 +267,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                 ? "开源项目提示"
                 : "支持作者提示"
           }
-          className="community-prompt floating-above-tabbar-high fixed inset-x-4 bottom-20 z-40 md:right-auto md:bottom-8 md:left-8 md:w-[420px]"
+          className="community-prompt floating-above-tabbar-high fixed inset-x-4 bottom-20 z-40 md:right-auto md:bottom-8 md:w-[420px]"
         >
           <div className="flex items-start gap-4">
             <div className="community-icon">

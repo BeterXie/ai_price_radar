@@ -16,7 +16,7 @@ export const METHODOLOGY_PATH = "/methodology";
 export const ARTICLES_PATH = "/articles";
 export const ADVERTISE_PATH = "/advertise";
 
-export type MobileTabId = "quotes" | "relays" | "lab" | "tools" | "account";
+export type MobileTabId = "home" | "quotes" | "relays" | "lab" | "tools" | "account";
 
 export type MobileTabItem = {
   id: MobileTabId;
@@ -35,9 +35,11 @@ const TOOL_HUB_PREFIXES = [
   ADVERTISE_PATH,
 ] as const;
 
-export function getMobileTabs(relayHubEnabled: boolean): MobileTabItem[] {
+export function getMobileTabs(relayHubEnabled: boolean, active: MobileTabId | null = null): MobileTabItem[] {
   return [
-    { id: "quotes", href: PRODUCTS_PATH, label: "报价" },
+    active === "quotes"
+      ? { id: "home", href: "/", label: "首页" }
+      : { id: "quotes", href: PRODUCTS_PATH, label: "报价" },
     ...(relayHubEnabled ? [{ id: "relays" as const, href: RELAYS_PATH, label: "中转站" }] : []),
     { id: "lab", href: SKILLS_PATH, label: "实验室" },
     { id: "tools", href: TOOLS_PATH, label: "工具" },
@@ -50,7 +52,7 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
 }
 
 /**
- * Determine which bottom tab should be highlighted for the current route.
+ * The first slot links to the other destination when inside the quote section.
  * Returns null for standalone entry routes (e.g. `/`, `/shops/submit`) so no
  * misleading tab is marked active.
  */
@@ -60,15 +62,18 @@ export function activeMobileTab(
   relayHubEnabled = true
 ): MobileTabId | null {
   const path = pathname || "/";
-  if (path === PRODUCTS_PATH && relayHubEnabled && queryString) {
+  if (path === PRODUCTS_PATH && queryString) {
     const query = new URLSearchParams(queryString);
-    if ((query.get("brand") || query.get("platform")) === "中转站") {
-      return "relays";
+    // ProductCatalogPage takes the last parameter and also renders the
+    // disabled relay view at this alias. Neither state is a quote listing.
+    if ((query.getAll("brand").at(-1) || query.getAll("platform").at(-1)) === "中转站") {
+      return relayHubEnabled ? "relays" : null;
     }
   }
   if (
     matchesPrefix(path, PRODUCTS_PATH) ||
     matchesPrefix(path, "/brands") ||
+    path.startsWith("/sources/") ||
     matchesPrefix(path, "/offers")
   ) {
     return "quotes";

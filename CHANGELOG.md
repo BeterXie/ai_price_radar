@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.161] - 2026-12-17
+
+- Unify desktop and mobile controls, make the quote shortcut return home while browsing quotes, and keep floating prompts clear of the desktop sidebar.
+- Keep the correction form readable on narrow screens and its actions accessible through submission and retry.
+
 ## [3.9.160] - 2026-12-17
 
 - Distinguish discount-only listings from actual Plus subscriptions and recharge prerequisites. Retain verified delivery distinctions for finished accounts.

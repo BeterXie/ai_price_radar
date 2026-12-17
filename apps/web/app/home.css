@@ -2,7 +2,6 @@
 .directory-header[data-home] > .directory-submit { display: none; }
 @media (width > 960px) {
   html[data-brand="pricememo"]:has(.directory-header[data-home]) { scroll-padding-top: 80px; }
-  body:has(> .directory-header[data-home]) { padding-inline-start: 0; }
   .directory-header[data-home] {
     position: sticky;
     inset: 0 0 auto;
@@ -81,7 +80,7 @@
 .home-snapshot > :not(:first-child)::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
 .home-toolbar .search-shell { position: relative; width: min(45%, 460px); padding: 5px 6px 5px 10px; gap: 6px; border-radius: 999px; border-color: transparent; box-shadow: var(--shadow-cell); }
 .home-toolbar .search-shell input { min-height: 40px; font-size: 1rem; outline: none; }
-.home-toolbar .search-shell .button-primary { min-height: 38px; min-width: 38px; padding: 0; }
+.home-toolbar .search-shell .button-primary { min-height: 38px; min-width: 38px; padding: 0; border-radius: 50%; }
 .home-toolbar .search-shell .button-primary:disabled { font-size: 0; gap: 0; }
 .search-options { position: absolute; inset: calc(100% + 8px) 0 auto; z-index: 35; padding: 6px; border-radius: 18px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow-overlay); max-height: min(44dvh, 320px); overflow-y: auto; }
 .search-options li { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 6px 10px; font-size: .9375rem; border-radius: 12px; cursor: pointer; }

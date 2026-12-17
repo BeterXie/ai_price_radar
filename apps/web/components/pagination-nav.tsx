@@ -28,7 +28,7 @@ export function PaginationNav({
   if (totalPages <= 1) return null;
 
   return (
-    <nav className="mt-6 flex items-center justify-between text-sm" aria-label={ariaLabel}>
+    <nav className="directory-pagination mt-6 flex items-center justify-between text-sm" aria-label={ariaLabel}>
       {page > 1 ? <Link prefetch={false} href={hrefForPage(page - 1)} className="underline hover:no-underline">上一页</Link> : <span className="text-black/30">上一页</span>}
       <span className="text-black/50">第 {page} / {totalPages} 页</span>
       {page < totalPages ? <Link prefetch={false} href={hrefForPage(page + 1)} className="underline hover:no-underline">下一页</Link> : <span className="text-black/30">下一页</span>}
