@@ -78,7 +78,7 @@ test("pelican gallery renders waiting state, failure reason, and Asia/Shanghai t
     },
     now: Date.UTC(2026, 11, 12, 9, 0),
   }));
-  assert.match(withArtworks.replace(/<[^>]+>/g, ""), /近 7 天 2 张实测画作/);
+  assert.match(withArtworks, /近 7 天 2 张<span class="relay-pelican-long-label">实测画作<\/span>/);
   assert.match(withArtworks, /12-12 16:30/);
   assert.match(withArtworks, /14\.2 s/);
   assert.match(withArtworks, /放大查看 LLMPort/);
