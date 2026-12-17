@@ -2,6 +2,11 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.165] - 2026-12-17
+
+- Jump between the original listing and shop prices in the quote dialog while retaining risk notices.
+- Lead the mobile home page with brand shortcuts and prioritize popular MUSE, OpenAI and Gemini filters on the main site.
+
 ## [3.9.164] - 2026-12-17
 
 - Notify Bing via IndexNow when new public pages appear in the primary sitemap. Keep the existing URL inventory and retry state across restarts.

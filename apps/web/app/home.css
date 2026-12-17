@@ -216,7 +216,8 @@
   .home-page .shell { width: calc(100% - 36px); }
   .home-toolbar { padding-block: 24px 20px; }
   .home-toolbar h1 { font-size: 1.75rem; }
-  .home-overview { grid-template-columns: 1fr; }
+  .home-overview { grid-template-columns: 1fr; reading-flow: grid-rows; }
+  .home-overview .home-brands { order: -1; }
   .home-brands-grid { grid-template-columns: repeat(8,minmax(0,1fr)); margin-inline: -6px; }
   .home-brands { gap: 4px; }
   .home-brands-grid a { min-height: 72px; }
@@ -255,7 +256,7 @@
   .trend-chart figcaption { font-size: .75rem; }
   .trend-plot { height: 72px; }
   .home-history .trend-message { min-height: 130px; }
-  .home-brands-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .home-brands-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); reading-flow: grid-rows; }
   .home-brands-grid a { padding-block: 6px; gap: 5px; }
   .home-brands-heading h2 { font-size: 1.0625rem; }
   .home-section-heading { flex-wrap: wrap; gap: 8px; }

@@ -196,6 +196,25 @@ export const PRODUCT_TABS: Record<ProductCategory, { label: string; slug: string
   VPS: [{ label: "VPS / 云服务器", slug: "vps", other: true }],
 };
 
+// Presentation order for the primary storefront only. Keep the canonical
+// catalog intact for other sites, admin pickers and identity lookups.
+const FEATURED_PLANS: Partial<Record<ProductCategory, string[]>> = {
+  MUSE: ["muse-account", "muse-invite"],
+  OpenAI: ["chatgpt-plus", "chatgpt-pro-100", "chatgpt-business"],
+  Gemini: ["gemini-pro"],
+};
+
+export function storefrontPlans(brand: ProductCategory) {
+  const tabs = PRODUCT_TABS[brand];
+  const featured = FEATURED_PLANS[brand];
+  if (!featured) return tabs;
+  const rank = (slug: string) => {
+    const index = featured.indexOf(slug);
+    return index < 0 ? featured.length : index;
+  };
+  return [...tabs].sort((a, b) => rank(a.slug) - rank(b.slug));
+}
+
 export const ALL_PRODUCTS = PRODUCT_CATEGORIES.flatMap((brand) =>
   PRODUCT_TABS[brand].map((product) => ({
     brand,
