@@ -37,12 +37,14 @@ test("activeMobileTab maps routes accurately including tools hub and standalone 
   assert.equal(activeMobileTab("/offers/12345"), "quotes");
   assert.equal(activeMobileTab("/shops"), "quotes");
   assert.equal(activeMobileTab("/shops/demo-shop"), "quotes");
+  assert.equal(activeMobileTab("/sources/kmdian"), "quotes");
+  assert.equal(activeMobileTab("/sources/kmdian/products/chatgpt-plus"), "quotes");
 
   assert.equal(activeMobileTab("/relays"), "relays");
   assert.equal(activeMobileTab("/relays/11"), "relays");
   assert.equal(activeMobileTab("/products", "brand=%E4%B8%AD%E8%BD%AC%E7%AB%99", true), "relays");
   assert.equal(activeMobileTab("/products", "platform=%E4%B8%AD%E8%BD%AC%E7%AB%99", true), "relays");
-  assert.equal(activeMobileTab("/products", "brand=%E4%B8%AD%E8%BD%AC%E7%AB%99", false), "quotes");
+  assert.equal(activeMobileTab("/products", "brand=%E4%B8%AD%E8%BD%AC%E7%AB%99", false), null);
   assert.equal(activeMobileTab("/relays", "", false), null);
 
   assert.equal(activeMobileTab("/skills"), "lab");
@@ -77,11 +79,11 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
       pathnameOverride: "/products/chatgpt-pro-100",
     })
   );
-  for (const label of ["报价", "中转站", "实验室", "工具", "我的"]) {
+  for (const label of ["首页", "中转站", "实验室", "工具", "我的"]) {
     assert.match(guestHtml, new RegExp(label));
   }
-  assert.equal((guestHtml.match(/aria-current="page"/g) || []).length, 1);
-  assert.match(guestHtml, /<a[^>]*aria-current="page"[^>]*href="\/products"/);
+  assert.doesNotMatch(guestHtml, /aria-current="page"|href="\/products"/);
+  assert.match(guestHtml, /<a[^>]*href="\/"/);
   assert.doesNotMatch(guestHtml, /mobile-tab-auth-dot/);
 
   const toolsHtml = renderToStaticMarkup(
@@ -104,6 +106,30 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
   assert.doesNotMatch(authedHtml, /中转站/);
   assert.match(authedHtml, /<a[^>]*aria-current="page"[^>]*href="\/account"/);
   assert.match(authedHtml, /mobile-tab-auth-dot/);
+});
+
+test("the floating shortcut always points to the other destination without claiming it is active", () => {
+  const render = (pathnameOverride, queryString = "", relayHubEnabled = true) => {
+    const html = renderToStaticMarkup(createElement(MobileTabBarContent, { pathnameOverride, queryString, relayHubEnabled }));
+    const first = html.match(/<a\b[^>]*>.*?<\/a>/s)[0];
+    assert.doesNotMatch(first, /aria-current/);
+    assert.equal((html.match(/<a\b/g) || []).length, relayHubEnabled ? 5 : 4);
+    return first;
+  };
+  for (const path of ["/products", "/products/chatgpt-plus", "/brands/openai", "/shops/demo", "/offers/1", "/sources/kmdian/products/chatgpt-plus"]) {
+    assert.match(render(path, "q=Plus&source_platform=kmdian"), /href="\/".*首页/);
+    assert.match(render(path, "", false), /href="\/".*首页/);
+  }
+  for (const path of ["/", "/tools", "/relays", "/skills", "/account", "/watchlist", "/shops/submit", "/articles", "/corrections"]) {
+    assert.match(render(path), /href="\/products".*报价/);
+  }
+  assert.match(render("/products", "brand=中转站"), /href="\/products".*报价/);
+  assert.match(render("/products", "brand=中转站", false), /href="\/products".*报价/);
+  assert.match(render("/products", "brand=邮箱&brand=中转站"), /href="\/products".*报价/);
+  assert.match(render("/products", "brand=中转站&platform=邮箱"), /href="\/products".*报价/);
+  assert.match(render("/products", "platform=中转站&brand=邮箱"), /href="\/".*首页/);
+  assert.match(render("/products", "platform=中转站&platform=邮箱"), /href="\/".*首页/);
+  assert.notEqual(render("/").match(/<svg.*?<\/svg>/s)[0], render("/products").match(/<svg.*?<\/svg>/s)[0]);
 });
 
 test("formatAccountMigrationNotice reports success, partial failure, full failure and GET errors explicitly", () => {

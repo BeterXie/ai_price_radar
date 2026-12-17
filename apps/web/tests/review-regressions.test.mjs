@@ -45,7 +45,9 @@ test("report, demo, skill pagination, and OG routes keep their review protection
   ]);
 
   assert.match(report, /maxLength=\{MAX_MESSAGE_LENGTH\}/);
-  assert.match(report, /disabled=\{state === "sending"\}/);
+  assert.match(report, /const sending = state === "sending"/);
+  assert.match(report, /<textarea[^>]*disabled=\{sending\}/);
+  assert.match(report, /<button type="submit" disabled=\{sending \|\| !canSubmit\}/);
   assert.match(report, /product_slug: productSlug/);
   assert.doesNotMatch(demo, /fetch\(src\)|srcDoc=/);
   assert.match(demo, /loading="lazy"/);

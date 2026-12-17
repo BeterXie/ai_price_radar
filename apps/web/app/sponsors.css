@@ -6,8 +6,6 @@
   }
   .shop-submit-form { box-shadow: var(--shadow-cell); border: 0; }
   .shop-submit-form .field { border-radius: 12px; min-height: 44px; }
-  .shop-submit-form .button-primary { background: var(--ink); color: var(--panel); }
-  .shop-submit-form .button-primary:hover { opacity: .88; }
   .shop-submit-intro .lede { font-size: 1rem; }
 
   .home-sponsors { margin-block: 32px; }
@@ -42,7 +40,7 @@
       min-width: 0;
       min-height: 36px;
       padding: 6px 14px;
-      border-radius: 99px;
+      border-radius: var(--action-radius);
       border: 0;
       white-space: normal;
       text-align: center;
@@ -143,10 +141,23 @@
     .sponsor-cta-full { display: none; }
     .sponsor-cta { background: var(--ink); color: var(--panel); border-radius: 9px; }
   }
-  .sponsor-card[data-sponsor="电子猫 digitalcatscc"] .sponsor-cta { background: #0e755d; color: white; }
 }
 
-[data-brand="pricememo"][data-theme="dark"] .sponsor-banner:not(.sponsor-primary):not([data-sponsor="dstar"]) {
+/* Keep campaign identity on the card and use the site controls for actions. */
+html[data-brand="pricememo"] .sponsor-card[data-sponsor] .sponsor-cta {
+  color: var(--action-label);
+  background: var(--action-fill);
+  border-color: transparent;
+  border-radius: 9px;
+}
+[data-brand="pricememo"] .sponsor-card[data-sponsor] .sponsor-cta:hover { background-color: var(--action-hover); }
+html[data-brand="pricememo"] .sponsor-card:is(.sponsor-primary, .sponsor-compact[data-sponsor="sidrune ai"]):not([data-sponsor="llmport"], [data-sponsor="dstar"], [data-sponsor="电子猫 digitalcatscc"]) .sponsor-cta {
+  background: #fff;
+  color: #1d1d1f;
+  &:hover { background-color: #e9e9ee; }
+}
+
+[data-brand="pricememo"][data-theme="dark"] .sponsor-banner:is(:not(.sponsor-primary), [data-sponsor="llmport"]):not([data-sponsor="dstar"]) {
   background: var(--panel);
   border-color: var(--line-strong);
   color: var(--ink);

@@ -95,10 +95,11 @@ export default async function ShopsPage({
       />
 
       {/* Platform filter */}
-      <section className="mt-6 flex flex-wrap gap-2">
+        <section className="shop-source-options mt-6 flex flex-wrap gap-2" aria-label="按来源筛选店铺">
         <Link
           prefetch={false}
           href="/shops"
+            aria-current={!source_platform ? "page" : undefined}
           className={`rounded-full px-3 py-1 text-sm border ${!source_platform ? "bg-black text-white border-black" : "border-black/20 hover:border-black/40"}`}
         >
           全部
@@ -108,6 +109,7 @@ export default async function ShopsPage({
             key={id}
             prefetch={false}
             href={`/shops?source_platform=${encodeURIComponent(id)}`}
+              aria-current={source_platform === id ? "page" : undefined}
             className={`rounded-full px-3 py-1 text-sm border ${source_platform === id ? "bg-black text-white border-black" : "border-black/20 hover:border-black/40"}`}
           >
             {label}
