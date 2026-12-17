@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.162] - 2026-12-17
+
+- Size grouped quote actions by their labels so multi-digit shop counts stay on one line. Keep the mobile shop picker unchanged.
+
 ## [3.9.161] - 2026-12-17
 
 - Unify desktop and mobile controls, make the quote shortcut return home while browsing quotes, and keep floating prompts clear of the desktop sidebar.

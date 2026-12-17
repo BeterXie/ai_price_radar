@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -57,6 +58,20 @@ test("same-product ordering asks the user to choose a shop and keeps a separate 
   assert.match(html, /同款 <b\b[^>]*>2<\/b> 家/);
   assert.match(html, /class="quote-more quote-details"[^>]*>.*商品详情.*<\/button>/);
   assert.doesNotMatch(html, /href="https:\/\/shop.example\/products\/42"/);
+});
+
+test("multi-shop actions keep the shop count together and wrap buttons instead of digits", () => {
+  for (const count of [2, 12, 123, 1234]) {
+    const html = renderToStaticMarkup(createElement(OfferGroupTable, {
+      totalCount: 1, snapshotId: 42,
+      groups: [{ product_slug: "gemini-plus", product_name: "Google AI Plus", fingerprint: "one", representative: offer, offer_count: count, shop_count: count }],
+    }));
+    assert.ok(html.includes(`同款 <b class="quote-shop-count">${count}</b> 家`));
+    assert.ok(html.includes(`选店 · ${count} 家`));
+  }
+  const styles = readFileSync(new URL("../app/directory.css", import.meta.url), "utf8");
+  assert.match(styles, /\.quote-market-actions > :is\(\.quote-details, \.quote-visit, \.quote-compare\)\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(styles, /\.quote-market-actions > :is\(\.quote-details, \.quote-compare\)\s*\{[^}]*flex:\s*1 0 max-content/);
 });
 
 test("quote lists contain only products even when a sponsor is available for the detail dialog", () => {

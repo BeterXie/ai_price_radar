@@ -445,11 +445,6 @@ html[data-brand="pricememo"][data-theme="dark"] {
 [data-brand="pricememo"] .catalog-results-heading { padding-block: 10px 12px; }
 
 .brand-quotes-pricememo .quote-market-table { border: 0; background: var(--panel); border-radius: 18px; box-shadow: var(--shadow-cell); overflow: clip; }
-@media (min-width: 961px) {
-  .brand-quotes-pricememo .quote-market-table .quote-market-actions > :is(.quote-visit,.quote-details,.quote-compare) {
-    max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; height: auto;
-  }
-}
 .brand-quotes-pricememo .quote-market-table th { background: var(--panel); border-bottom: 1px solid var(--line); color: var(--muted); font-size: .8125rem; font-weight: 550; }
 .brand-quotes-pricememo .quote-market-table th:first-child { border-radius: 6px 0 0 6px; }
 .brand-quotes-pricememo .quote-market-table th:last-child { border-radius: 0 6px 6px 0; }
@@ -743,7 +738,16 @@ html[data-brand="pricememo"][data-theme="dark"] {
 }
 [data-brand="pricememo"] :is(.catalog-sources, .catalog-plan-options, .catalog-brands, .offer-quick-pills) a:focus-visible { outline-offset: -3px; }
 @media (width > 700px) {
+  .brand-quotes-pricememo .quote-market-actions {
+    container-type: inline-size;
+    width: min(100%, 10rem);
+  }
+  /* Size the two secondary controls by their labels. Let the row wrap whole
+     controls when the shop count or the visitor's text size needs more room. */
   .brand-quotes-pricememo .quote-market-table .quote-market-actions > :is(.quote-details, .quote-visit, .quote-compare) {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow-wrap: normal;
     border-radius: 9px;
     font-size: .8125rem;
     font-weight: 550;
@@ -753,8 +757,9 @@ html[data-brand="pricememo"][data-theme="dark"] {
     transition: background-color .15s, color .15s;
   }
   .brand-quotes-pricememo .quote-market-table .quote-market-actions > :is(.quote-details, .quote-compare) {
+    flex: 1 0 max-content;
     min-height: 32px;
-    padding: 5px 6px;
+    padding: 5px 4px;
     background: var(--subtle);
     color: var(--ink);
     border: 0;
@@ -773,6 +778,22 @@ html[data-brand="pricememo"][data-theme="dark"] {
   }
   .brand-quotes-pricememo .quote-market-table .quote-market-actions > .quote-visit:hover,
   [data-brand="pricememo"] .quote-dialog .quote-visit:hover { background: var(--action-hover); color: var(--action-label); }
+  @container (width < 9rem) {
+    .quote-market-actions .quote-compare + .quote-details .quote-label-full { display: none; }
+    .quote-market-actions .quote-compare + .quote-details .quote-label-short { display: inline; }
+  }
+  @container (width < 7rem) {
+    .brand-quotes-pricememo .quote-market-table .quote-market-actions > .quote-visit { padding-inline: 4px; }
+    .quote-market-actions .quote-visit svg { display: none; }
+  }
+  @container (width < 6rem) {
+    .quote-market-actions .quote-label-full { white-space: normal; text-wrap: balance; }
+    .brand-quotes-pricememo .quote-market-table .quote-market-actions > .quote-compare {
+      font-size: min(.8125rem, 17cqi);
+      padding-inline: 0;
+    }
+    .brand-quotes-pricememo .quote-market-actions .quote-shop-count { font-size: inherit; margin-inline: 1px; }
+  }
   [data-brand="pricememo"] .directory-filters .offer-filter-disclosure[open] > summary {
     background: var(--action-fill);
     border-color: transparent;
@@ -804,6 +825,9 @@ html[data-brand="pricememo"][data-theme="dark"] {
   .brand-quotes-pricememo .quote-market-actions > .quote-visit, .brand-quotes-pricememo .quote-product-label > a, .brand-quotes-pricememo .quote-shop { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .brand-quotes-pricememo .quote-market-table .quote-market-actions > :is(.quote-visit, .quote-details, .quote-compare),
   [data-brand="pricememo"] .quote-dialog .quote-visit { min-height: 44px; }
+  @media (width > 700px) {
+    .brand-quotes-pricememo .quote-market-table .quote-market-actions > :is(.quote-visit, .quote-details, .quote-compare) { min-width: 44px; }
+  }
   .brand-quotes-pricememo .quote-product-label > a { padding: 0; background: transparent; color: var(--info); }
   .brand-quotes-pricememo .quote-market-table td:nth-child(2) .quote-shop { display: flex; flex-direction: column; align-items: stretch; justify-content: center; line-height: 1.35; }
   [data-brand="pricememo"] .quote-dialog :is(a,button) { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
