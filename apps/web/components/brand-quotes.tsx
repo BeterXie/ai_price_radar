@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Fire, Storefront, X } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Fire, Storefront, X } from "@phosphor-icons/react";
 import { SITE_ID } from "@/lib/brands";
 import { offerClickInit, quoteAvailable, quoteBrand, quoteCategory, quoteDelivery, quoteInventory, quotePeriod, quoteProductHref, searchClickContext, type SearchClickContext } from "@/lib/brand-quotes";
 import { money, exactTime, relativeTime } from "@/lib/format";
@@ -63,6 +63,10 @@ function Heat({ activity, grouped, failed }: { activity?: QuoteActivity; grouped
 
 export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sponsor, standalone = false }: { quote: Quote; view: "shops" | "description"; snapshotId?: number | null; filterQuery: string; onClose?: () => void; sponsor?: ContextualAds["detail"]; standalone?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const shopList = useRef<HTMLElement>(null);
+  const riskNote = useRef<HTMLParagraphElement>(null);
+  const [atShops, setAtShops] = useState(false);
   const [shops, setShops] = useState<Offer[] | null>(quote.group && quote.group.offer_count > 1 ? null : [quote.offer]);
   const [description, setDescription] = useState(quote.offer.original_description || "");
   const [descriptionImages, setDescriptionImages] = useState(quote.offer.description_images || []);
@@ -71,6 +75,43 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
   const [descriptionFailed, setDescriptionFailed] = useState(false);
   const [refreshed, setRefreshed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const canJump = isPrimaryMarket && !standalone && view === "description";
+  useEffect(() => {
+    const panel = dialog.current;
+    const toolbar = header.current;
+    const target = riskNote.current ?? shopList.current;
+    if (!canJump || !atShops || !panel || !toolbar || !target) return;
+    // Descriptions, images and multi-shop prices can arrive after the click.
+    // Keep the warning in view until the reader takes over scrolling.
+    let alignedTop = panel.scrollTop;
+    const align = () => {
+      const gap = target.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
+      panel.scrollTop += gap - 12;
+      alignedTop = panel.scrollTop;
+    };
+    align();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(align);
+    if (panel.firstElementChild) observer?.observe(panel.firstElementChild);
+    const handleScroll = () => {
+      if (Math.abs(panel.scrollTop - alignedTop) < 1) return;
+      observer?.disconnect();
+      if (panel.scrollTop <= 1) setAtShops(false);
+    };
+    panel.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      panel.removeEventListener("scroll", handleScroll);
+      observer?.disconnect();
+    };
+  }, [canJump, atShops]);
+
+  const jumpToSection = () => {
+    if (atShops && dialog.current) {
+      dialog.current.scrollTop = 0;
+    } else {
+      shopList.current?.focus({ preventScroll: true });
+    }
+    setAtShops(!atShops);
+  };
   useEffect(() => {
     if (standalone) return;
     const node = dialog.current;
@@ -113,7 +154,7 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
   }
   const Subheading = standalone ? "h2" : "h3";
   const clickContext = quote.position ? searchClickContext(filterQuery, quote.position) : undefined;
-  const shopSection = <section aria-label="店铺报价">
+  const shopSection = <section ref={shopList} tabIndex={canJump ? -1 : undefined} aria-label="店铺报价">
       <Subheading className="quote-detail-section-title">店铺报价</Subheading>
       {refreshed && <p role="status">报价已更新，下方为最新店铺数据；页面上的报价仍为打开时记录。</p>}
       {failed && <p role="alert">其他店铺暂时无法加载，先显示当前店铺。<button onClick={() => setAttempt((value) => value + 1)}>重试</button></p>}
@@ -126,17 +167,22 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
         <a key={url} href={url} target="_blank" rel="nofollow noreferrer"><img src={url} alt={`商品详情图片 ${index + 1}`} loading="lazy" decoding="async" referrerPolicy="no-referrer" /></a>
       )}</div>}
       {descriptionFailed && <button className="quote-more" onClick={() => setAttempt((value) => value + 1)}>重试原文</button>}
-      {quote.offer.risk_flags.length > 0 && <p className="quote-detail-warning">商品说明提到：{quote.offer.risk_flags.join("、")}</p>}
+      {quote.offer.risk_flags.length > 0 && <p ref={riskNote} className="quote-detail-warning">商品说明提到：{quote.offer.risk_flags.join("、")}</p>}
   </section>;
   const Heading = standalone ? "h1" : "h2";
   const stickyToolbar = isPrimaryMarket && !standalone;
   const title = <Heading id="quote-dialog-title">{quote.offer.original_name}</Heading>;
   const content = <div className="quote-dialog-inner">
-      <header>
+      <header ref={header}>
         <div>
           <p>{quote.name || quoteBrand(quote.slug)} · {quoteCategory(quote.offer)}</p>
           {!stickyToolbar && title}
         </div>
+        {canJump && (
+          <button type="button" className="quote-section-jump" onClick={jumpToSection}>
+            {atShops ? <>回到原文<ArrowUp aria-hidden size={15} weight="bold" /></> : <>看店铺报价<ArrowDown aria-hidden size={15} weight="bold" /></>}
+          </button>
+        )}
         {!standalone && <button type="button" autoFocus className="quote-close" onClick={onClose} aria-label="关闭报价详情"><X size={22} /></button>}
       </header>
       {stickyToolbar && title}

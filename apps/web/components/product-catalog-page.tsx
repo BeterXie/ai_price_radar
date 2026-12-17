@@ -22,7 +22,7 @@ import { getBrandSeoContent } from "@/lib/brand-seo";
 import { getProductSeoContent } from "@/lib/product-seo";
 import { breadcrumbJsonLd, JsonLd } from "@/components/structured-data";
 import type { ContextualAds, Meta } from "@/lib/types";
-import { BRAND_TABS, type BrandName, type ProductCategory, PRODUCT_CATEGORIES, brandCatalogPath, PRODUCT_TABS, OFFICIAL_PLAN_SOURCES, RELAY_CATALOG_HREF, STANDALONE_PRODUCTS, isAuxiliaryCategory } from "@/lib/catalog";
+import { BRAND_TABS, type BrandName, type ProductCategory, PRODUCT_CATEGORIES, brandCatalogPath, PRODUCT_TABS, OFFICIAL_PLAN_SOURCES, RELAY_CATALOG_HREF, STANDALONE_PRODUCTS, isAuxiliaryCategory, storefrontPlans } from "@/lib/catalog";
 import { JevRelayProduct } from "@/components/jev-relay-product";
 
 const EMPTY_META: Meta = { platforms: [], brands: [], source_platforms: [], product_types: [], tags: [] };
@@ -127,7 +127,9 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   const productTabBrand = PRODUCT_CATEGORIES.includes(activeBrand as ProductCategory)
     ? activeBrand as ProductCategory
     : null;
-  const productTabs = productTabBrand ? PRODUCT_TABS[productTabBrand] : [];
+  const productTabs = productTabBrand
+    ? (IS_PRIMARY_SITE ? storefrontPlans(productTabBrand) : PRODUCT_TABS[productTabBrand])
+    : [];
   const officialTabs = productTabs.filter((tab) => !tab.other);
   const otherTabs = productTabs.filter((tab) => tab.other);
   const officialSource = productTabBrand ? OFFICIAL_PLAN_SOURCES[productTabBrand] : undefined;

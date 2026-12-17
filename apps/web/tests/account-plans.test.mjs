@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BRAND_TABS, PRODUCT_CATEGORIES, PRODUCT_TABS } from "../lib/catalog.ts";
+import { BRAND_TABS, PRODUCT_CATEGORIES, PRODUCT_TABS, storefrontPlans } from "../lib/catalog.ts";
+
+test("primary storefront promotes popular plans without changing catalog identities or admin order", () => {
+  const snapshot = structuredClone(PRODUCT_TABS);
+  for (const [brand, labels] of Object.entries({
+    MUSE: ["账号 / 成品号", "邀请码 / 激活码", "API Key / 额度", "订阅等级待确认"],
+    OpenAI: ["Plus", "Pro 100 / 5x", "Business / Team", "Free", "Go", "Pro 200 / 20x", "Pro 500"],
+    Gemini: ["AI Pro", "AI Plus", "Ultra 5x", "Ultra 20x"],
+  })) {
+    const tabs = storefrontPlans(brand);
+    const firstRow = brand === "MUSE" ? tabs : tabs.filter(tab => !tab.other);
+    assert.deepEqual(firstRow.slice(0, labels.length).map(tab => tab.label), labels);
+    assert.deepEqual(new Set(tabs), new Set(PRODUCT_TABS[brand]));
+    assert.equal(tabs.length, PRODUCT_TABS[brand].length);
+  }
+  assert.deepEqual(storefrontPlans("Claude"), PRODUCT_TABS.Claude);
+  assert.deepEqual(PRODUCT_TABS, snapshot);
+});
 
 test("official plan filters exclude merchant labels and uncertain tiers", () => {
   assert.deepEqual(PRODUCT_TABS.OpenAI.filter((tab) => !tab.other).map((tab) => tab.label), [

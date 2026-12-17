@@ -5,6 +5,7 @@ import { getOffer, ApiError } from "../lib/api.ts";
 import OfferPage, { generateMetadata } from "../app/offers/[offerId]/page.tsx";
 import OfferNotFound from "../app/offers/[offerId]/not-found.tsx";
 import { createElement } from "react";
+import { QuoteDetails } from "../components/brand-quotes.tsx";
 
 const renderPage = (props) => (OfferPage.default || OfferPage)(props);
 
@@ -17,6 +18,17 @@ const offer = {
   warranty: "unknown", auto_delivery: true, source_url: "https://merchant.example/item-specific",
   source_platform_label: "公开来源", observed_at: "2026-11-18T15:28:55Z", risk_flags: [],
 };
+
+test("only the description-first dialog has a shop shortcut and keeps the warning before the shop list", () => {
+  const props = { quote: { offer: { ...offer, risk_flags: ["无售后"] }, slug: offer.product_slug }, filterQuery: "" };
+  const html = renderToStaticMarkup(createElement(QuoteDetails, { ...props, view: "description" }));
+  assert.match(html, /<button type="button" class="quote-section-jump">看店铺报价/);
+  assert.ok(html.indexOf("看店铺报价") < html.indexOf("关闭报价详情"));
+  assert.match(html, /商品说明提到：无售后/);
+  assert.ok(html.indexOf("商品说明提到") < html.indexOf('aria-label="店铺报价"'));
+  const shopFirst = renderToStaticMarkup(createElement(QuoteDetails, { ...props, view: "shops" }));
+  assert.doesNotMatch(shopFirst, /quote-section-jump/);
+});
 
 test("notification landing page renders the exact offer without opening a dialog", async (context) => {
   const calls = [];
@@ -34,7 +46,7 @@ test("notification landing page renders the exact offer without opening a dialog
   assert.match(html, /20\.00/);
   assert.match(html, /当前店铺的商品原文/);
   assert.match(html, /href="https:\/\/merchant.example\/item-specific"/);
-  assert.doesNotMatch(html, /<dialog|关闭报价详情|正在读取店铺报价/);
+  assert.doesNotMatch(html, /<dialog|关闭报价详情|正在读取店铺报价|quote-section-jump/);
   const metadata = await generateMetadata(props);
   const offerCalls = calls.filter((call) => call.path === "/api/v1/offers/73");
   assert.ok(offerCalls.length > 0 && offerCalls.every((call) => call.cache === "no-store"));
