@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     llmp_jev_api_key: SecretStr = SecretStr("")
     web_origin: str = "http://localhost:3000"
     public_site_url: str = "http://localhost:3000"
+    indexnow_key: SecretStr = SecretStr("")
     content_web_url: str = "http://web:3000"
     content_revalidate_key: str = ""
 

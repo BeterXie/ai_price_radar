@@ -13,9 +13,30 @@ Web 应用支持通过运行时环境变量输出搜索引擎验证 meta 标签�
 
 ## IndexNow
 
-1. 生成一个 IndexNow key，并把同一个值配置为 Web 运行时的 `INDEXNOW_KEY`。应用会在 `/indexnow-key.txt` 以纯文本提供它。
-2. 部署后先确认 `https://ai.pricememo.cn/indexnow-key.txt` 返回的内容与 key 完全一致。
-3. 在 PowerShell 7 中提交本次实际变更的规范内容页 URL（不要把 `/sitemap.xml` 本身放进 URL 推送列表）：
+主站生产环境在 `.env` 中配置 `INDEXNOW_KEY`，使用 8 到 128 位英文字母、数字或连字符，可用 UUID 生成。生产 Compose 把同一个值传给 API 和 Web。Web 以 UTF-8 纯文本提供 `/indexnow-key.txt`，未配置或格式错误时返回 404。改动 key 后同时重建两个容器，等公网缓存更新。无需 Bing Webmaster 账号密钥。
+
+当 `APP_ENV=production`、`PUBLIC_SITE_URL=https://ai.pricememo.cn` 且 key 有效时，API 每轮间隔 60 秒读取主站的 [动态站点地图](https://ai.pricememo.cn/sitemap.xml)。首次确认有商品、店铺、技能和周报详情后，只记下已存在的地址。后续每轮最多校验 20 个新增地址，要求同域、HTTP 200、规范地址一致且允许索引。新增的技能、文章、店铺、商品、来源页、周报及新加入站点地图的静态页都由同一流程处理。只改变价格、库存或 lastmod 不会重推，已知地址从清单移除后再次出现也不重推。持续时间短于一次轮询的临时页面可能不会被发现。
+
+提交前比对公开验证文件与配置，向 `https://www.bing.com/indexnow` 发送带 `keyLocation` 的 JSON。HTTP 200 表示已接收，202 表示已接收并等待验证。失败的公开地址保留重试，限流时遵守 Retry-After。可查阅 [Bing 接入说明](https://www.bing.com/indexnow/getstarted) 与 [IndexNow 协议](https://www.indexnow.org/documentation)。
+
+在主站查看 API 日志中的 `IndexNow` 记录。首次启动检查清单数量，新页面发布后检查 HTTP 响应和对应 URL。也可以在生产 API 容器的 Python 环境中只读检查状态。状态保存在既有 `system_settings` 表中，重启不丢失，无需清空或重建。
+
+```python
+import json
+from app.database import SessionLocal
+from app.models import SystemSetting
+from app.services.indexnow import STATE_KEY
+
+with SessionLocal() as db:
+    row = db.get(SystemSetting, STATE_KEY)
+    state = json.loads(row.value) if row else {}
+    print("known", len(state.get("known", [])), "pending", len(state.get("pending", {})))
+    print("last submission", state.get("last_submission"), "pause until", state.get("pause_until"))
+```
+
+### 手动补交
+
+仅在需要单独补交通知时使用已有 PowerShell 7 脚本。避免重复提交自动任务已接收的地址，也不要提交站点地图本身。
 
 ```powershell
 $changed = @(
