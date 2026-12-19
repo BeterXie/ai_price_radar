@@ -54,8 +54,17 @@ def test_listing_includes_only_cover_and_keeps_body_private(db_session: Session)
         assert "content_markdown" not in item.model_dump()
         assert "lead" not in item.model_dump()
     assert article_cover('![图](https://9to5google.com/a.jpg?size=640 "封面")') == "https://9to5google.com/a.jpg?size=640"
+    assert article_cover("![图](https://www.9to5google.com/a.jpg)") == "https://www.9to5google.com/a.jpg"
+    assert article_cover("![图](https://blogger.googleusercontent.com/a.jpg)") == "https://blogger.googleusercontent.com/a.jpg"
+    assert article_cover("![图](https://image.theregister.com/a.jpg)") == "https://image.theregister.com/a.jpg"
+    assert article_cover("![图](https://console.upstage.ai/a.jpg)") == "https://console.upstage.ai/a.jpg"
+    assert article_cover("![图](https://www.findgoodai.com/a.jpg)") == "https://www.findgoodai.com/a.jpg"
+    assert article_cover("![图](https://chatgptaihub.com/a.jpg)") == "https://chatgptaihub.com/a.jpg"
+    assert article_cover("![图](https://founder.ua/a.jpg)") == "https://founder.ua/a.jpg"
+    assert article_cover("![图](https://ieeker.com/a.jpg)") == "https://ieeker.com/a.jpg"
     assert article_cover("![x](https://unknown.example/pixel.png)") == ""
     assert article_cover("![x](https://not9to5google.com/pixel.png)") == ""
+    assert article_cover("![x](https://www.not9to5google.com/pixel.png)") == ""
     assert article_cover("![x](https://sub.9to5google.com/image.png)") == ""
     assert article_cover("![首图](/article-media/first.webp)\n![第二张](https://example.org/second.jpg)") == "/article-media/first.webp"
     assert article_cover("![x](//example.org/a.jpg)\n![a](https://user:pass@example.org/x.png)") == ""

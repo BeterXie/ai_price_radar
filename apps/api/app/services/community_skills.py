@@ -37,31 +37,37 @@ _COVER_KINDS = ("article", "benchmark", "pk")
 _TRUSTED_COVER_HOSTS = frozenset({
     "9to5google.com", "aboutamazon.com", "aitoolsthisweek.com", "ai-oriens.com",
     "agibot.com.cn", "all-ai.de", "anotherapple.com", "artificialanalysis.ai",
-    "assets.claude.com", "axel-labs.com", "blog.cloudflare.com", "blog.desdelinux.net",
+    "assets.aboutamazon.com", "assets.claude.com", "axel-labs.com", "blog.cloudflare.com",
+    "blog.desdelinux.net", "blogger.googleusercontent.com", "blogs.nvidia.com",
     "cdn.sanity.io", "cdn-uploads.huggingface.co", "cdn.theoutpost.ai",
     "cdn-dynmedia-1.microsoft.com", "cf-assets.www.cloudflare.com",
-    "chromegeek.com", "cloudfront.net", "coheser.com", "community.pepperdine.edu",
-    "coursiv.io", "darioamodei.com", "deyronlabs.com", "findgoodai.com",
-    "f004.backblazeb2.com", "github.blog", "googleusercontent.com", "gossipherald.com",
+    "chatgptaihub.com", "chromegeek.com", "cloudfront.net", "coheser.com", "community.pepperdine.edu",
+    "console.upstage.ai", "coursiv.io", "d1lss44hh2trtw.cloudfront.net",
+    "darioamodei.com", "danielwells.me", "data.alibabagroup.com", "deyronlabs.com",
+    "filecdn.minimax.chat", "f004.backblazeb2.com", "findgoodai.com", "founder.ua",
+    "github.blog", "googleusercontent.com",
+    "gossipherald.com",
     "greenlightconsulting.com", "huggingface.co", "i0.wp.com", "i10x.ai",
     "i-dealdevelopment.com", "images.ctfassets.net", "images.flaviocopes.com",
     "images.fonearena.com", "images.highwise.com", "images.macrumors.com",
     "images.martincid.com", "images.seeklogo.com", "images.siliconangle.com",
-    "images.unsplash.com", "img.alicdn.com", "img.kurs.com.ua", "imgslim.geekpark.net",
+    "image.theregister.com",
+    "images.unsplash.com", "ieeker.com", "img.alicdn.com", "img.kurs.com.ua", "imgslim.geekpark.net",
     "investors.com", "iprsoftwaremedia.com", "latestainews.ai", "learn.g2.com",
     "malwarebytes.com", "makronomo.de", "media.aiarabai.com", "media.asiaone.com",
     "media.beehiiv.com", "media.nfnews.com", "modelbrief.app", "mytech-blog.com",
     "neuralbrew.ai", "news.sulat.com", "ourchinastory.com", "parentesis.media",
     "pinfuatlas.ai", "primeintellect.ai", "privnews.com", "promptgenius.net",
-    "raw.githubusercontent.com", "remarkable.global", "securityonline.info",
+    "raw.githubusercontent.com", "remarkable.global", "res.cloudinary.com", "securityonline.info",
     "segmind-resources.s3.amazonaws.com", "shared.deepinfra.com", "siliconangle.com",
     "solafide.ca", "static.wixstatic.com", "storage.googleapis.com",
     "storage.ghost.io", "stuff.tv", "suberbuilder.sh", "supabase.co",
-    "tadadakcode.com", "talentica.com", "techcrunch.com", "techotales.com",
+    "superbuilder.sh", "tadadakcode.com", "talentica.com", "techcrunch.com", "techotales.com",
     "techweez.com", "the-decoder.com", "thetechly.com", "theregister.com",
     "tribe-s3-production.imgix.net", "upload.wikimedia.org", "valuedurls.com",
     "verdict.co.uk", "vihaapps.com", "voxfor.com", "wmeojibgfvjvinftolho.supabase.co",
-    "winbuzzer.com", "z-ai-bj.oss-cn-beijing.aliyuncs.com", "zappit.gr",
+    "winbuzzer.com", "www-cdn.anthropic.com", "you.bot",
+    "z-ai-bj.oss-cn-beijing.aliyuncs.com", "zappit.gr",
 })
 
 
@@ -77,7 +83,11 @@ def article_cover(markdown: str, *, scan_all: bool = False) -> str:
         try:
             parts = urlsplit(url)
             hostname = parts.hostname.lower().rstrip(".") if parts.hostname else ""
-            trusted = hostname in _TRUSTED_COVER_HOSTS
+            # Publishers commonly serve images from their matching www host.
+            # Accept that exact variant, while rejecting arbitrary subdomains.
+            trusted = hostname in _TRUSTED_COVER_HOSTS or (
+                hostname.startswith("www.") and hostname[4:] in _TRUSTED_COVER_HOSTS
+            )
             if trusted and parts.username is None and not parts.path.lower().endswith((".mp4", ".webm")):
                 return url
         except ValueError:
