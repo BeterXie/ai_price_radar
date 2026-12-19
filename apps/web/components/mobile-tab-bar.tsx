@@ -3,20 +3,21 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowsDownUp, Flask, House, Plugs, User, Wrench } from "@phosphor-icons/react";
+import { House, Newspaper, Plugs, Sparkle, Tag, User } from "@phosphor-icons/react";
 import { activeMobileTab, getMobileTabs, type MobileTabId } from "@/lib/mobile-tabbar";
 
 type MobileTabBarProps = {
+  pathnameOverride?: string;
   relayHubEnabled?: boolean;
   authenticated?: boolean;
 };
 
-const TAB_ICONS: Record<MobileTabId, typeof ArrowsDownUp> = {
+const TAB_ICONS: Record<MobileTabId, typeof Tag> = {
   home: House,
-  quotes: ArrowsDownUp,
+  quotes: Tag,
   relays: Plugs,
-  lab: Flask,
-  tools: Wrench,
+  news: Newspaper,
+  tools: Sparkle,
   account: User,
 };
 
@@ -38,7 +39,7 @@ export function MobileTabBarContent({
   authenticated = false,
   queryString = "",
   pathnameOverride,
-}: MobileTabBarProps & { queryString?: string; pathnameOverride?: string }) {
+}: MobileTabBarProps & { queryString?: string }) {
   const hookPathname = usePathname();
   const pathname = pathnameOverride ?? hookPathname;
   const active = activeMobileTab(pathname, queryString, relayHubEnabled);

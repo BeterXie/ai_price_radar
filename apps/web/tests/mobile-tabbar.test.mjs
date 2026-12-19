@@ -17,8 +17,8 @@ test("getMobileTabs exposes 5 App tabs when relay hub is enabled and degrades cl
     [
       ["quotes", "报价", "/products"],
       ["relays", "中转站", "/relays"],
-      ["lab", "实验室", "/skills"],
-      ["tools", "工具", "/tools"],
+      ["tools", "AI 工具", "/tools"],
+      ["news", "AI 资讯", "/skills"],
       ["account", "我的", "/account"],
     ]
   );
@@ -26,7 +26,7 @@ test("getMobileTabs exposes 5 App tabs when relay hub is enabled and degrades cl
   const withoutRelay = getMobileTabs(false);
   assert.deepEqual(
     withoutRelay.map((tab) => tab.id),
-    ["quotes", "lab", "tools", "account"]
+    ["quotes", "tools", "news", "account"]
   );
 });
 
@@ -47,8 +47,13 @@ test("activeMobileTab maps routes accurately including tools hub and standalone 
   assert.equal(activeMobileTab("/products", "brand=%E4%B8%AD%E8%BD%AC%E7%AB%99", false), null);
   assert.equal(activeMobileTab("/relays", "", false), null);
 
-  assert.equal(activeMobileTab("/skills"), "lab");
-  assert.equal(activeMobileTab("/skills/agent-browser"), "lab");
+  assert.equal(activeMobileTab("/skills"), "news");
+  assert.equal(activeMobileTab("/skills", "kind=skill"), "tools");
+  assert.equal(activeMobileTab("/skills", "kind=pk"), "news");
+  assert.equal(activeMobileTab("/skills/pelican-bicycle-benchmark"), "news");
+  assert.equal(activeMobileTab("/tools/skills"), "tools");
+  assert.equal(activeMobileTab("/tools", "category=skills"), "tools");
+  assert.equal(activeMobileTab("/tools/chatgpt"), "tools");
 
   assert.equal(activeMobileTab("/tools"), "tools");
   assert.equal(activeMobileTab("/tools/2fa"), "tools");
@@ -60,7 +65,7 @@ test("activeMobileTab maps routes accurately including tools hub and standalone 
   assert.equal(activeMobileTab("/guides"), "tools");
   assert.equal(activeMobileTab("/guides/buying-checklist"), "tools");
   assert.equal(activeMobileTab("/methodology"), "tools");
-  assert.equal(activeMobileTab("/articles"), "tools");
+  assert.equal(activeMobileTab("/articles"), "news");
   assert.equal(activeMobileTab("/advertise"), "tools");
 
   assert.equal(activeMobileTab("/account"), "account");
@@ -71,6 +76,14 @@ test("activeMobileTab maps routes accurately including tools hub and standalone 
   assert.equal(activeMobileTab("/shops/submit"), null);
 });
 
+test("the quote directory uses a price-tag mark in both desktop and mobile navigation", () => {
+  const directory = readFileSync(path.join(WEB_ROOT, "components", "directory-header.tsx"), "utf8");
+  const mobile = readFileSync(path.join(WEB_ROOT, "components", "mobile-tab-bar.tsx"), "utf8");
+  assert.match(directory, /import \{[^}]*\bTag\b[^}]*\} from "@phosphor-icons\/react"/s);
+  assert.match(directory, /href: PRODUCTS_PATH, label: "报价目录", icon: Tag/);
+  assert.match(mobile, /quotes: Tag/);
+});
+
 test("MobileTabBarContent renders exact labels, active aria-current and auth dot", () => {
   const guestHtml = renderToStaticMarkup(
     createElement(MobileTabBarContent, {
@@ -79,7 +92,7 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
       pathnameOverride: "/products/chatgpt-pro-100",
     })
   );
-  for (const label of ["首页", "中转站", "实验室", "工具", "我的"]) {
+  for (const label of ["首页", "中转站", "AI 工具", "AI 资讯", "我的"]) {
     assert.match(guestHtml, new RegExp(label));
   }
   assert.doesNotMatch(guestHtml, /aria-current="page"|href="\/products"/);

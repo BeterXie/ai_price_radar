@@ -1011,6 +1011,7 @@ class CommunitySkillSummaryOut(BaseModel):
     slug: str
     kind: str
     title: str
+    cover_url: str = ""
     subtitle: str = ""
     summary: str = ""
     author_name: str = ""

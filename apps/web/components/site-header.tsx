@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { User } from "@phosphor-icons/react";
 import { fetchAuthMe, AUTH_CHANGE_EVENT } from "@/lib/auth-client";
 import type { AuthSessionState } from "@/lib/types";
@@ -13,10 +13,14 @@ import { BRAND, IS_PRIMARY_SITE } from "@/lib/brands";
 import { BrandHeader } from "@/components/brand-header";
 import { DirectoryHeader } from "@/components/directory-header";
 import { MobileTabBar } from "@/components/mobile-tab-bar";
+import { SkillNavigation } from "@/components/skills/skill-navigation";
+import { SKILLS_PATH } from "@/lib/mobile-tabbar";
 import { migrateAnonymousWatchlistToCloud } from "@/components/watch-button";
 
-export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }: { advertiseEnabled?: boolean; relayHubEnabled?: boolean }) {
+export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true, children }: { advertiseEnabled?: boolean; relayHubEnabled?: boolean; children?: ReactNode }) {
   const pathname = usePathname();
+  const [skillPath, setSkillPath] = useState<string | null>(null);
+  const pathnameOverride = skillPath && skillPath === pathname ? SKILLS_PATH : undefined;
   const [session, setSession] = useState<AuthSessionState | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
 
@@ -84,17 +88,18 @@ export function SiteHeader({ advertiseEnabled = false, relayHubEnabled = true }:
   const login = <LoginModal isOpen={showLoginModal} onClose={() => setShowLoginModal(false)} onSuccess={handleLoginSuccess} />;
   const props = { relayHubEnabled, advertiseEnabled, account };
 
-  if (!IS_PRIMARY_SITE) return <BrandHeader {...props}>{login}</BrandHeader>;
+  if (!IS_PRIMARY_SITE) return <><BrandHeader {...props}>{login}</BrandHeader>{children}</>;
 
   return (
     <>
-      <DirectoryHeader {...props} logo={
+      <DirectoryHeader {...props} pathnameOverride={pathnameOverride} logo={
         <Link href="/" className="directory-logo" aria-label={BRAND.name + " 首页"}>
           <Image src="/brand/logo-icon.png" alt="" width={34} height={34} priority unoptimized />
           <span>{BRAND.wordmark}</span>
         </Link>
       }>{login}</DirectoryHeader>
-      <MobileTabBar relayHubEnabled={relayHubEnabled} authenticated={isAuthenticated} />
+      <MobileTabBar relayHubEnabled={relayHubEnabled} authenticated={isAuthenticated} pathnameOverride={pathnameOverride} />
+      <SkillNavigation.Provider value={setSkillPath}>{children}</SkillNavigation.Provider>
     </>
   );
 }

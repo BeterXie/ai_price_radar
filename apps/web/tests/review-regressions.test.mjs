@@ -36,7 +36,7 @@ test("report, demo, skill pagination, and OG routes keep their review protection
   const [report, demo, skills, ogImage, catalog, login, coupon, markdown] = await Promise.all([
     readFile(new URL("../components/report-form.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/skills/demo-iframe.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/skills/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/skills/content-index.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/products/[slug]/opengraph-image.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/product-catalog-page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/login-modal.tsx", import.meta.url), "utf8"),

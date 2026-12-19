@@ -21,8 +21,12 @@ import { DemoIframe } from "@/components/skills/demo-iframe";
 import { safeExternalHttpsUrl, safeInternalDemoPath } from "@/lib/safe-url";
 import { SharePageButton } from "@/components/share-page-button";
 import { SkillKind } from "./skill-kind";
+import { contentParent } from "@/lib/skill-kinds";
+import { useSkillNavigation } from "./skill-navigation";
 
 export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
+  useSkillNavigation(skill.kind, skill.slug);
+  const parent = contentParent(skill.kind);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const viewedSlug = useRef("");
@@ -65,11 +69,11 @@ export function SkillDetailView({ skill }: { skill: CommunitySkillDetail }) {
       <div className="skill-detail-toolbar">
         {/* Keep the escape route independent of a stalled client navigation. */}
         <a
-          href="/skills"
+          href={parent.path}
           className="inline-flex items-center gap-1.5 font-medium text-[color:var(--muted)] transition hover:text-[color:var(--foreground)]"
         >
           <ArrowLeft size={14} />
-          <span>返回技能与实验室</span>
+          <span>返回{parent.name}</span>
         </a>
 
         <SharePageButton path={`/skills/${encodeURIComponent(skill.slug)}`} />

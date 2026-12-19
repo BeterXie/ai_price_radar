@@ -516,6 +516,7 @@ export type RelatedProductSummary = {
 export type CommunitySkillSummary = {
   id: number;
   slug: string;
+  cover_url?: string;
   kind: "benchmark" | "skill" | "article" | string;
   title: string;
   subtitle: string;

@@ -87,8 +87,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <AnalyticsPageBoundary>
           <a href="#page-content" className="skip-link">跳到主要内容</a>
           <SiteNoticePrompt notice={meta?.site_notice} />
-          <SiteHeader advertiseEnabled={advertiseEnabled} relayHubEnabled={relayHubEnabled} />
-          <div id="page-content" tabIndex={-1}>{children}</div>
+          <SiteHeader advertiseEnabled={advertiseEnabled} relayHubEnabled={relayHubEnabled}>
+            <div id="page-content" tabIndex={-1}>{children}</div>
+          </SiteHeader>
           <BackToTop />
           <SiteFooter advertiseEnabled={advertiseEnabled} />
           <ShopRiskModalHost />

@@ -106,8 +106,9 @@ export default async function HomePage() {
       <nav className="home-resources shell" aria-label="更多工具与指南">
         {[
           { href: "/compare", title: "AI 模型与订阅对比" },
-          { href: "/skills", title: "技能与实验室" },
-          { href: "/skills/pelican-bicycle-benchmark", title: "模型评测" },
+          { href: "/tools", title: "AI 工具" },
+          { href: "/tools?category=skills", title: "Skills 技能库" },
+          { href: "/skills", title: "AI 资讯与教程" },
           { href: "/guides/buying-checklist", title: "购买前检查" },
           { href: "/methodology", title: "数据方法" },
         ].map(({ href, title }) => (
