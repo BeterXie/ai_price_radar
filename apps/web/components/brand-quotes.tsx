@@ -345,5 +345,10 @@ export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filt
   } else {
     body = <div className="quote-directory">{quotes.map((quote) => <article className="quote-directory-entry" key={quote.offer.id}><div className="quote-directory-product"><PlatformIcon platform={quoteBrand(quote.slug)} size={26} />{identity(quote)}</div><div className="quote-directory-meta">{shop(quote)}{stock(quote)}{heat(quote)}{updated(quote)}</div><aside>{price(quote)}{purchase(quote)}{more(quote)}</aside></article>)}</div>;
   }
-  return <div className={`brand-quotes brand-quotes-${SITE_ID}`}><p className={SITE_ID === "pricememo" ? "sr-only" : "quote-data-note"}>价格与库存对应展示店铺。热度按{grouped ? "每组同款商品" : "每条店铺报价"}统计近 7 天原站访问次数，非销量。</p>{!isMarketTable && !(selected && contextAds?.detail) && contextAds?.feed && <SponsorGroup items={contextAds.feed} className="context-sponsor-feed" variant="inline" />}{body}{footer}{selected && <QuoteDetails quote={selected.quote} view={selected.view} snapshotId={snapshotId} filterQuery={filterQuery} sponsor={contextAds?.detail || (isMarketTable ? contextAds?.feed : undefined)} onClose={() => setSelected(null)} />}</div>;
+  return <div className={`brand-quotes brand-quotes-${SITE_ID}`}>
+    <p className={isPrimaryMarket ? "sr-only" : "quote-data-note"}>价格与库存对应展示店铺。热度按{grouped ? "每组同款商品" : "每条店铺报价"}统计近 7 天原站访问次数，非销量。</p>
+    {!isMarketTable && !(selected && contextAds?.detail) && contextAds?.feed && <SponsorGroup items={contextAds.feed} className="context-sponsor-feed" variant="inline" />}
+    {body}{footer}
+    {selected && <QuoteDetails quote={selected.quote} view={selected.view} snapshotId={snapshotId} filterQuery={filterQuery} sponsor={contextAds?.detail} onClose={() => setSelected(null)} />}
+  </div>;
 }
