@@ -229,6 +229,13 @@
 .ai-guide-body aside p { border-top: 1px solid var(--line); padding-top: 18px; }
 .ai-guide-body aside > a:last-child { padding: 0; gap: 5px; justify-content: start; }
 .ai-guide-body aside > a:last-child svg { margin-left: 0; color: inherit; }
+@media (max-width: 700px) {
+  .ai-embedded-skills { display: block !important; }
+  .ai-embedded-skills .skills-toolbar { display: flex; justify-content: end; }
+  .ai-embedded-skills .skills-results { display: flex; grid-row: auto; }
+  .ai-embedded-skills .skill-collection { display: grid; grid-column: auto; }
+  .ai-embedded-skills .directory-pagination { display: flex; }
+}
 @media (max-width: 760px) {
   .ai-guide { padding-top: 8px; width: calc(100% - 32px); }
   .ai-guide-heading { gap: 14px; padding-block: 20px 14px; }

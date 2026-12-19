@@ -10,7 +10,7 @@ import {
 import { ToolMark } from "./tool-mark";
 import { skillsDirectoryHref, TOOLS_PATH } from "@/lib/mobile-tabbar";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
-import { AI_TOOLS, matchesTool, TOOL_CATEGORIES, toolDirectoryHref, toolPath, type AiTool, type ToolScope } from "@/lib/ai-tools";
+import { AI_TOOLS, matchesTool, normalizeToolScope, TOOL_CATEGORIES, toolDirectoryHref, toolPath, type AiTool, type ToolScope } from "@/lib/ai-tools";
 import { brandCatalogPath } from "@/lib/catalog";
 import { TOOL_SHORTCUTS } from "@/lib/tool-shortcuts";
 
@@ -45,16 +45,21 @@ function ToolCard({ tool, saved, onSave }: { tool: AiTool; saved: boolean; onSav
 export function AiToolDirectory({ children, skillsContent, initialScope = "tools", initialQuery = "" }: {
   children: ReactNode;
   skillsContent?: ReactNode;
-  initialScope?: ToolScope | "skills";
+  initialScope?: ToolScope | "tools" | "skills";
   initialQuery?: string;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
-  const [scope, setScope] = useState<ToolScope>(initialScope === "skills" ? "Skills 技能库" : initialScope);
+  const [scope, setScope] = useState<ToolScope>(normalizeToolScope(initialScope));
   const [saved, setSaved] = useState<string[]>([]);
   const [storageFailed, setStorageFailed] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const more = useRef<HTMLDetailsElement>(null);
+  const syncedScope = normalizeToolScope(initialScope);
+  useEffect(() => {
+    setScope(syncedScope);
+    setQuery(initialQuery);
+  }, [syncedScope, initialQuery]);
   function selectScope(next: ToolScope) {
     setScope(next);
     router.push(toolDirectoryHref(next, query, window.location.search), { scroll: false });
@@ -108,12 +113,15 @@ export function AiToolDirectory({ children, skillsContent, initialScope = "tools
     ? TOOL_CATEGORIES.map(name => ({ name, entries: results.filter(tool => tool.category === name) }))
     : [{ name: scope === "全部" ? "搜索结果" : scope, entries: results }];
   const noSaved = scope === "我的收藏" && !saved.length;
+  const viewingSkills = scope === "Skills 技能库";
+  const showEmpty = results.length === 0 && (!term || shortcuts.length === 0 || scope !== "全部");
+  const showShortcutsOnly = results.length === 0 && Boolean(term) && shortcuts.length > 0 && scope === "全部";
 
   return <>
     <header className="page-hero ai-tools-heading">
       <div>
         <h1 className="page-title">AI 工具</h1>
-        <span>{AI_TOOLS.length} 款工具</span>
+        <span>{scope === "Skills 技能库" ? "社区 Skills" : AI_TOOLS.length + " 款工具"}</span>
       </div>
       <form className="ai-search" role="search" aria-label="工具与技能搜索" onSubmit={submitSearch}>
         <MagnifyingGlass size={21} aria-hidden />
@@ -169,11 +177,10 @@ export function AiToolDirectory({ children, skillsContent, initialScope = "tools
       </div>
     </div>
 
-    {scope === "Skills 技能库" ? (
-      <div className="ai-skill-results">
-        {skillsContent ?? <p role="status">正在读取技能库…</p>}
-      </div>
-    ) : <div className="ai-sections">
+    {viewingSkills && <div className="ai-skill-results">
+      {skillsContent ?? <p role="status">正在读取技能库…</p>}
+    </div>}
+    {!viewingSkills && <div className="ai-sections">
       <span className="sr-only" role="status">{scope}，找到 {results.length} 款 AI 工具{term && shortcuts.length ? "，另有 " + shortcuts.length + " 个站内工具" : ""}</span>
       {storageFailed && <p role="status">浏览器无法保存收藏，此次更改只在当前页面生效。</p>}
       {results.length > 0 && sections.map(({ name, entries }) => (
@@ -189,15 +196,16 @@ export function AiToolDirectory({ children, skillsContent, initialScope = "tools
           </div>
         </section>
       ))}
-      {results.length === 0 && (!term || shortcuts.length === 0 || scope !== "全部") && (
+      {showEmpty && (
         <div className="ai-empty">
-          {noSaved ? <BookmarkSimple size={32} aria-hidden /> : <MagnifyingGlass size={32} aria-hidden />}
+          {noSaved && <BookmarkSimple size={32} aria-hidden />}
+          {!noSaved && <MagnifyingGlass size={32} aria-hidden />}
           <h2>{noSaved ? "还没有收藏工具" : "没找到匹配的工具"}</h2>
           <p>{noSaved ? "点击工具右上角的书签，即可在这里找到它。" : "试试其他关键词，或返回全部工具。"}</p>
           <button type="button" onClick={reset}>查看全部工具</button>
         </div>
       )}
-      {results.length === 0 && Boolean(term) && shortcuts.length > 0 && scope === "全部" &&
+      {showShortcutsOnly &&
         <button type="button" className="ai-reset" onClick={reset}>查看全部工具</button>}
     </div>}
   </>;

@@ -33,17 +33,20 @@ import {
 import { REPORTS_PATH } from "@/lib/weekly-report";
 import { getShellMeta } from "@/lib/site-shell";
 import { ContentIndex, type ContentParams } from "@/components/skills/content-index";
-import { toolScopeFromFilter, type ToolScope } from "@/lib/ai-tools";
+import { normalizeToolScope, toolScopeFromFilter } from "@/lib/ai-tools";
 import { AiToolDirectory } from "./ai-tool-directory";
 import "./tools.css";
 
 type SearchParams = Promise<ContentParams>;
 export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
-  const skills = (await searchParams).category === "skills";
+  const params = await searchParams;
+  const skills = Array.isArray(params.category) ? params.category.at(-1) === "skills" : params.category === "skills";
+  const hasExtraFilters = Object.keys(params).some(key => key !== "category");
   if (IS_PRIMARY_SITE && skills) return {
     title: "Skills 技能库｜AI 工具",
     description: "在 AI 工具分类中浏览社区 Skills，按关键词查找安装方式、适用模型和使用示例。",
     alternates: { canonical: SKILLS_CATEGORY_HREF },
+    robots: { index: !hasExtraFilters, follow: true },
   };
   return {
     title: IS_PRIMARY_SITE ? "AI 工具导航与订阅比价" : "实用工具与指南",
@@ -51,6 +54,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
       ? "按用途查找 AI 对话、编程、图像、影音、写作和研究工具，直达官网或对比订阅报价。另有 2FA 验证器、订阅与 API 成本计算器、模型对比和价格周报。"
       : "一站式聚合在线 2FA 验证器、订阅 vs API 月费计算器、AI 模型对比、降价榜、Team 车提醒、每周价格周报与购买避坑指南。",
     alternates: { canonical: TOOLS_PATH },
+    robots: { index: Object.keys(params).length === 0, follow: true },
   };
 }
 
@@ -71,16 +75,19 @@ export default async function ToolsHubPage({ searchParams }: { searchParams: Sea
   const params = await searchParams;
   const meta = await getShellMeta().catch(() => null);
   const advertiseEnabled = Boolean(meta?.advertise_enabled);
-  const isSkills = IS_PRIMARY_SITE && params.category === "skills";
-  const query = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
-  const initialScope: ToolScope | "skills" = isSkills
-    ? "skills"
-    : toolScopeFromFilter(typeof params.filter === "string" ? params.filter : undefined);
+  const param = (value: string | string[] | undefined) => Array.isArray(value) ? value.at(-1) || "" : value || "";
+  const isSkills = IS_PRIMARY_SITE && param(params.category) === "skills";
+  const query = param(params.q).trim().slice(0, 100);
+  const initialScope = normalizeToolScope(isSkills ? "skills" : toolScopeFromFilter(param(params.filter) || undefined));
   const skillsParams: ContentParams = {};
   for (const key of ["q", "tag", "model", "page", "view"] as const) {
-    if (typeof params[key] === "string") skillsParams[key] = params[key];
+    const raw = params[key];
+    const value = Array.isArray(raw) ? raw.at(-1) : raw;
+    if (typeof value === "string") skillsParams[key] = value;
   }
-  const finalSkillsContent = isSkills ? <ContentIndex params={skillsParams} skills embedded /> : undefined;
+  const finalSkillsContent = isSkills
+    ? <ContentIndex params={skillsParams} skills embedded />
+    : undefined;
 
   const sections: ToolSection[] = [
     {
@@ -182,7 +189,7 @@ export default async function ToolsHubPage({ searchParams }: { searchParams: Sea
     return (
       <main id="main-content" className="shell tools-page">
         <GuideJsonLd data={breadcrumbJsonLd([{ name: "首页", path: "/" }, { name: "AI 工具", path: TOOLS_PATH }])} />
-        <AiToolDirectory key={String(initialScope) + ":" + query}
+        <AiToolDirectory
           initialScope={initialScope} initialQuery={query} skillsContent={finalSkillsContent}>
           {sections.filter(section => section.id !== "utilities").map(section => (
             <section key={section.id} aria-label={section.heading}>

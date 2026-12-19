@@ -65,12 +65,16 @@ export default async function SkillDetailPage({ params }: Props) {
     notFound();
   }
 
+  const ancestors = [{ name: "首页", path: "/" }];
+  if (skill.kind === "skill") ancestors.push({ name: "AI 工具", path: "/tools" });
+  if (skill.kind === "benchmark" || skill.kind === "pk") {
+    ancestors.push({ name: "AI 资讯与教程", path: "/skills" });
+  }
+  ancestors.push(contentParent(skill.kind));
+
   return <>
     <JsonLd data={[skillJsonLd(skill), breadcrumbJsonLd([
-      { name: "首页", path: "/" },
-      ...(skill.kind === "skill" ? [{ name: "AI 工具", path: "/tools" }]
-        : skill.kind === "article" ? [] : [{ name: "AI 资讯与教程", path: "/skills" }]),
-      contentParent(skill.kind),
+      ...ancestors,
       { name: skill.title, path: `/skills/${skill.slug}` },
     ])]} />
     <SkillDetailView skill={skill} />

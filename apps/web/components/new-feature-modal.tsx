@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { ArrowRight, Flask, Sparkle, X } from "@phosphor-icons/react";
 import { releaseGlobalOverlay, tryAcquireGlobalOverlay } from "@/lib/global-overlay";
 import { SKILLS_CATEGORY_HREF } from "@/lib/mobile-tabbar";
-import { SKILLS_CATEGORY_HREF } from "@/lib/mobile-tabbar";
 
 const FEATURE_STORAGE_KEY = "apr:feature_notice:skills_benchmark_v3753";
 const OVERLAY_OWNER = "feature-notice";

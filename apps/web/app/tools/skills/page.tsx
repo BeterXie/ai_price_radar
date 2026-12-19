@@ -20,7 +20,8 @@ export default async function SkillsPage({ searchParams }: Props) {
   const params = await searchParams;
   const target = new URLSearchParams({ category: "skills" });
   for (const key of ["q", "tag", "model", "page", "view"]) {
-    const value = params[key];
+    const raw = params[key];
+    const value = Array.isArray(raw) ? raw.at(-1) : raw;
     if (typeof value === "string") target.set(key, value);
   }
   redirect(target.size === 1 ? SKILLS_CATEGORY_HREF : TOOLS_PATH + "?" + target);

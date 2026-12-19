@@ -5,6 +5,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { activeMobileTab, getMobileTabs } from "../lib/mobile-tabbar.ts";
+import { toolDirectoryHref, toolScopeFromFilter } from "../lib/ai-tools.ts";
 import { MobileTabBarContent } from "../components/mobile-tab-bar.tsx";
 import { formatAccountMigrationNotice, nextAccountMigrationNotice } from "../components/account-client.tsx";
 
@@ -28,6 +29,20 @@ test("getMobileTabs exposes 5 App tabs when relay hub is enabled and degrades cl
     withoutRelay.map((tab) => tab.id),
     ["quotes", "tools", "news", "account"]
   );
+});
+
+test("AI tool category filters round-trip through the directory URL", () => {
+  const quote = new URL(toolDirectoryHref("可查报价", " ChatGPT "), "https://ai.pricememo.cn");
+  assert.deepEqual(Object.fromEntries(quote.searchParams), { filter: "可查报价", q: "ChatGPT" });
+  assert.equal(toolScopeFromFilter(quote.searchParams.get("filter")), "可查报价");
+  assert.equal(toolScopeFromFilter("未知分类"), "全部");
+  assert.equal(new URL(toolDirectoryHref("全部"), "https://ai.pricememo.cn").pathname, "/tools");
+});
+
+test("Skills is one AI tool category and keeps tags, models, card view and query in place", () => {
+  const href = toolDirectoryHref("Skills 技能库", " browser ", "category=skills&tag=agent&model=Claude&page=7&view=card");
+  assert.equal(href, "/tools?category=skills&tag=agent&model=Claude&view=card&q=browser");
+  assert.equal(toolDirectoryHref("Skills 技能库", "", "category=skills&q=browser"), "/tools?category=skills");
 });
 
 test("activeMobileTab maps routes accurately including tools hub and standalone routes", () => {

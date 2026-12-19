@@ -7,6 +7,12 @@ export const TOOL_FILTERS = ["可查报价", "我的收藏", ...TOOL_CATEGORIES]
 export type ToolFilter = "全部" | (typeof TOOL_FILTERS)[number];
 export type ToolScope = ToolFilter | "Skills 技能库";
 
+export function normalizeToolScope(value: ToolScope | "skills" | "tools"): ToolScope {
+  if (value === "skills") return "Skills 技能库";
+  if (value === "tools") return "全部";
+  return value;
+}
+
 export type AiTool = {
   id: string;
   name: string;

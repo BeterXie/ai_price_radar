@@ -1,23 +1,30 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { BRANDS } from "@/lib/brands";
 import { safeExternalHttpsUrl } from "@/lib/safe-url";
 import type { CommunitySkillSummary } from "@/lib/types";
+
+const SHARED_ARTICLE_MEDIA_ORIGIN = BRANDS.pricememo.url;
+
+function coverTopic(kind: string, slug: string) {
+  if (kind === "pk") return "comparison";
+  if (kind === "benchmark") return "benchmark";
+  if (slug.includes("muse")) return "muse";
+  if (/(?:guide|tutorial|codex)/.test(slug)) return "guide";
+  return "news";
+}
 
 export function coverSource(skill: Pick<CommunitySkillSummary, "cover_url" | "kind" | "slug">) {
   const url = skill.cover_url || "";
   const source = /^\/article-media\/[\w-]+\.(?:webp|png|jpe?g|avif)$/i.test(url) ? url : safeExternalHttpsUrl(url);
-  const topic = skill.kind === "pk" ? "comparison"
-    : skill.kind === "benchmark" ? "benchmark"
-    : skill.slug.includes("muse") ? "muse"
-    : /(?:guide|tutorial|codex)/.test(skill.slug) ? "guide" : "news";
-  return { source, fallback: "/covers/" + topic + ".svg" };
+  return { source, fallback: "/covers/" + coverTopic(skill.kind, skill.slug) + ".svg" };
 }
 
 export function renderCoverSource(source: string | null, fallback: string, failedSource: string | null, remoteFailedSource: string | null) {
   if (!source || failedSource !== source) return source || fallback;
   const publicAsset = /^\/article-media\/[\w-]+\.(?:webp|png|jpe?g|avif)$/i.test(source);
-  if (publicAsset && remoteFailedSource !== source) return "https://ai.pricememo.cn" + source;
+  if (publicAsset && remoteFailedSource !== source) return SHARED_ARTICLE_MEDIA_ORIGIN + source;
   return fallback;
 }
 
