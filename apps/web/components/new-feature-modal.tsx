@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Flask, Sparkle, X } from "@phosphor-icons/react";
 import { releaseGlobalOverlay, tryAcquireGlobalOverlay } from "@/lib/global-overlay";
+import { SKILLS_CATEGORY_HREF } from "@/lib/mobile-tabbar";
 
 const FEATURE_STORAGE_KEY = "apr:feature_notice:skills_benchmark_v3753";
 const OVERLAY_OWNER = "feature-notice";
@@ -33,7 +34,7 @@ export function NewFeatureModal() {
       // If already dismissed, never show again
       if (localStorage.getItem(FEATURE_STORAGE_KEY)) return;
       // Don't show if user is already browsing the skills section or admin
-      if (pathname.startsWith("/skills") || pathname.startsWith("/admin")) {
+      if (pathname.startsWith("/skills") || pathname.startsWith("/tools") || pathname.startsWith("/admin")) {
         setIsOpen(false);
         releaseGlobalOverlay(OVERLAY_OWNER);
         return;
@@ -134,7 +135,7 @@ export function NewFeatureModal() {
       >
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-[color:var(--muted)]">
-            <Flask size={19} aria-hidden />技能与实验室
+            <Flask size={19} aria-hidden />AI 资讯与教程
           </span>
           <button type="button" onClick={handleDismiss} aria-label="关闭更新提示">
             <X size={19} aria-hidden />
@@ -155,7 +156,7 @@ export function NewFeatureModal() {
           <Link href="/skills/pelican-bicycle-benchmark" onClick={handleDismiss} className="button-primary">
             查看模型对比 <ArrowRight size={16} aria-hidden />
           </Link>
-          <Link href="/skills?kind=skill" onClick={handleDismiss} className="button-secondary">浏览开源技能</Link>
+          <Link href={SKILLS_CATEGORY_HREF} onClick={handleDismiss} className="button-secondary">浏览开源技能</Link>
           <button type="button" onClick={handleDismiss} className="text-sm text-[color:var(--muted)]">关闭提示</button>
         </div>
       </div>

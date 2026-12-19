@@ -7,11 +7,13 @@ import { CaretRight, Check, Copy, PushPin, Star } from "@phosphor-icons/react";
 import type { CommunitySkillSummary } from "@/lib/types";
 import { recordSkillCopy } from "@/lib/skill-events";
 import { SkillKind } from "./skill-kind";
+import { ContentCover } from "./content-cover";
 
 export function SkillCard({ skill, view = "card", model = "", tag = "" }: { skill: CommunitySkillSummary; view?: "card" | "list"; model?: string; tag?: string }) {
   const router = useRouter();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const isList = view === "list";
+  const illustrated = skill.kind !== "skill";
   const href = `/skills/${encodeURIComponent(skill.slug)}`;
 
   const copyPayload = skill.install_command || skill.prompt_template;
@@ -58,7 +60,8 @@ export function SkillCard({ skill, view = "card", model = "", tag = "" }: { skil
   };
 
   return (
-    <article onClick={handleCardClick} className="skill-entry">
+    <article onClick={handleCardClick} className={illustrated ? "skill-entry news-entry" : "skill-entry"}>
+      {illustrated && <ContentCover skill={skill} />}
       <div className="skill-entry-content">
         <div className="skill-entry-info">
           <SkillKind kind={skill.kind} />
@@ -71,9 +74,13 @@ export function SkillCard({ skill, view = "card", model = "", tag = "" }: { skil
             </span>
           )}
         </div>
-        <h3><Link href={href}>{skill.title}</Link></h3>
-        {skill.subtitle && <p className="skill-excerpt">{skill.subtitle}</p>}
-        {skill.summary && skill.summary !== skill.subtitle && <p className="skill-excerpt">{skill.summary}</p>}
+        <h3><Link href={href} prefetch={false}>{skill.title}</Link></h3>
+        {illustrated ? (
+          (skill.summary || skill.subtitle) && <p className="skill-excerpt">{skill.summary || skill.subtitle}</p>
+        ) : <>
+          {skill.subtitle && <p className="skill-excerpt">{skill.subtitle}</p>}
+          {skill.summary && skill.summary !== skill.subtitle && <p className="skill-excerpt">{skill.summary}</p>}
+        </>}
         {Boolean(models.length || tags.length) && (
           <div className="skill-topics">
             {models.map(value => <span key={value}>{value}</span>)}
@@ -89,7 +96,7 @@ export function SkillCard({ skill, view = "card", model = "", tag = "" }: { skil
             <span aria-live="polite">{copyLabels[copyState]}</span>
           </button>
         )}
-        <Link href={href} aria-label={`查看详情 · ${skill.title}`}>详情<CaretRight size={13} weight="bold" aria-hidden /></Link>
+        <Link href={href} prefetch={false} aria-label={`查看详情 · ${skill.title}`}>详情<CaretRight size={13} weight="bold" aria-hidden /></Link>
       </div>
     </article>
   );

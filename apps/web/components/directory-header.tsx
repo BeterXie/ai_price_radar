@@ -4,18 +4,18 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowsDownUp, Bell, BookOpen, CaretDown, ChartLineDown, ChartBar,
-  Flask, GithubLogo, House, List, Plugs, Star, Storefront, Toolbox, X,
+  Bell, BookOpen, CaretDown, ChartLineDown, ChartBar,
+  GithubLogo, House, List, Newspaper, Plugs, Sparkle, Star, Storefront, Tag, X,
 } from "@phosphor-icons/react";
 import { alertView } from "@/lib/alert-report";
 import { GITHUB_REPOSITORY_URL } from "@/lib/community";
-import { COST_CALCULATOR_PATH } from "@/lib/cost-calculator";
-import { RELAYS_PATH, SHOP_SUBMIT_PATH, SKILLS_PATH, TOTP_TOOL_PATH } from "@/lib/mobile-tabbar";
+import { ARTICLES_PATH, COMPARE_PATH, NEWS_PATH, RELAYS_PATH, SHOP_SUBMIT_PATH, TOOLS_PATH } from "@/lib/mobile-tabbar";
 import { PRODUCTS_PATH } from "@/lib/catalog";
 import { REPORTS_PATH } from "@/lib/weekly-report";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type HeaderProps = {
+  pathnameOverride?: string;
   logo: ReactNode;
   account: ReactNode;
   relayHubEnabled: boolean;
@@ -34,8 +34,9 @@ function DirectoryHeaderQuery(props: HeaderProps) {
   return <DirectoryHeaderContent {...props} queryString={query.toString()} />;
 }
 
-function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabled, children, queryString }: HeaderProps & { queryString: string }) {
-  const pathname = usePathname();
+function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabled, children, queryString, pathnameOverride }: HeaderProps & { queryString: string }) {
+  const route = usePathname();
+  const pathname = pathnameOverride ?? route;
   const query = new URLSearchParams(queryString);
   const menu = useRef<HTMLDetailsElement>(null);
   const more = useRef<HTMLDetailsElement>(null);
@@ -67,36 +68,32 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
   if (pathname === "/alerts") current = `/alerts?view=${alertView(query.get("view"))}`;
   else if (pathname === "/products" && (query.get("brand") || query.get("platform")) === "中转站") current = "/relays";
   else if (pathname.startsWith("/brands/") || pathname.startsWith("/offers/")) current = "/products";
+  else if (pathname === ARTICLES_PATH || pathname.startsWith(ARTICLES_PATH + "/")) current = NEWS_PATH;
+  else if (pathname === COMPARE_PATH || pathname.startsWith(COMPARE_PATH + "/")) current = TOOLS_PATH;
 
   const mainLinks = [
     { href: "/", label: "首页", icon: House },
-    { href: PRODUCTS_PATH, label: "报价目录", icon: ArrowsDownUp },
+    { href: PRODUCTS_PATH, label: "报价目录", icon: Tag },
     ...(relayHubEnabled ? [{ href: RELAYS_PATH, label: "中转站", icon: Plugs }] : []),
-    { href: "/watchlist", label: "关注清单", icon: Star },
+    { href: TOOLS_PATH, label: "AI 工具", icon: Sparkle },
+    { href: NEWS_PATH, label: "AI 资讯与教程", icon: Newspaper },
   ];
+  const watchlist = { href: "/watchlist", label: "关注清单", icon: Star };
   const alertLinks = [
     { href: "/alerts?view=drops", label: "降价榜", icon: ChartLineDown },
     { href: "/alerts?view=team", label: "Team 车提醒", icon: Bell },
     { href: REPORTS_PATH, label: "价格周报", icon: ChartBar },
   ];
-  const exploreLinks = [
-    { href: SKILLS_PATH, label: "技能与实验室", icon: Flask },
-    { href: "/tools", label: "实用工具", icon: Toolbox },
-  ];
   const utilityLinks = [
-    { href: TOTP_TOOL_PATH, label: "2FA 验证器" },
-    { href: "/compare", label: "模型对比" },
-    { href: COST_CALCULATOR_PATH, label: "订阅 vs API 计算器" },
     { href: "/guides", label: "购买指南" },
     { href: "/methodology", label: "数据方法" },
     ...(advertiseEnabled ? [{ href: "/advertise", label: "商务合作" }] : []),
   ];
-  const hasUtilityPage = utilityLinks.some(({ href }) => current === href || current.startsWith(href + "/"));
-  const isCurrent = (href: string) => current === href || ((href !== "/tools" || !hasUtilityPage) && current.startsWith(href + "/"));
+  const isCurrent = (href: string) => current === href || current.startsWith(href + "/");
   const inGuides = utilityLinks.some(({ href }) => isCurrent(href));
   useEffect(() => { if (inGuides) setGuidesOpen(true); }, [inGuides]);
   function navLink({ href, label, icon: Icon }: typeof mainLinks[number]) {
-    return <Link key={href} href={href} prefetch={false} aria-current={isCurrent(href) ? "page" : undefined}>
+    return <Link key={href} href={href} prefetch={false} onClick={closeMenu} aria-current={isCurrent(href) ? "page" : undefined}>
       <Icon size={20} weight={isCurrent(href) ? "fill" : "regular"} aria-hidden="true" /><span>{label}</span>
     </Link>;
   }
@@ -108,7 +105,7 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
 
   const homeNavigation = isHome && (
     <nav className="home-navigation" aria-label="主要导航">
-      {[...mainLinks, ...exploreLinks].map(({ href, label }) => (
+      {[...mainLinks, watchlist].map(({ href, label }) => (
         <Link key={href} href={href} prefetch={false} aria-current={isCurrent(href) ? "page" : undefined}>{label}</Link>
       ))}
       <details ref={more} className="home-more" onKeyDown={event => {
@@ -120,11 +117,11 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
         <summary>更多<CaretDown size={14} aria-hidden="true" /></summary>
         <div className="home-more-panel" onClick={closeMenu}>
           <div>
-            <span className="directory-group-title">价格动态</span>
+            <span className="directory-group-title">价格追踪</span>
             {alertLinks.map(navLink)}
           </div>
           <div>
-            <span className="directory-group-title">指南与工具</span>
+            <span className="directory-group-title">指南与更多</span>
             {utilityLinks.map(({ href, label }) => (
               <Link key={href} href={href} prefetch={false}>{label}</Link>
             ))}
@@ -135,15 +132,15 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
   );
 
   const navigation = <>
-    <nav className="directory-main-links" aria-label="主要导航" onClick={closeMenu}>{mainLinks.map(navLink)}</nav>
-    <nav aria-label="价格动态" onClick={closeMenu}>
-      <span className="directory-group-title">价格动态</span>
+    <nav className="directory-main-links" aria-label="主要导航">
+      {mainLinks.map(navLink)}
+    </nav>
+    <nav aria-label="价格追踪">
+      <span className="directory-group-title">价格追踪</span>
+      {navLink(watchlist)}
       {alertLinks.map(navLink)}
     </nav>
-    <nav aria-label="探索" onClick={closeMenu}>
-      <span className="directory-group-title">探索</span>
-      {exploreLinks.map(navLink)}
-    </nav>
+    <span className="directory-group-title directory-guide-title">资源</span>
     <details className="directory-guides" open={guidesOpen}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !guidesOpen) return;
@@ -155,7 +152,7 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
         event.preventDefault();
         setGuidesOpen((open) => !open);
       }}><BookOpen size={20} aria-hidden="true" />指南与更多<CaretDown size={14} aria-hidden="true" /></summary>
-      <nav aria-label="指南与工具" onClick={closeMenu}>
+      <nav aria-label="指南与更多" onClick={closeMenu}>
         {utilityLinks.map(({ href, label }) => (
           <Link key={href} href={href} prefetch={false} aria-current={isCurrent(href) ? "page" : undefined}>{label}</Link>
         ))}

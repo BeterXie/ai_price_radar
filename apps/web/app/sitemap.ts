@@ -7,7 +7,8 @@ import { isIndexableSourceProduct } from "@/lib/seo-text";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { getArticles } from "@/lib/site-content";
 import { BRAND_TABS, brandCatalogPath } from "@/lib/catalog";
-import { TOOLS_PATH } from "@/lib/mobile-tabbar";
+import { SKILLS_CATEGORY_HREF, TOOLS_PATH } from "@/lib/mobile-tabbar";
+import { AI_TOOLS, toolPath } from "@/lib/ai-tools";
 
 import { brandGuides, deliveryGuides, generalGuides, productGuides, workflowGuides } from "@/lib/guides/registry";
 
@@ -107,6 +108,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     .map((brand) => ({ url: `${SITE_URL}${brandCatalogPath(brand)}`, lastModified: snapshotAt }));
   staticPages.push({ url: `${SITE_URL}/compare`, lastModified: snapshotAt });
   if (IS_PRIMARY_SITE) {
+    staticPages.push({ url: SITE_URL + SKILLS_CATEGORY_HREF }, ...AI_TOOLS.map(tool => ({ url: SITE_URL + toolPath(tool.id) })));
     for (const view of ["drops", "rises", "team"]) {
       staticPages.push({ url: `${SITE_URL}/alerts?view=${view}` });
     }

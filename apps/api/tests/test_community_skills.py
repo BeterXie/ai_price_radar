@@ -21,7 +21,7 @@ from app.routers.public import (
     public_community_skills,
 )
 from app.schemas import AdminCommunitySkillCreate, AdminCommunitySkillUpdate
-from app.services.community_skills import seed_default_community_skills
+from app.services.community_skills import article_cover, seed_default_community_skills
 
 
 @pytest.fixture
@@ -41,6 +41,54 @@ def db_session():
         db.add(prod)
         db.commit()
         yield db
+
+
+def test_listing_includes_only_cover_and_keeps_body_private(db_session: Session):
+    for kind in ("article", "benchmark", "pk"):
+        admin_post_skill(payload=AdminCommunitySkillCreate(
+            slug=f"cover-{kind}", title="示例", kind=kind, tags=[f"tag-{kind}"],
+            content_markdown="[![视频封面](/article-media/intro-v1.webp)](/article-media/intro.mp4)\n正文",
+        ), db=db_session)
+        item = public_community_skills(kind=kind, db=db_session).items[0]
+        assert item.cover_url == "/article-media/intro-v1.webp"
+        assert "content_markdown" not in item.model_dump()
+        assert "lead" not in item.model_dump()
+    assert article_cover('![图](https://9to5google.com/a.jpg?size=640 "封面")') == "https://9to5google.com/a.jpg?size=640"
+    assert article_cover("![图](https://www.9to5google.com/a.jpg)") == "https://www.9to5google.com/a.jpg"
+    assert article_cover("![图](https://blogger.googleusercontent.com/a.jpg)") == "https://blogger.googleusercontent.com/a.jpg"
+    assert article_cover("![图](https://image.theregister.com/a.jpg)") == "https://image.theregister.com/a.jpg"
+    assert article_cover("![图](https://console.upstage.ai/a.jpg)") == "https://console.upstage.ai/a.jpg"
+    assert article_cover("![图](https://www.findgoodai.com/a.jpg)") == "https://www.findgoodai.com/a.jpg"
+    assert article_cover("![图](https://chatgptaihub.com/a.jpg)") == "https://chatgptaihub.com/a.jpg"
+    assert article_cover("![图](https://founder.ua/a.jpg)") == "https://founder.ua/a.jpg"
+    assert article_cover("![图](https://ieeker.com/a.jpg)") == "https://ieeker.com/a.jpg"
+    assert article_cover("![x](https://unknown.example/pixel.png)") == ""
+    assert article_cover("![x](https://not9to5google.com/pixel.png)") == ""
+    assert article_cover("![x](https://www.not9to5google.com/pixel.png)") == ""
+    assert article_cover("![x](https://sub.9to5google.com/image.png)") == ""
+    assert article_cover("![首图](/article-media/first.webp)\n![第二张](https://example.org/second.jpg)") == "/article-media/first.webp"
+    assert article_cover("![x](//example.org/a.jpg)\n![a](https://user:pass@example.org/x.png)") == ""
+    assert article_cover("![x](/article-media/../input.png)\n![y](data:image/png;base64,test)") == ""
+    assert article_cover("![x](https://[broken)\n![a](/article-media/main.png)") == "/article-media/main.png"
+    assert article_cover("a" * 16000 + "![a](/article-media/late.png)") == "/article-media/late.png"
+    assert article_cover("a" * 32768 + "![a](/article-media/late.png)") == ""
+
+    late = admin_post_skill(payload=AdminCommunitySkillCreate(
+        slug="late-cover-image", title="较长博文", kind="article",
+        content_markdown="正文 " * 12000 + "![首张图](/article-media/late-v1.webp)",
+    ), db=db_session)
+    long_item = next(item for item in public_community_skills(kind="article", page_size=100, db=db_session).items
+                     if item.id == late.id)
+    assert long_item.cover_url == "/article-media/late-v1.webp"
+    mixed = public_community_skills(page_size=100, db=db_session)
+    assert any(item.slug == "cover-article" and item.cover_url == "/article-media/intro-v1.webp" for item in mixed.items)
+    assert all(not item.cover_url for item in mixed.items if item.kind == "skill")
+    article_facets = public_community_skills(kind="article", page=2, page_size=1, q="needle", db=db_session)
+    assert "tag-article" in article_facets.all_tags
+    assert "tag-benchmark" not in article_facets.all_tags
+    article_tags = public_community_skills(kind="article", db=db_session).all_tags
+    assert "tag-article" in article_tags
+    assert "tag-skill" not in article_tags
 
 
 def test_seed_and_public_community_skills(db_session: Session):

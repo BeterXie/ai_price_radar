@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BRAND, IS_PRIMARY_SITE } from "@/lib/brands";
 import { ArrowSquareOut } from "@phosphor-icons/react/ssr";
 import { BUSINESS_EMAIL, GITHUB_REPOSITORY_URL, SUPPORT_AVAILABLE } from "@/lib/community";
+import { NEWS_PATH, SKILLS_CATEGORY_HREF, TOOLS_PATH } from "@/lib/mobile-tabbar";
 import { BrandFooter } from "./brand-footer";
 
 export function SiteFooter({ advertiseEnabled = false }: { advertiseEnabled?: boolean }) {
@@ -9,7 +10,7 @@ export function SiteFooter({ advertiseEnabled = false }: { advertiseEnabled?: bo
   const linkGroups = [
     {
       title: "站内浏览",
-      links: [["/products", "报价目录"], ["/watchlist", "关注清单"], ["/reports", "价格周报"], ["/articles", "文章"], ["/guides", "购买指南"]],
+      links: [["/products", "报价目录"], [TOOLS_PATH, "AI 工具"], [SKILLS_CATEGORY_HREF, "Skills 技能库"], [NEWS_PATH, "AI 资讯与教程"], ["/watchlist", "关注清单"], ["/reports", "价格周报"], ["/guides", "购买指南"]],
     },
     {
       title: "数据与反馈",

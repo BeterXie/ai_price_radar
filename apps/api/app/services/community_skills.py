@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from sqlalchemy import cast, func, or_, select, update
+import re
+from urllib.parse import urlsplit
+
+from sqlalchemy import case, cast, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .account_plans import canonical_product_slug
@@ -24,6 +27,72 @@ def _json_array_contains(db: Session, column, value: str):
         return cast(column, JSONB).contains([value])
     members = func.json_each(column).table_valued("value")
     return select(1).select_from(members).where(members.c.value == value).exists()
+
+
+_COVER_IMAGE = re.compile(r'!\[[^\]\n]*\]\(\s*<?([^\s<>()]{1,2048})>?(?:\s+"[^"\n]*")?\s*\)')
+
+
+_COVER_SCAN_CHARS = 32768
+_COVER_KINDS = ("article", "benchmark", "pk")
+_TRUSTED_COVER_HOSTS = frozenset({
+    "9to5google.com", "aboutamazon.com", "aitoolsthisweek.com", "ai-oriens.com",
+    "agibot.com.cn", "all-ai.de", "anotherapple.com", "artificialanalysis.ai",
+    "assets.aboutamazon.com", "assets.claude.com", "axel-labs.com", "blog.cloudflare.com",
+    "blog.desdelinux.net", "blogger.googleusercontent.com", "blogs.nvidia.com",
+    "cdn.sanity.io", "cdn-uploads.huggingface.co", "cdn.theoutpost.ai",
+    "cdn-dynmedia-1.microsoft.com", "cf-assets.www.cloudflare.com",
+    "chatgptaihub.com", "chromegeek.com", "cloudfront.net", "coheser.com", "community.pepperdine.edu",
+    "console.upstage.ai", "coursiv.io", "d1lss44hh2trtw.cloudfront.net",
+    "darioamodei.com", "danielwells.me", "data.alibabagroup.com", "deyronlabs.com",
+    "filecdn.minimax.chat", "f004.backblazeb2.com", "findgoodai.com", "founder.ua",
+    "github.blog", "googleusercontent.com",
+    "gossipherald.com",
+    "greenlightconsulting.com", "huggingface.co", "i0.wp.com", "i10x.ai",
+    "i-dealdevelopment.com", "images.ctfassets.net", "images.flaviocopes.com",
+    "images.fonearena.com", "images.highwise.com", "images.macrumors.com",
+    "images.martincid.com", "images.seeklogo.com", "images.siliconangle.com",
+    "image.theregister.com",
+    "images.unsplash.com", "ieeker.com", "img.alicdn.com", "img.kurs.com.ua", "imgslim.geekpark.net",
+    "investors.com", "iprsoftwaremedia.com", "latestainews.ai", "learn.g2.com",
+    "malwarebytes.com", "makronomo.de", "media.aiarabai.com", "media.asiaone.com",
+    "media.beehiiv.com", "media.nfnews.com", "modelbrief.app", "mytech-blog.com",
+    "neuralbrew.ai", "news.sulat.com", "ourchinastory.com", "parentesis.media",
+    "pinfuatlas.ai", "primeintellect.ai", "privnews.com", "promptgenius.net",
+    "raw.githubusercontent.com", "remarkable.global", "res.cloudinary.com", "securityonline.info",
+    "segmind-resources.s3.amazonaws.com", "shared.deepinfra.com", "siliconangle.com",
+    "solafide.ca", "static.wixstatic.com", "storage.googleapis.com",
+    "storage.ghost.io", "stuff.tv", "suberbuilder.sh", "supabase.co",
+    "superbuilder.sh", "tadadakcode.com", "talentica.com", "techcrunch.com", "techotales.com",
+    "techweez.com", "the-decoder.com", "thetechly.com", "theregister.com",
+    "tribe-s3-production.imgix.net", "upload.wikimedia.org", "valuedurls.com",
+    "verdict.co.uk", "vihaapps.com", "voxfor.com", "wmeojibgfvjvinftolho.supabase.co",
+    "winbuzzer.com", "www-cdn.anthropic.com", "you.bot",
+    "z-ai-bj.oss-cn-beijing.aliyuncs.com", "zappit.gr",
+})
+
+
+def article_cover(markdown: str, *, scan_all: bool = False) -> str:
+    """Use a lead illustration or linked video poster, never the video itself."""
+    source = markdown if scan_all else markdown[:_COVER_SCAN_CHARS]
+    for match in _COVER_IMAGE.finditer(source):
+        url = match[1]
+        if re.fullmatch(r"/article-media/[\w-]+\.(?:webp|png|jpe?g|avif)", url, re.I):
+            return url
+        if not url.startswith("https://") or "\\" in url:
+            continue
+        try:
+            parts = urlsplit(url)
+            hostname = parts.hostname.lower().rstrip(".") if parts.hostname else ""
+            # Publishers commonly serve images from their matching www host.
+            # Accept that exact variant, while rejecting arbitrary subdomains.
+            trusted = hostname in _TRUSTED_COVER_HOSTS or (
+                hostname.startswith("www.") and hostname[4:] in _TRUSTED_COVER_HOSTS
+            )
+            if trusted and parts.username is None and not parts.path.lower().endswith((".mp4", ".webm")):
+                return url
+        except ValueError:
+            continue
+    return ""
 
 
 _SUMMARY_COLUMNS = (
@@ -119,13 +188,54 @@ def list_community_skills(
     if visible_only and sort != "pinned":
         order_clauses = (CommunitySkill.is_pinned.desc(), *order_clauses)
 
-    page_stmt = select(*_SUMMARY_COLUMNS).where(*conditions).order_by(*order_clauses).offset(offset).limit(page_size)
+    columns = list(_SUMMARY_COLUMNS)
+    if kind in _COVER_KINDS:
+        columns.extend((
+            func.substr(CommunitySkill.content_markdown, 1, _COVER_SCAN_CHARS).label("lead"),
+            func.length(CommunitySkill.content_markdown).label("content_size"),
+        ))
+    elif kind is None:
+        is_cover_kind = CommunitySkill.kind.in_(_COVER_KINDS)
+        columns.extend((
+            case(
+                (is_cover_kind, func.substr(CommunitySkill.content_markdown, 1, _COVER_SCAN_CHARS)),
+                else_="",
+            ).label("lead"),
+            case(
+                (is_cover_kind, func.length(CommunitySkill.content_markdown)),
+                else_=0,
+            ).label("content_size"),
+        ))
+    page_stmt = select(*columns).where(*conditions).order_by(*order_clauses).offset(offset).limit(page_size)
     paged = list(db.execute(page_stmt).mappings())
+    covers: dict[int, str] = {}
+    if kind is None or kind in _COVER_KINDS:
+        late_image_ids = []
+        for item in paged:
+            if item["kind"] not in _COVER_KINDS:
+                continue
+            cover = article_cover(item.get("lead") or "")
+            if cover:
+                covers[int(item["id"])] = cover
+            elif int(item.get("content_size") or 0) > _COVER_SCAN_CHARS:
+                late_image_ids.append(int(item["id"]))
+        if late_image_ids:
+            # Read full Markdown only for long entries with no lead image in
+            # the bounded prefix. Most rows never add more data to this query.
+            body_stmt = select(CommunitySkill.id, CommunitySkill.content_markdown).where(
+                CommunitySkill.id.in_(late_image_ids)
+            )
+            for item in db.execute(body_stmt).mappings():
+                covers[int(item["id"])] = article_cover(item["content_markdown"] or "", scan_all=True)
 
     # Collect kinds and all tags for facet navigation
     facet_conditions = []
     if visible_only:
         facet_conditions.append(CommunitySkill.is_visible.is_(True))
+    if kind:
+        # Facets are scoped to the selected content type, independent of the
+        # current search, tag/model filter, or pagination page.
+        facet_conditions.append(CommunitySkill.kind == kind)
     kinds = sorted(
         value
         for value in db.scalars(
@@ -141,7 +251,10 @@ def list_community_skills(
     })
 
     return CommunitySkillPageOut(
-        items=[CommunitySkillSummaryOut.model_validate(dict(item)) for item in paged],
+        items=[
+            CommunitySkillSummaryOut(**item, cover_url=covers.get(int(item["id"]), ""))
+            for item in paged
+        ],
         total=total,
         page=page,
         page_size=page_size,

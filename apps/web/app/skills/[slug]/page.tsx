@@ -5,6 +5,7 @@ import { getSkillDetail } from "@/lib/api";
 import { SkillDetailView } from "@/components/skills/skill-detail-view";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
 import { skillImage, skillJsonLd } from "@/lib/skill-seo";
+import { contentParent } from "@/lib/skill-kinds";
 import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString } from "@/lib/seo-text";
 
 export const revalidate = 60;
@@ -20,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const skill = await getSkillDetail(slug);
   if (!skill) {
     return {
-      title: "技能不存在 - AI 技能实验室",
+      title: "内容不存在",
       robots: { index: false, follow: true },
     };
   }
@@ -64,9 +65,16 @@ export default async function SkillDetailPage({ params }: Props) {
     notFound();
   }
 
+  const ancestors = [{ name: "首页", path: "/" }];
+  if (skill.kind === "skill") ancestors.push({ name: "AI 工具", path: "/tools" });
+  if (skill.kind === "benchmark" || skill.kind === "pk") {
+    ancestors.push({ name: "AI 资讯与教程", path: "/skills" });
+  }
+  ancestors.push(contentParent(skill.kind));
+
   return <>
     <JsonLd data={[skillJsonLd(skill), breadcrumbJsonLd([
-      { name: "首页", path: "/" }, { name: "技能与文章", path: "/skills" },
+      ...ancestors,
       { name: skill.title, path: `/skills/${skill.slug}` },
     ])]} />
     <SkillDetailView skill={skill} />

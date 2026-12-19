@@ -226,12 +226,17 @@ html[data-brand="pricememo"][data-theme="dark"] {
 .directory-header :is(nav a, .directory-submit)[aria-current="page"] { background: var(--hover); color: var(--ink); font-weight: 650; }
 .directory-header nav a[aria-current="page"] svg, .directory-header .directory-submit[aria-current="page"] svg { color: inherit; }
 .directory-submit, .directory-guides { margin-top: 2px; }
+.directory-guide-title { display: block; }
 .directory-guides > summary { list-style: none; }
 .directory-guides > summary::-webkit-details-marker, .directory-mobile-menu > summary::-webkit-details-marker { display: none; }
 .directory-guides > summary > svg:last-child { margin-inline-start: auto; transition: transform .2s var(--ease-sheet); }
 .directory-guides[open] > summary > svg:last-child { transform: rotate(180deg); }
 .directory-guides nav { margin-inline-start: 16px; }
 .directory-guides nav a { min-height: 36px; padding-left: 28px; color: var(--muted); font-size: .875rem; }
+@media (width > 960px) and (max-height: 780px) {
+  .directory-header:not([data-home]) { gap: 12px; padding-block: 12px; }
+  .directory-header:not([data-home]) .directory-group-title { margin-top: 12px; }
+}
 [data-brand="pricememo"] .directory-desktop-nav :focus-visible { outline-offset: -3px; }
 .directory-utilities { display: flex; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
 .directory-account { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; }

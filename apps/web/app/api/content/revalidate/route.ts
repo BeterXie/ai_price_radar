@@ -23,6 +23,8 @@ export async function POST(request: Request) {
     revalidatePath(`/skills/${slug}`);
   }
   revalidatePath("/skills");
+  revalidatePath("/tools");
+  revalidatePath("/tools/skills");
   revalidatePath("/sitemap.xml");
   return Response.json({ ok: true });
 }

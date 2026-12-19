@@ -769,6 +769,7 @@ def product_group_offers(
     in_stock: bool = False,
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
+    sort: str = Query(default="", pattern="^(|default|relevance|price|price_asc|price_desc|updated|heat)$"),
     snapshot: int | None = Query(default=None, ge=1),
     db: Session = Depends(_catalog_db),
 ) -> GroupOffersResponse:
@@ -792,6 +793,7 @@ def product_group_offers(
             in_stock=in_stock,
             min_price=min_price,
             max_price=max_price,
+            sort=sort,
         ),
         snapshot_id=snapshot,
     )

@@ -2,8 +2,11 @@ import { PRODUCTS_PATH } from "./catalog";
 import { REPORTS_PATH } from "./weekly-report";
 
 export const RELAYS_PATH = "/relays";
-export const SKILLS_PATH = "/skills";
+// Published articles and model demos keep their existing public addresses.
+export const NEWS_PATH = "/skills";
+export const SKILLS_PATH = "/tools/skills";
 export const TOOLS_PATH = "/tools";
+export const SKILLS_CATEGORY_HREF = "/tools?category=skills";
 export const ACCOUNT_PATH = "/account";
 export const WATCHLIST_PATH = "/watchlist";
 export const SHOP_SUBMIT_PATH = "/shops/submit";
@@ -16,7 +19,20 @@ export const METHODOLOGY_PATH = "/methodology";
 export const ARTICLES_PATH = "/articles";
 export const ADVERTISE_PATH = "/advertise";
 
-export type MobileTabId = "home" | "quotes" | "relays" | "lab" | "tools" | "account";
+export function skillsDirectoryHref(searchTerm = "", currentSearch = ""): string {
+  const current = new URLSearchParams(currentSearch);
+  const params = new URLSearchParams({ category: "skills" });
+  for (const key of ["tag", "model"] as const) {
+    const value = current.get(key)?.slice(0, 50);
+    if (value) params.set(key, value);
+  }
+  if (current.get("view") === "card") params.set("view", "card");
+  const query = searchTerm.trim().slice(0, 100);
+  if (query) params.set("q", query);
+  return TOOLS_PATH + "?" + params;
+}
+
+export type MobileTabId = "home" | "quotes" | "relays" | "news" | "tools" | "account";
 
 export type MobileTabItem = {
   id: MobileTabId;
@@ -31,7 +47,6 @@ const TOOL_HUB_PREFIXES = [
   REPORTS_PATH,
   GUIDES_PATH,
   METHODOLOGY_PATH,
-  ARTICLES_PATH,
   ADVERTISE_PATH,
 ] as const;
 
@@ -41,8 +56,8 @@ export function getMobileTabs(relayHubEnabled: boolean, active: MobileTabId | nu
       ? { id: "home", href: "/", label: "首页" }
       : { id: "quotes", href: PRODUCTS_PATH, label: "报价" },
     ...(relayHubEnabled ? [{ id: "relays" as const, href: RELAYS_PATH, label: "中转站" }] : []),
-    { id: "lab", href: SKILLS_PATH, label: "实验室" },
-    { id: "tools", href: TOOLS_PATH, label: "工具" },
+    { id: "tools", href: TOOLS_PATH, label: "AI 工具" },
+    { id: "news", href: NEWS_PATH, label: "AI 资讯" },
     { id: "account", href: ACCOUNT_PATH, label: "我的" },
   ];
 }
@@ -84,9 +99,8 @@ export function activeMobileTab(
   if (relayHubEnabled && matchesPrefix(path, RELAYS_PATH)) {
     return "relays";
   }
-  if (matchesPrefix(path, SKILLS_PATH)) {
-    return "lab";
-  }
+  if (path === NEWS_PATH && new URLSearchParams(queryString).get("kind") === "skill") return "tools";
+  if (matchesPrefix(path, NEWS_PATH) || matchesPrefix(path, ARTICLES_PATH)) return "news";
   if (TOOL_HUB_PREFIXES.some((prefix) => matchesPrefix(path, prefix))) {
     return "tools";
   }

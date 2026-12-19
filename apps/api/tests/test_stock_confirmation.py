@@ -133,6 +133,27 @@ def test_expanded_shop_list_orders_confirmed_then_unconfirmed_then_sold_out(stoc
     assert [row["id"] for row in flat] == [data.offer_ids[key] for key in ("fresh", "other", "stale", "sold")]
 
 
+@pytest.mark.parametrize(("sort", "order"), [
+    ("price_asc", ["stale", "fresh", "sold"]),
+    ("price_desc", ["fresh", "stale", "sold"]),
+])
+def test_explicit_price_sorts_compare_unconfirmed_shops_in_the_same_group(stock_catalog, sort, order):
+    data, client = stock_catalog
+    params = {"sort": sort}
+    product = "/api/v1/products/chatgpt-plus"
+    expanded = client.get(f"{product}/groups/g1", params=params).json()["items"]
+    assert [row["id"] for row in expanded] == [data.offer_ids[key] for key in order]
+    for path in (f"{product}/groups", "/api/v1/catalog/groups"):
+        for q in ("", "月卡"):
+            items = client.get(path, params={**params, "q": q}).json()["items"]
+            group = next(item for item in items if item["fingerprint"] == "g1")
+            # Both directions sort groups by their cheapest reported offer.
+            assert group["representative"]["id"] == data.offer_ids["stale"]
+            assert group["representative"]["stock_state"] == "unconfirmed"
+            assert group["in_stock_count"] == 1
+            assert Decimal(group["lowest_price"]) == Decimal("20")
+
+
 def test_in_stock_filter_requires_confirmed_stock(stock_catalog):
     data, client = stock_catalog
     groups = client.get("/api/v1/catalog/groups", params={"in_stock": True}).json()
@@ -141,6 +162,36 @@ def test_in_stock_filter_requires_confirmed_stock(stock_catalog):
     items = client.get("/api/v1/products/chatgpt-plus/groups/g1", params={"in_stock": True}).json()["items"]
     assert [row["id"] for row in items] == [data.offer_ids["fresh"]]
     assert client.get("/api/v1/products/chatgpt-plus", params={"in_stock": True}).json()["offer_count"] == 2
+
+
+@pytest.mark.parametrize(("sort", "expected"), [
+    ("default", ["fresh", "low", "high", "sold"]),
+    ("price_asc", ["low", "fresh", "high", "sold"]),
+    ("price_desc", ["high", "fresh", "low", "sold"]),
+])
+def test_price_sort_includes_unconfirmed_quotes_without_confirming_inventory(catalog, sort, expected):
+    data, client = catalog
+    slug = "chatgpt-plus"
+    data.product(slug, "OpenAI", "ChatGPT Plus")
+    data.offer("low", slug, "Plus 成品号", "4.95", age=STALE, shop="baiyun")
+    data.offer("fresh", slug, "Plus 成品号", "6.60")
+    data.offer("high", slug, "Plus 成品号", "9.35", age=STALE)
+    data.offer("sold", slug, "Plus 成品号", "1.00", stock="out_of_stock")
+    params = {"comparable": True, "sort": sort}
+    product = f"/api/v1/products/{slug}"
+    detail = client.get(product, params=params).json()
+    assert _group_keys(data, detail["offer_groups"]) == expected
+    assert detail["in_stock_count"] == 1
+    assert Decimal(detail["lowest_price"]) == Decimal("6.60")
+    assert detail["offer_groups"][expected.index("low")]["representative"]["stock_state"] == "unconfirmed"
+    for path in (f"{product}/groups", "/api/v1/catalog/groups"):
+        for q in ("", "成品号"):
+            page = client.get(path, params={**params, "q": q, "limit": 2}).json()
+            assert _group_keys(data, page["items"]) == expected[:2]
+    flat = client.get(f"{product}/offers", params=params).json()["items"]
+    assert [row["id"] for row in flat] == [data.offer_ids[key] for key in expected]
+    filtered = client.get(product, params={**params, "in_stock": True}).json()
+    assert _group_keys(data, filtered["offer_groups"]) == ["fresh"]
 
 
 def test_stock_confirm_hours_setting_controls_the_threshold(stock_catalog, monkeypatch):

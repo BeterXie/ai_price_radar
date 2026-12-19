@@ -1,5 +1,7 @@
 # Brand asset sources
 
+- `tools/*.svg` — selected [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons) marks, retained with their source filenames. MIT license in `tools/LICENSE.txt`. Brand marks identify the linked products. The directory also uses the existing Simple Icons and Phosphor packages.
+
 - `cursor.svg` — Cursor's first-party favicon, downloaded unchanged from https://cursor.com/favicon.svg.
 - `grok-ai.jpg` — official App Store artwork for Grok AI by X Corp. The App Store entry identifies bundle `ai.x.GrokApp` and links to https://x.ai/; artwork URL: https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/95/ab/e5/95abe584-d6a4-96b0-94f4-cbfd1e77240e/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-0-85-220.png/512x512bb.jpg. Listing: https://apps.apple.com/us/app/grok-ai/id6670324846.
 - `muse-from-meta.jpg` — official App Store artwork for Muse from Meta, linked by https://muse.ai/join and listed under Meta Platforms, Inc.; artwork URL: https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ed/dd/8e/eddd8e47-3746-3872-91e0-e009f15d1354/HatchAppIconPublic-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png/512x512bb.jpg. Listing: https://apps.apple.com/us/app/muse-from-meta/id6760173601.

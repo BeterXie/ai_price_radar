@@ -26,17 +26,37 @@ import {
   GUIDES_PATH,
   JSON_TO_COCKPIT_PATH,
   METHODOLOGY_PATH,
+  SKILLS_CATEGORY_HREF,
   TOOLS_PATH,
   TOTP_TOOL_PATH,
 } from "@/lib/mobile-tabbar";
 import { REPORTS_PATH } from "@/lib/weekly-report";
 import { getShellMeta } from "@/lib/site-shell";
+import { ContentIndex, type ContentParams } from "@/components/skills/content-index";
+import { normalizeToolScope, toolScopeFromFilter } from "@/lib/ai-tools";
+import { AiToolDirectory } from "./ai-tool-directory";
+import "./tools.css";
 
-export const metadata: Metadata = {
-  title: "实用工具与指南",
-  description: "一站式聚合在线 2FA 验证器、订阅 vs API 月费计算器、AI 模型对比、降价榜、Team 车提醒、每周价格周报与购买避坑指南。",
-  alternates: { canonical: TOOLS_PATH },
-};
+type SearchParams = Promise<ContentParams>;
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const params = await searchParams;
+  const skills = Array.isArray(params.category) ? params.category.at(-1) === "skills" : params.category === "skills";
+  const hasExtraFilters = Object.keys(params).some(key => key !== "category");
+  if (IS_PRIMARY_SITE && skills) return {
+    title: "Skills 技能库｜AI 工具",
+    description: "在 AI 工具分类中浏览社区 Skills，按关键词查找安装方式、适用模型和使用示例。",
+    alternates: { canonical: SKILLS_CATEGORY_HREF },
+    robots: { index: !hasExtraFilters, follow: true },
+  };
+  return {
+    title: IS_PRIMARY_SITE ? "AI 工具导航与订阅比价" : "实用工具与指南",
+    description: IS_PRIMARY_SITE
+      ? "按用途查找 AI 对话、编程、图像、影音、写作和研究工具，直达官网或对比订阅报价。另有 2FA 验证器、订阅与 API 成本计算器、模型对比和价格周报。"
+      : "一站式聚合在线 2FA 验证器、订阅 vs API 月费计算器、AI 模型对比、降价榜、Team 车提醒、每周价格周报与购买避坑指南。",
+    alternates: { canonical: TOOLS_PATH },
+    robots: { index: Object.keys(params).length === 0, follow: true },
+  };
+}
 
 type ToolLinkItem = {
   href: string;
@@ -51,9 +71,23 @@ type ToolSection = {
   items: ToolLinkItem[];
 };
 
-export default async function ToolsHubPage() {
+export default async function ToolsHubPage({ searchParams }: { searchParams: SearchParams }) {
+  const params = await searchParams;
   const meta = await getShellMeta().catch(() => null);
   const advertiseEnabled = Boolean(meta?.advertise_enabled);
+  const param = (value: string | string[] | undefined) => Array.isArray(value) ? value.at(-1) || "" : value || "";
+  const isSkills = IS_PRIMARY_SITE && param(params.category) === "skills";
+  const query = param(params.q).trim().slice(0, 100);
+  const initialScope = normalizeToolScope(isSkills ? "skills" : toolScopeFromFilter(param(params.filter) || undefined));
+  const skillsParams: ContentParams = {};
+  for (const key of ["q", "tag", "model", "page", "view"] as const) {
+    const raw = params[key];
+    const value = Array.isArray(raw) ? raw.at(-1) : raw;
+    if (typeof value === "string") skillsParams[key] = value;
+  }
+  const finalSkillsContent = isSkills
+    ? <ContentIndex params={skillsParams} skills embedded />
+    : undefined;
 
   const sections: ToolSection[] = [
     {
@@ -150,6 +184,25 @@ export default async function ToolsHubPage() {
       ],
     },
   ];
+
+  if (IS_PRIMARY_SITE) {
+    return (
+      <main id="main-content" className="shell tools-page">
+        <GuideJsonLd data={breadcrumbJsonLd([{ name: "首页", path: "/" }, { name: "AI 工具", path: TOOLS_PATH }])} />
+        <AiToolDirectory
+          initialScope={initialScope} initialQuery={query} skillsContent={finalSkillsContent}>
+          {sections.filter(section => section.id !== "utilities").map(section => (
+            <section key={section.id} aria-label={section.heading}>
+              <h2 id={'tools-section-' + section.id}>{section.heading}</h2>
+              {section.items.map(({ href, title, icon: Icon }) => (
+                <Link key={href} href={href} prefetch={false}><Icon size={18} aria-hidden />{title}</Link>
+              ))}
+            </section>
+          ))}
+        </AiToolDirectory>
+      </main>
+    );
+  }
 
   return (
     <InfoPage
