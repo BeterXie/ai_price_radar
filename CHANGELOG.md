@@ -2,6 +2,10 @@
 
 All notable changes to AI Price Memory are documented in this file.
 
+## [3.9.166] - 2026-12-19
+
+- Keep Claude, OpenAI and Gemini sponsor placements independent. Read current campaigns on each page request and leave empty placements hidden.
+
 ## [3.9.165] - 2026-12-17
 
 - Jump between the original listing and shop prices in the quote dialog while retaining risk notices.

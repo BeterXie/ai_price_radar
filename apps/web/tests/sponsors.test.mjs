@@ -120,7 +120,7 @@ test("contextual slots separate Claude, OpenAI and Gemini and preserve placement
   assert.notEqual(openai.feed[0].link_url, ads.feed[0].link_url);
   calls.length = 0;
   const gemini = await getContextualAds("Gemini", "catalog_top");
-  assert.deepEqual(calls.sort(), ["catalog_top", "gemini_detail", "gemini_feed"]);
+  assert.deepEqual(calls.sort(), ["gemini_detail", "gemini_feed"]);
   assert.equal(gemini.toolbar[0].placement, "gemini_feed");
   assert.equal(gemini.detail[0].placement, "gemini_detail");
   assert.equal(gemini.feed[0].link_url, referral);
@@ -169,13 +169,13 @@ test("brand toolbar and dialog use their own campaigns and retain referral links
   assert.match(claude.feed[0].description, /分组计费倍率，非官方折扣/);
   assert.equal(claude.feed[0].link_url, slot(8, "claude_feed").link_url);
   assert.equal(claude.detail[0].link_url, slot(8, "claude_detail").link_url);
-  assert.deepEqual(calls.sort(), ["catalog_top", "claude_detail", "claude_feed"]);
+  assert.deepEqual(calls.sort(), ["claude_detail", "claude_feed"]);
   calls.length = 0;
   const openai = await getContextualAds("OpenAI", "product_offers");
   assert.equal(openai.feed[0].placement, "openai_feed");
   assert.equal(openai.toolbar[0].placement, "openai_feed");
   assert.equal(openai.toolbar[0].sponsor_name, "LLMPort");
-  assert.deepEqual(calls.sort(), ["openai_detail", "openai_feed", "product_offers"]);
+  assert.deepEqual(calls.sort(), ["openai_detail", "openai_feed"]);
   calls.length = 0;
   const generic = await getContextualAds("", "catalog_top");
   assert.equal(generic.feed[0].placement, "catalog_top");
@@ -184,6 +184,33 @@ test("brand toolbar and dialog use their own campaigns and retain referral links
   context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
   assert.equal((await getContextualAds("", "catalog_top")).feed, undefined);
 });
+
+for (const brand of ["Claude", "OpenAI", "Gemini"]) {
+  test(`${brand} slots never inherit generic ads or each other's campaigns`, async (context) => {
+    const prefix = brand.toLowerCase();
+    const calls = [];
+    let active = "";
+    context.mock.method(globalThis, "fetch", async (url, options) => {
+      const placement = new URL(url).searchParams.get("placement");
+      calls.push([placement, options.cache]);
+      if (!placement.startsWith(prefix + "_")) return Response.json({ enabled: true, items: [slot(8, placement)] });
+      if (active === "error") return new Response("", { status: 503 });
+      if (active === "disabled") return Response.json({ enabled: false, items: [slot(4, placement)] });
+      if (active === "wrong") return Response.json({ enabled: true, items: [slot(8, "catalog_top")] });
+      return Response.json({ enabled: true, items: active === placement ? [slot(4, placement)] : [] });
+    });
+    for (const page of ["catalog_top", "product_offers"]) {
+      for (active of ["", prefix + "_feed", prefix + "_detail", "disabled", "wrong", "error"]) {
+        calls.length = 0;
+        const ads = await getContextualAds(brand, page);
+        assert.deepEqual(calls, [[prefix + "_feed", "no-store"], [prefix + "_detail", "no-store"]]);
+        assert.equal(ads.toolbar, ads.feed);
+        assert.equal(ads.toolbar?.[0].placement, active === prefix + "_feed" ? active : undefined);
+        assert.equal(ads.detail?.[0].placement, active === prefix + "_detail" ? active : undefined);
+      }
+    }
+  });
+}
 
 test("Sidrune leads the uncategorized catalog while staying out of non-Claude brand pages", async (context) => {
   const sidrune = (placement) => ({ ...slot(8, placement), sponsor_name: "Sidrune AI" });
