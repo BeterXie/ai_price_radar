@@ -78,10 +78,12 @@ export function toolDirectoryHref(scope: ToolScope, searchTerm = "", currentSear
   if (scope === "Skills 技能库") {
     params.set("category", "skills");
     for (const key of ["tag", "model"] as const) {
-      const value = current.get(key)?.slice(0, 50);
+      const value = current.getAll(key).at(-1)?.slice(0, 50);
       if (value) params.set(key, value);
     }
-    if (current.get("view") === "card") params.set("view", "card");
+    // Mirror ContentIndex.single() while dropping the stale pagination offset
+    // after the search term changes.
+    if (current.getAll("view").at(-1) === "card") params.set("view", "card");
   } else if (scope !== "全部") {
     params.set("filter", scope);
   }

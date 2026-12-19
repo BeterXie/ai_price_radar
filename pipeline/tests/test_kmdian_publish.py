@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+import export_snapshot
 from common import CatalogSnapshot, Offer, RawProduct, Shop, session_for
 from connectors import CONNECTORS, kmdian
 from connectors.base import SourceFetchError
@@ -25,7 +26,9 @@ def record(shop="S1", goods="KM1", price="27.50", platform="kmdian"):
 
 @pytest.fixture
 def db(monkeypatch, tmp_path):
-    monkeypatch.setenv("PUBLIC_DATA_DIR", str(tmp_path / "feed"))
+    output_dir = tmp_path / "feed"
+    monkeypatch.setenv("PUBLIC_DATA_DIR", str(output_dir))
+    monkeypatch.setattr(export_snapshot, "DEFAULT_OUTPUT_DIR", output_dir)
     session = session_for("sqlite://")
     try:
         yield session

@@ -2,8 +2,9 @@
 
 An offer reported ``in_stock`` only counts as available while its observation
 is younger than ``STOCK_CONFIRM_HOURS``. Older ``in_stock`` observations are
-"库存待确认" (``unconfirmed``): they stay visible, rank after confirmed stock and
-before sold-out offers, and never count toward stock totals or lowest prices.
+"库存待确认" (``unconfirmed``): they rank after confirmed stock by default but
+participate in explicit price sorts. They never count toward stock totals
+or lowest prices.
 
 This module has no database or settings imports so the publisher pipeline can
 reuse it; callers pass the cutoff they computed from their own configuration.

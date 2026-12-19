@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from common import Offer, begin_snapshot, ensure_products, session_for, upsert_offer, utcnow
 from export_snapshot import export_public_snapshot
+from app.database import Base as ApiBase
 from app.services.catalog import OfferFilters, get_catalog_group_page, get_product_detail
 from app.services.snapshot_catalog import QuoteQuery, SnapshotCatalog
 
@@ -65,6 +66,30 @@ def test_auxiliary_quotes_reach_snapshot_and_public_catalog(tmp_path, source):
                 assert detail.offer_count == 1
                 assert detail.lowest_price == Decimal(10 + index)
                 assert detail.offer_groups[0].representative.original_name == title
+
+
+def test_plus_account_with_email_instructions_reaches_comparison_and_shop_search():
+    with session_for("sqlite://") as db:
+        ApiBase.metadata.create_all(db.get_bind())
+        products = ensure_products(db)
+        snapshot = begin_snapshot(db, "plus-test")
+        record = {
+            "token": "plus-test", "shop_name": "白云测试店", "source_platform": "ldxp",
+            "product_key": "pix", "product_name": "【pix-plus】Plus独享成品号｜未接马｜账密+2FA｜质保首登",
+            "category_name": "Plus成品号", "listed_price": "4.95", "stock_count": 1,
+            "raw_json": {"description": "登录后修改邮箱。账号未绑定接马服务时，可直接登录网页版。"},
+        }
+        upsert_offer(db, record, products, snapshot.id)
+        snapshot.published_at = utcnow()
+        db.commit()
+
+        with Session(db.get_bind()) as public_db:
+            for query in ("", "白云"):
+                filters = OfferFilters(comparable=True, search=query)
+                plus = get_product_detail(public_db, "chatgpt-plus", filters=filters)
+                assert plus.offer_group_count == 1
+                assert plus.offer_groups[0].representative.price == Decimal("4.95")
+            assert get_product_detail(public_db, "chatgpt-account").offer_count == 0
 
 
 @pytest.mark.parametrize("locked", ["manual", "hidden", "unclassified"])

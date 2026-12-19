@@ -34,6 +34,35 @@ _COVER_IMAGE = re.compile(r'!\[[^\]\n]*\]\(\s*<?([^\s<>()]{1,2048})>?(?:\s+"[^"\
 
 _COVER_SCAN_CHARS = 32768
 _COVER_KINDS = ("article", "benchmark", "pk")
+_TRUSTED_COVER_HOSTS = frozenset({
+    "9to5google.com", "aboutamazon.com", "aitoolsthisweek.com", "ai-oriens.com",
+    "agibot.com.cn", "all-ai.de", "anotherapple.com", "artificialanalysis.ai",
+    "assets.claude.com", "axel-labs.com", "blog.cloudflare.com", "blog.desdelinux.net",
+    "cdn.sanity.io", "cdn-uploads.huggingface.co", "cdn.theoutpost.ai",
+    "cdn-dynmedia-1.microsoft.com", "cf-assets.www.cloudflare.com",
+    "chromegeek.com", "cloudfront.net", "coheser.com", "community.pepperdine.edu",
+    "coursiv.io", "darioamodei.com", "deyronlabs.com", "findgoodai.com",
+    "f004.backblazeb2.com", "github.blog", "googleusercontent.com", "gossipherald.com",
+    "greenlightconsulting.com", "huggingface.co", "i0.wp.com", "i10x.ai",
+    "i-dealdevelopment.com", "images.ctfassets.net", "images.flaviocopes.com",
+    "images.fonearena.com", "images.highwise.com", "images.macrumors.com",
+    "images.martincid.com", "images.seeklogo.com", "images.siliconangle.com",
+    "images.unsplash.com", "img.alicdn.com", "img.kurs.com.ua", "imgslim.geekpark.net",
+    "investors.com", "iprsoftwaremedia.com", "latestainews.ai", "learn.g2.com",
+    "malwarebytes.com", "makronomo.de", "media.aiarabai.com", "media.asiaone.com",
+    "media.beehiiv.com", "media.nfnews.com", "modelbrief.app", "mytech-blog.com",
+    "neuralbrew.ai", "news.sulat.com", "ourchinastory.com", "parentesis.media",
+    "pinfuatlas.ai", "primeintellect.ai", "privnews.com", "promptgenius.net",
+    "raw.githubusercontent.com", "remarkable.global", "securityonline.info",
+    "segmind-resources.s3.amazonaws.com", "shared.deepinfra.com", "siliconangle.com",
+    "solafide.ca", "static.wixstatic.com", "storage.googleapis.com",
+    "storage.ghost.io", "stuff.tv", "suberbuilder.sh", "supabase.co",
+    "tadadakcode.com", "talentica.com", "techcrunch.com", "techotales.com",
+    "techweez.com", "the-decoder.com", "thetechly.com", "theregister.com",
+    "tribe-s3-production.imgix.net", "upload.wikimedia.org", "valuedurls.com",
+    "verdict.co.uk", "vihaapps.com", "voxfor.com", "wmeojibgfvjvinftolho.supabase.co",
+    "winbuzzer.com", "z-ai-bj.oss-cn-beijing.aliyuncs.com", "zappit.gr",
+})
 
 
 def article_cover(markdown: str, *, scan_all: bool = False) -> str:
@@ -47,7 +76,9 @@ def article_cover(markdown: str, *, scan_all: bool = False) -> str:
             continue
         try:
             parts = urlsplit(url)
-            if parts.hostname and parts.username is None and not parts.path.lower().endswith((".mp4", ".webm")):
+            hostname = parts.hostname.lower().rstrip(".") if parts.hostname else ""
+            trusted = hostname in _TRUSTED_COVER_HOSTS
+            if trusted and parts.username is None and not parts.path.lower().endswith((".mp4", ".webm")):
                 return url
         except ValueError:
             continue
@@ -191,6 +222,10 @@ def list_community_skills(
     facet_conditions = []
     if visible_only:
         facet_conditions.append(CommunitySkill.is_visible.is_(True))
+    if kind:
+        # Facets are scoped to the selected content type, independent of the
+        # current search, tag/model filter, or pagination page.
+        facet_conditions.append(CommunitySkill.kind == kind)
     kinds = sorted(
         value
         for value in db.scalars(

@@ -63,6 +63,7 @@ if TYPE_CHECKING:
 
 DEFAULT_OFFER_PAGE_SIZE = 30
 PRICE_CURRENCY = "CNY"
+PRICE_SORTS = ("price_asc", "price_desc")
 
 
 class SnapshotNotFoundError(LookupError):
@@ -899,6 +900,15 @@ def _normalize_sort(value: str) -> str:
     return "default"
 
 
+def _stock_order_key(rank, mode: str):
+    """For price sorts only, compare confirmed and unconfirmed stock together.
+
+    Both the SQL and Python paths keep sold-out/unknown (rank 2) last.
+    Counts and price statistics continue to use the original rank.
+    """
+    return rank == 2 if mode in PRICE_SORTS else rank
+
+
 def _apply_offer_filters(
     stmt,
     filters: OfferFilters,
@@ -954,16 +964,6 @@ def _offer_ordering(
     stock_rank = _stock_rank_sql(stock_cutoff)
     currency_rank = case((Offer.currency == PRICE_CURRENCY, 0), else_=1)
     price_missing_rank = case((Offer.price.is_(None), 1), else_=0)
-    if mode == "price_desc":
-        return (
-            stock_rank,
-            currency_rank,
-            Offer.currency.asc(),
-            price_missing_rank,
-            Offer.price.desc(),
-            Offer.observed_at.desc(),
-            Offer.id.asc(),
-        )
     if mode == "updated":
         return (
             stock_rank,
@@ -999,24 +999,11 @@ def _offer_ordering(
             Offer.id.asc(),
         )
     return (
-        stock_rank,
+        _stock_order_key(stock_rank, mode),
         currency_rank,
         Offer.currency.asc(),
         price_missing_rank,
-        Offer.price.asc(),
-        Offer.observed_at.desc(),
-        Offer.id.asc(),
-    )
-
-
-def _group_offer_ordering(stock_cutoff: datetime | None = None):
-    """Shop rows inside one group: confirmed stock, 库存待确认, sold out; then price."""
-    return (
-        _stock_rank_sql(stock_cutoff),
-        case((Offer.currency == PRICE_CURRENCY, 0), else_=1),
-        Offer.currency.asc(),
-        case((Offer.price.is_(None), 1), else_=0),
-        Offer.price.asc(),
+        Offer.price.desc() if mode == "price_desc" else Offer.price.asc(),
         Offer.observed_at.desc(),
         Offer.id.asc(),
     )
@@ -1181,11 +1168,13 @@ def _match_rank(offer: Any) -> int:
     return int(getattr(offer, "match_rank", 0) or 0)
 
 
-def _representative_key(offer: Any, *, cutoff: datetime, relevance: bool):
-    """Pick the row that represents a group (and is shown on the group row)."""
-    stock_key = (offer.stock_status != "in_stock", _match_rank(offer), _stock_rank(offer, cutoff)) if relevance else (
-        _stock_rank(offer, cutoff),
-    )
+def _representative_key(offer: Any, *, cutoff: datetime, relevance: bool, mode: str):
+    """Keep the cheapest qualifying shop as representative in either price direction."""
+    stock = _stock_rank(offer, cutoff)
+    if relevance:
+        stock_key = (stock == 2, _match_rank(offer), stock)
+    else:
+        stock_key = (_stock_order_key(stock, mode),)
     return (
         *stock_key,
         not offer.is_comparable,
@@ -1213,8 +1202,6 @@ def _group_order_key(
     price_missing = rep.price is None
     price_val = rep.price if rep.price is not None else Decimal("0")
     rep_ts = _as_utc(rep.observed_at).timestamp()
-    if mode == "price_desc":
-        return (stock, comparable_rank, currency_rank, rep.currency, price_missing, -price_val, -rep_ts, rep.id)
     if mode == "updated":
         latest_ts = max(_as_utc(o.observed_at).timestamp() for o in group)
         return (stock, -latest_ts, price_missing, price_val, rep.id)
@@ -1228,7 +1215,9 @@ def _group_order_key(
             stock == 2, _match_rank(rep), stock, -popularity_bucket,
             comparable_rank, currency_rank, rep.currency, price_missing, price_val, -rep_ts, rep.id,
         )
-    return (stock, comparable_rank, currency_rank, rep.currency, price_missing, price_val, -rep_ts, rep.id)
+    stock_key = _stock_order_key(stock, mode)
+    price_key = -price_val if mode == "price_desc" else price_val
+    return (stock_key, comparable_rank, currency_rank, rep.currency, price_missing, price_key, -rep_ts, rep.id)
 
 
 def _group_offers(
@@ -1247,7 +1236,7 @@ def _group_offers(
     relevance = use_relevance and mode in {"default", "relevance"}
     cutoff = stock_cutoff or _stock_cutoff()
     groups = [
-        (fingerprint, sorted(group, key=lambda offer: _representative_key(offer, cutoff=cutoff, relevance=relevance)))
+        (fingerprint, sorted(group, key=lambda offer: _representative_key(offer, cutoff=cutoff, relevance=relevance, mode=mode)))
         for fingerprint, group in grouped.items()
     ]
 
@@ -1821,7 +1810,7 @@ def get_catalog_group_page(
         popularity = _search_popularity(db, effective_search, filters.sort) if use_relevance else {}
         ordered: list[tuple[tuple, int, str, list[Any]]] = []
         for (pid, fp), group in grouped_rows.items():
-            group.sort(key=lambda o: _representative_key(o, cutoff=stock_cutoff, relevance=use_relevance))
+            group.sort(key=lambda o: _representative_key(o, cutoff=stock_cutoff, relevance=use_relevance, mode=sort_mode))
             bucket = popularity_bucket(popularity.get((pid, fp), 0.0)) if popularity else 0
             ordered.append((
                 _group_order_key(
@@ -1866,7 +1855,7 @@ def get_catalog_group_page(
         currency_rank = case((Offer.currency == PRICE_CURRENCY, 0), else_=1)
         price_missing_rank = case((Offer.price.is_(None), 1), else_=0)
         representative_order = (
-            stock_rank,
+            _stock_order_key(stock_rank, sort_mode),
             comparable_rank,
             currency_rank,
             Offer.currency.asc(),
@@ -1930,18 +1919,7 @@ def get_catalog_group_page(
             func.max(ranked.c.observed_at).label("latest_observed_at"),
         ).group_by(ranked.c.product_id, ranked.c.fingerprint).subquery()
 
-        if sort_mode == "price_desc":
-            group_order = (
-                grouped.c.representative_stock_rank,
-                grouped.c.representative_comparable_rank,
-                grouped.c.representative_currency_rank,
-                grouped.c.representative_currency,
-                grouped.c.representative_price_missing_rank,
-                grouped.c.representative_price.desc(),
-                grouped.c.representative_observed_at.desc(),
-                grouped.c.representative_id,
-            )
-        elif sort_mode == "updated":
+        if sort_mode == "updated":
             group_order = (
                 grouped.c.representative_stock_rank,
                 grouped.c.latest_observed_at.desc(),
@@ -1961,13 +1939,14 @@ def get_catalog_group_page(
                 grouped.c.representative_id,
             )
         else:
+            rep_price = grouped.c.representative_price
             group_order = (
-                grouped.c.representative_stock_rank,
+                _stock_order_key(grouped.c.representative_stock_rank, sort_mode),
                 grouped.c.representative_comparable_rank,
                 grouped.c.representative_currency_rank,
                 grouped.c.representative_currency,
                 grouped.c.representative_price_missing_rank,
-                grouped.c.representative_price,
+                rep_price.desc() if sort_mode == "price_desc" else rep_price,
                 grouped.c.representative_observed_at.desc(),
                 grouped.c.representative_id,
             )
@@ -2747,11 +2726,12 @@ def get_group_offers(
     )
     if currency:
         stmt = stmt.where(Offer.currency == currency.upper())
+    mode = _normalize_sort(filters.sort)
     rows = list(db.execute(
         stmt
         .options(contains_eager(Offer.shop), _slim_raw_product_option(need_description_text=bool(snippet_groups)))
         .add_columns(*_raw_meta_columns(dialect_name))
-        .order_by(*_group_offer_ordering(stock_cutoff))
+        .order_by(*_offer_ordering(mode if mode in PRICE_SORTS else "default", stock_cutoff=stock_cutoff))
     ).unique())
     offers = [row.Offer for row in rows]
     medians = _median_prices(offers, comparable_only=True, stock_cutoff=stock_cutoff)
