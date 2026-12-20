@@ -297,9 +297,10 @@ def _export_public_snapshot(
                     Offer.product_id == product.id,
                     Offer.active == True,
                     Offer.approved == True,
+                    or_(Offer.stock_status.is_(None), Offer.stock_status != "unavailable"),
                     or_(Offer.price.is_(None), Offer.price > 0),
                     Shop.is_visible == True,
-                    Shop.status != "closed",
+                    or_(Shop.status.is_(None), Shop.status != "closed"),
                     # Keep parity with the public catalog: hidden offers must not
                     # reappear through the exported feed.
                     or_(Offer.hidden_reason.is_(None), func.trim(Offer.hidden_reason) == ""),

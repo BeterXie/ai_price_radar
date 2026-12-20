@@ -209,6 +209,79 @@ def _probe_16688_goods(
     return _probe_16688(parsed, shop_no, client)
 
 
+def probe_16688_goods_live(
+    goods_no: str,
+    client: PinnedHTTPSClient,
+) -> dict[str, Any]:
+    """Verify a single 16688 listing's live stock status, stock count, and price."""
+    if not PLATFORM_16688_CODE.fullmatch(goods_no):
+        raise ValueError("16688 goods code is invalid")
+    detail = _json(client.post_json(
+        f"{PLATFORM_16688_API_ORIGIN}/shopApi/goods/detail",
+        {"goods_no": goods_no},
+    ))
+    if not isinstance(detail, dict):
+        raise ValueError("16688 goods detail response must be an object")
+    if detail.get("code") != 1:
+        msg = str(detail.get("msg") or detail.get("code") or "").strip()
+        if any(
+            marker in msg
+            for marker in ("已封禁", "已打烊", "已关闭", "已注销", "店铺不存在", "商户不存在", "商品不存在", "商品已下架")
+        ):
+            return {"status": "done", "stock_status": "unavailable", "stock_count": 0, "price": None, "error": msg[:200]}
+        raise ValueError(f"16688 goods detail error: {msg}")
+    item = detail.get("data")
+    if not isinstance(item, dict):
+        return {"status": "done", "stock_status": "unavailable", "stock_count": 0, "price": None, "error": "empty goods detail"}
+
+    raw_qty = item.get("stock_available_quantity")
+    count: int | None = None
+    if not isinstance(raw_qty, bool) and raw_qty not in (None, ""):
+        try:
+            parsed_qty = int(raw_qty)
+            if parsed_qty >= 0:
+                count = parsed_qty
+        except (TypeError, ValueError):
+            count = None
+
+    source_status = str(item.get("stock_available_status") or "").strip().casefold()
+    item_status = item.get("status")
+    if (
+        item_status in (0, "0", "off", "offline", "disabled", "deleted")
+        or item.get("is_sale") in (0, "0", False)
+        or item.get("on_sale") in (0, "0", False)
+        or item.get("is_deleted") in (1, "1", True)
+        or source_status in {"unavailable", "offline", "closed", "off", "disabled", "deleted", "下架", "已下架", "停售"}
+    ):
+        stock_status, stock_count = "unavailable", 0
+    elif source_status in {"out", "sold_out", "empty", "zero", "缺货", "售罄", "已售罄", "无货"} or count == 0 or raw_qty in (0, "0"):
+        stock_status, stock_count = "out_of_stock", 0
+    elif count is not None and count > 0:
+        stock_status, stock_count = "in_stock", count
+    elif raw_qty in (-1, "-1") or (isinstance(raw_qty, (int, float)) and raw_qty < 0) or source_status != "out":
+        stock_status, stock_count = "in_stock", None
+    else:
+        stock_status, stock_count = "unknown", None
+
+    raw_price = item.get("price")
+    price_str: str | None = None
+    if raw_price not in (None, "") and not isinstance(raw_price, bool):
+        try:
+            numeric = float(raw_price)
+            if numeric > 0:
+                price_str = f"{numeric:.2f}"
+        except (TypeError, ValueError):
+            price_str = None
+
+    return {
+        "status": "done",
+        "stock_status": stock_status,
+        "stock_count": stock_count,
+        "price": price_str,
+        "error": "",
+    }
+
+
 def _probe_ldxp_item(
     parsed: urllib.parse.SplitResult,
     goods_key: str,

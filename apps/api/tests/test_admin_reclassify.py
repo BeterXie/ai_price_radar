@@ -409,3 +409,118 @@ def test_reclassify_auto_approves_low_confidence_upgrade_without_reviving_hidden
         assert o_upgrade.approved is True
         assert "manual_unapproved" not in (o_upgrade.tags or [])
     engine.dispose()
+
+
+def test_reclassify_demotes_approved_offers_when_unclassified_or_low_confidence():
+    from app.routers.admin import reclassify_offer
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        plus = Product(slug="chatgpt-plus", platform="OpenAI", display_name="ChatGPT Plus")
+        pro200 = Product(slug="chatgpt-pro-200", platform="OpenAI", display_name="ChatGPT Pro 200")
+        shop = Shop(token="DEMOTE", name="Demote Shop", source_url="https://example.com", platform="ldxp")
+        db.add_all([plus, pro200, shop])
+        db.flush()
+
+        # 1. Previously approved non-target title now reclassifies to None -> must demote approved=False.
+        raw_non_target = RawProduct(
+            shop_id=shop.id, source_product_key="d1",
+            original_name="Notion Business 1年", original_category="Cursor",
+        )
+        # 2. Previously approved Pro 200 at 15 CNY -> hard-blocked (conf=65) -> must demote approved=False.
+        raw_low_conf = RawProduct(
+            shop_id=shop.id, source_product_key="d2",
+            original_name="ChatGPT Pro 200刀 成品号", original_category="GPT",
+        )
+        # 3. Manually locked offer -> must stay approved and untouched by batch reclassify.
+        raw_locked = RawProduct(
+            shop_id=shop.id, source_product_key="d3",
+            original_name="Notion Business 1年", original_category="Cursor",
+        )
+        db.add_all([raw_non_target, raw_low_conf, raw_locked])
+        db.flush()
+
+        o_non_target = Offer(
+            raw_product_id=raw_non_target.id, product_id=plus.id, shop_id=shop.id,
+            price=30, approved=True, active=True, classification_confidence=88,
+        )
+        o_low_conf = Offer(
+            raw_product_id=raw_low_conf.id, product_id=pro200.id, shop_id=shop.id,
+            price=15, approved=True, active=True, classification_confidence=88,
+        )
+        o_locked = Offer(
+            raw_product_id=raw_locked.id, product_id=plus.id, shop_id=shop.id,
+            price=30, approved=True, active=True, classification_confidence=100, tags=["manual_override"],
+        )
+        db.add_all([o_non_target, o_low_conf, o_locked])
+        db.commit()
+
+        reclassify(db)
+        for o in (o_non_target, o_low_conf, o_locked):
+            db.refresh(o)
+        assert o_non_target.product_id is None
+        assert o_non_target.approved is False
+        assert o_low_conf.classification_confidence < 80
+        assert o_low_conf.approved is False
+        assert o_locked.product_id == plus.id
+        assert o_locked.approved is True
+
+        # Single-offer reclassify also demotes when dropping to None.
+        reclassify_offer(o_locked.id, db)
+        db.refresh(o_locked)
+        assert o_locked.product_id is None
+        assert o_locked.approved is False
+    engine.dispose()
+
+
+def test_update_offer_manual_slug_override_recomputes_delivery_comparable_and_fingerprint():
+    from app.routers.admin import update_offer
+    from app.schemas import AdminOfferUpdate
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        plus = Product(slug="chatgpt-plus", platform="OpenAI", display_name="ChatGPT Plus")
+        sms = Product(slug="chatgpt-access-service", platform="手机接码", display_name="手机接码")
+        shop = Shop(token="OV1", name="Override Shop", source_url="https://example.com", platform="ldxp")
+        db.add_all([plus, sms, shop])
+        db.flush()
+
+        raw = RawProduct(
+            shop_id=shop.id,
+            source_product_key="ov-1",
+            original_name="ChatGPT Plus 独享成品号 月卡 质保30天",
+            original_category="GPT",
+        )
+        db.add(raw)
+        db.flush()
+        offer = Offer(
+            raw_product_id=raw.id,
+            product_id=sms.id,
+            shop_id=shop.id,
+            delivery_type="verification_service",
+            is_comparable=True,
+            item_fingerprint="stale-sms-fp",
+            active=True,
+            approved=True,
+        )
+        db.add(offer)
+        db.commit()
+
+        # Override from SMS service to ChatGPT Plus -> delivery_type & fingerprint must update.
+        update_offer(offer.id, AdminOfferUpdate(product_slug="chatgpt-plus"), db)
+        db.refresh(offer)
+        assert offer.product_id == plus.id
+        assert offer.delivery_type == "finished_account"
+        assert offer.is_comparable is True
+        assert offer.item_fingerprint != "stale-sms-fp"
+        fp_plus = offer.item_fingerprint
+
+        # Override to empty slug -> unclassified, is_comparable=False, fingerprint updated.
+        update_offer(offer.id, AdminOfferUpdate(product_slug=""), db)
+        db.refresh(offer)
+        assert offer.product_id is None
+        assert offer.is_comparable is False
+        assert offer.item_fingerprint != fp_plus
+    engine.dispose()

@@ -408,3 +408,22 @@ def test_snapshot_catalog_treats_stale_in_stock_as_unconfirmed():
     assert [offer["id"] for _, offer in catalog.search(QuoteQuery(product="chatgpt-plus"), now=now)] == [2]
     assert [offer["id"] for _, offer in catalog.search(QuoteQuery(product="chatgpt-plus", stock="in_stock", related=True), now=now)] == [2]
     assert [offer["id"] for _, offer in catalog.search(QuoteQuery(product="chatgpt-plus", related=True), now=now)] == [2, 1, 3]
+
+
+def test_public_catalog_excludes_unavailable_offers_and_closed_shops(catalog):
+    data, client = catalog
+    data.product("chatgpt-plus", "OpenAI", "ChatGPT Plus")
+    ok_id = data.offer("ok", "chatgpt-plus", "ChatGPT Plus 成品号", "20", shop="open-shop")
+    data.offer("unavail", "chatgpt-plus", "ChatGPT Plus 已下架", "10", stock="unavailable", shop="open-shop")
+    data.offer("closed-shop-offer", "chatgpt-plus", "ChatGPT Plus 打烊店", "12", stock="in_stock", shop="closed-shop")
+
+    with data.factory() as db:
+        closed_shop = db.scalar(select(Shop).where(Shop.token == "closed-shop"))
+        closed_shop.status = "closed"
+        db.commit()
+    clear_public_read_caches()
+
+    offers = client.get("/api/v1/products/chatgpt-plus/offers").json()["items"]
+    assert [row["id"] for row in offers] == [ok_id]
+    groups = client.get("/api/v1/catalog/groups").json()["items"]
+    assert [g["representative"]["id"] for g in groups] == [ok_id]

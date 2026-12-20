@@ -389,3 +389,34 @@ def test_unavailable_404_echoing_credential_aborts_mixed_catalog_without_leaking
     with pytest.raises(ValueError, match="credential") as caught:
         list(kmdian.load_records(kmdian.API_URL))
     assert "test-secret" not in str(caught.value)
+
+
+def test_completed_detail_cache_expires_after_one_hour_and_catches_newly_banned_404(api, monkeypatch, tmp_path):
+    monkeypatch.setenv("COLLECTOR_RESULTS_DIR", str(tmp_path))
+    items = [product("KM_OK", "S1"), product("KM_LATER_BANNED", "S2")]
+    api.responses = [page(items)]
+    first = list(kmdian.load_records(kmdian.API_URL))
+    assert [row["variant_key"] for row in first] == ["KM_OK", "KM_LATER_BANNED"]
+
+    # Advance 1h + 1s: normal completed cache TTL (default 1h) expires and re-verifies detail 404.
+    api.now += 3601
+    api.calls.clear()
+    api.responses = [page(items)]
+    banned_body = json.dumps({"code": 10004, "message": "该商家因违规已被封禁", "data": None}, ensure_ascii=False).encode()
+    api.detail_override = lambda goods_no: (
+        PinnedResponse(404, {"content-type": "application/json"}, banned_body)
+        if goods_no == "KM_LATER_BANNED" else None
+    )
+    second = list(kmdian.load_records(kmdian.API_URL))
+    assert [row["variant_key"] for row in second] == ["KM_OK"]
+    assert not (tmp_path / "kmdian-details" / "KM_LATER_BANNED.json").exists()
+
+
+def test_detail_inactive_flag_skips_off_shelf_item(api):
+    api.responses = [page([product("KM_OK", "S1"), product("KM_OFF", "S2")])]
+    api.detail_override = lambda goods_no: (
+        {"code": 0, "data": {"product": {"goods_no": "KM_OFF", "is_active": False, "description": ""}, "shop": {"shop_code": "S2"}}}
+        if goods_no == "KM_OFF" else None
+    )
+    rows = list(kmdian.load_records(kmdian.API_URL))
+    assert [row["variant_key"] for row in rows] == ["KM_OK"]

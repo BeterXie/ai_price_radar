@@ -149,6 +149,9 @@ def _enrich_detail(record: dict[str, Any], client: PinnedHTTPSClient, api_key: s
             raise ValueError("invalid response code")
         if product["goods_no"] != goods_no or shop["shop_code"] != record["raw_json"]["shop_code"]:
             raise ValueError("mismatched identity")
+        if product.get("is_active") is False or product.get("on_sale") is False or shop.get("is_active") is False:
+            logger.warning("skipping inactive kmdian product %s", goods_no)
+            return False
         description = product.get("description")
         usage = product.get("usage_note")
         category = data.get("category_name")
@@ -333,6 +336,8 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
         second_ids = {(row["token"], row["product_key"]) for row in records}
         if first_ids != second_ids:
             raise ValueError("kmdian catalog changed during pagination; retry the complete import")
+    detail_ttl_seconds = max(300, int(os.getenv("KMDIAN_DETAIL_TTL_SECONDS", "3600")))
+    resume_ttl_seconds = max(detail_ttl_seconds, int(os.getenv("KMDIAN_DETAIL_RESUME_TTL_SECONDS", str(24 * 3600))))
     cache_root = os.getenv('KMDIAN_DETAIL_CACHE_DIR','').strip()
     if not cache_root and os.getenv('COLLECTOR_RESULTS_DIR','').strip():
         cache_root = str(Path(os.environ['COLLECTOR_RESULTS_DIR'])/'kmdian-details')
@@ -349,7 +354,7 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
             active_files = {r['variant_key']+'.json' for r in records}
             for old in cache_dir.glob('*.json'):
                 try:
-                    if old.name not in active_files or time.time()-old.stat().st_mtime > 7*24*3600:old.unlink()
+                    if old.name not in active_files or time.time()-old.stat().st_mtime > resume_ttl_seconds:old.unlink()
                 except FileNotFoundError:pass
         except OSError:
             logger.warning('KMDian detail cache unavailable; collection continues within its task budget')
@@ -359,6 +364,8 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
     for index, record in enumerate(records):
         # The existing private result volume lets a later job resume verified
         # detail work when a large catalog reaches the bounded task deadline.
+        # Normal completed runs re-check detail liveness (404/ban/delist) every
+        # detail_ttl_seconds (default 1h) instead of masking 404s for 6h-7d.
         cache_file = cache_dir / (record['variant_key']+'.json') if cache_dir else None
         signature = [record['variant_key'],record['raw_json']['shop_code'],record['raw_json'].get('updated_at')]
         if cache_file:
@@ -370,12 +377,23 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
                 if not isinstance(raw, dict):
                     raise ValueError('invalid cached detail')
                 age = time.time()-cached['saved_at']
-                if (cached['identity']==signature and (age < 6*3600 or cached['saved_at'] > completed_at and age < 7*24*3600)
+                within_normal_ttl = age < detail_ttl_seconds
+                within_unfinished_resume = cached['saved_at'] > completed_at and age < resume_ttl_seconds
+                if (cached['identity']==signature and (within_normal_ttl or within_unfinished_resume)
                         and isinstance(raw.get('description'),str) and isinstance(raw.get('description_images'),list)
                         and all(isinstance(item,str) for item in raw['description_images']) and isinstance(cached.get('category_name'),str)):
                     _check_public_content(raw['description'], cached['category_name'], raw['description_images'], api_key)
                     record['raw_json'].update({k:raw[k] for k in ('description','description_images')})
                     record['category_name']=cached['category_name']
+                    if not within_normal_ttl and isinstance(cached.get('saved_observed_at'), str):
+                        try:
+                            cached_obs = datetime.fromisoformat(cached['saved_observed_at'])
+                            if cached_obs.tzinfo is None:
+                                cached_obs = cached_obs.replace(tzinfo=timezone.utc)
+                            if cached_obs < record['observed_at']:
+                                record['observed_at'] = cached_obs
+                        except ValueError:
+                            pass
                     yielded += 1
                     yield record
                     records[index] = None
@@ -403,7 +421,7 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
             continue
         if cache_file:
             try:
-                _write_cache(cache_file,{'identity':signature,'saved_at':time.time(),'category_name':record['category_name'],
+                _write_cache(cache_file,{'identity':signature,'saved_at':time.time(),'saved_observed_at':record['observed_at'].isoformat(),'category_name':record['category_name'],
                     'raw_json':{k:record['raw_json'][k] for k in ('description','description_images')}})
             except OSError:
                 logger.warning('KMDian detail cache write failed; collection continues within its task budget')

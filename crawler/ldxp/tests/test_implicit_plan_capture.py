@@ -74,3 +74,26 @@ def test_email_products_are_captured_for_the_new_email_catalog(title, category):
     matches = scanner._build_matches([row], ["gpt", "claude"], "https://wzyp.cn/shop/TEST", False)
     assert len(matches) == 1
     assert matches[0].raw == row
+
+
+def test_dom_dedupe_merges_with_api_item_and_drops_ghost_dom_rows_and_negative_stock():
+    scanner = object.__new__(BrowserShopScanner)
+    api_item = {"goods_key": "G123", "name": "ChatGPT Plus 成品号", "price": 55.0, "extend": {"stock_count": 0}}
+    dom_dup = {"name": "ChatGPT Plus 成品号", "link": "https://pay.ldxp.cn/item/G123", "_dom_text": "ChatGPT Plus 成品号 ¥55"}
+    dom_valid = {"name": "ChatGPT Plus DOM商品", "link": "https://pay.ldxp.cn/item/GDOM1", "_dom_text": "ChatGPT Plus DOM商品 ¥28.50 库存 4"}
+    dom_ghost = {"name": "ChatGPT Plus 幽灵商品", "link": "https://pay.ldxp.cn/item/G999", "_dom_text": "ChatGPT Plus 幽灵商品"}
+    neg_stock = {"goods_key": "GNEG", "name": "ChatGPT Plus 负数库存", "price": 50.0, "extend": {"stock_count": -1}}
+
+    deduped = scanner._dedupe_products([api_item, dom_dup, dom_valid, dom_ghost, neg_stock])
+    assert len(deduped) == 4
+
+    matches = scanner._build_matches(deduped, ["gpt"], "https://pay.ldxp.cn/shop/TEST", False)
+    by_key = {m.product_key: m for m in matches}
+    assert set(by_key.keys()) == {"G123", "GDOM1", "GNEG"}
+    assert by_key["G123"].stock_count == 0
+    assert by_key["G123"].product_status == "缺货"
+    assert by_key["GDOM1"].listed_price == 28.5
+    assert by_key["GDOM1"].stock_count == 4
+    assert by_key["GDOM1"].product_status == "有货"
+    assert by_key["GNEG"].stock_count is None
+    assert by_key["GNEG"].product_status == "库存未知"

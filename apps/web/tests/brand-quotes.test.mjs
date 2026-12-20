@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { offerClickInit, quoteAvailable, quoteInventory, quoteProductHref, quoteStockState, searchClickContext } from "../lib/brand-quotes.ts";
 
 test("quote inventory distinguishes unavailable, unconfirmed, unknown and numeric stock", () => {
+  assert.equal(quoteInventory({ stock_status: "unavailable", stock_count: 0 }), "已下架/不可用");
   assert.equal(quoteInventory({ stock_status: "out_of_stock", stock_count: 0 }), "缺货");
   assert.equal(quoteInventory({ stock_status: "in_stock", stock_state: "unconfirmed", stock_count: 5 }), "待确认");
   assert.equal(quoteStockState({ stock_status: "in_stock", stock_state: "unconfirmed" }), "unconfirmed");

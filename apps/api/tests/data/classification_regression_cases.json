@@ -1004,16 +1004,16 @@
     "category": "06｜Cursor · 编程效率AI",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "cursor-business",
-    "group": "catalog-cursor-business"
+    "expected_slug": null,
+    "group": "non-target-brand-in-cursor-category"
   },
   {
     "title": "Notion Business 1年（质保30天）｜人工发货",
     "category": "06｜Cursor · 编程效率AI",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "cursor-business",
-    "group": "catalog-cursor-business"
+    "expected_slug": null,
+    "group": "non-target-brand-in-cursor-category"
   },
   {
     "title": "已补货Cursor Team 5x 成品号，质保24小时有效期72小时左右 ｜非Ultra",
@@ -1052,8 +1052,8 @@
     "category": "06｜Cursor · 编程效率AI",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "cursor-premium",
-    "group": "catalog-cursor-premium"
+    "expected_slug": null,
+    "group": "non-target-brand-in-cursor-category"
   },
   {
     "title": "gro premium+cursor Pro十四天仅质保一天成品号",
@@ -1076,24 +1076,24 @@
     "category": "06｜Cursor · 编程效率AI",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "cursor-pro",
-    "group": "catalog-cursor-pro"
+    "expected_slug": null,
+    "group": "non-target-brand-in-cursor-category"
   },
   {
     "title": "【拍前联系确认库存】CapCut Pro 国际版剪映会员成品账号 6天 质保订阅",
     "category": "06｜Cursor · 编程效率AI",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "cursor-pro",
-    "group": "catalog-cursor-pro"
+    "expected_slug": null,
+    "group": "non-target-brand-in-cursor-category"
   },
   {
     "title": "自营 Capcut Pro 一个月 成品 独享",
     "category": "Cursor / Kiro / AI工具",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "cursor-pro",
-    "group": "catalog-cursor-pro"
+    "expected_slug": null,
+    "group": "non-target-brand-in-cursor-category"
   },
   {
     "title": "【Kiro Pro+】2000 Credits/月｜账密+2FA/JSON｜首登质保",
@@ -1148,8 +1148,8 @@
     "category": "Cursor / Kiro / AI工具",
     "description": "",
     "source_platform": "16688",
-    "expected_slug": "cursor-super",
-    "group": "catalog-cursor-super"
+    "expected_slug": null,
+    "group": "non-target-brand-in-cursor-category"
   },
   {
     "title": "【正规实付】Cursor Super月卡成品号，质保30天订阅【官方会员】",
@@ -1692,8 +1692,8 @@
     "category": "✨ xAI / Gr0k / Notion 热门专区",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "grok-team",
-    "group": "catalog-grok-team"
+    "expected_slug": null,
+    "group": "non-target-brand-in-grok-category"
   },
   {
     "title": "Super gr0k ultra月卡成品（质保首登",
@@ -1948,20 +1948,28 @@
     "category": "free",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "verification-google",
-    "group": "catalog-verification-google"
+    "expected_slug": null,
+    "group": "negated-sms-not-verification-google"
   },
   {
     "title": "【gmail注册未接马free】AT号，没有接马， 不是谷歌号看清下单",
     "category": "代理-G FREE",
     "description": "",
     "source_platform": "ldxp",
-    "expected_slug": "verification-google",
-    "group": "catalog-verification-google"
+    "expected_slug": null,
+    "group": "negated-sms-not-verification-google"
   },
   {
     "title": "【gmail注册未接马free】AT号，没有接马， 不是谷歌号看清下单",
     "category": "Free账号",
+    "description": "",
+    "source_platform": "ldxp",
+    "expected_slug": null,
+    "group": "negated-sms-not-verification-google"
+  },
+  {
+    "title": "Google 谷歌邮箱一次性手机接码验证【美国实卡】",
+    "category": "手机号接马",
     "description": "",
     "source_platform": "ldxp",
     "expected_slug": "verification-google",

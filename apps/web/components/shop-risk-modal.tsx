@@ -2,7 +2,13 @@
 
 import type { MouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
-import { ArrowSquareOut, ShieldWarning, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, Flag, ShieldWarning, X } from "@phosphor-icons/react";
+import {
+  QUICK_FEEDBACK_OPTIONS,
+  buildQuickFeedbackPayload,
+  submitQuickFeedback,
+  type QuickFeedbackKind,
+} from "@/lib/offer-feedback";
 import {
   dismissShopRiskToday,
   extractTargetHost,
@@ -11,10 +17,14 @@ import {
   isShopRiskDismissedToday,
 } from "@/lib/shop-risk-consent";
 
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+
 export type ShopRiskTarget = {
   url: string;
   shopName?: string;
   itemName?: string;
+  offerId?: number;
+  productSlug?: string;
   onConfirmClick?: () => void;
 };
 
@@ -68,13 +78,21 @@ export function handleShopOutboundAuxClick(
 export function ShopRiskModalHost() {
   const [target, setTarget] = useState<ShopRiskTarget | null>(null);
   const [skipToday, setSkipToday] = useState(false);
+  const [submittingFeedback, setSubmittingFeedback] = useState<QuickFeedbackKind | null>(null);
+  const [sentFeedback, setSentFeedback] = useState<QuickFeedbackKind[]>([]);
+  const [feedbackNotice, setFeedbackNotice] = useState<{ tone: "success" | "warning" | "danger"; text: string } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const targetGenRef = useRef(0);
 
   useEffect(() => {
     const listener: Listener = (nextTarget) => {
+      targetGenRef.current += 1;
       previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setSkipToday(false);
+      setSubmittingFeedback(null);
+      setSentFeedback([]);
+      setFeedbackNotice(null);
       setTarget(nextTarget);
     };
     listeners.add(listener);
@@ -98,14 +116,48 @@ export function ShopRiskModalHost() {
   if (!target) return null;
 
   const host = extractTargetHost(target.url);
-  const close = () => setTarget(null);
+  const close = () => {
+    targetGenRef.current += 1;
+    setTarget(null);
+  };
 
   const handleConfirm = () => {
     if (skipToday) {
       dismissShopRiskToday();
     }
     target.onConfirmClick?.();
+    targetGenRef.current += 1;
     setTarget(null);
+  };
+
+  const handleFeedback = async (kind: QuickFeedbackKind) => {
+    if (typeof target.offerId !== "number" || submittingFeedback || sentFeedback.includes(kind)) return;
+    const gen = targetGenRef.current;
+    setSubmittingFeedback(kind);
+    setFeedbackNotice(null);
+    const status = await submitQuickFeedback(
+      apiBase,
+      buildQuickFeedbackPayload({
+        offerId: target.offerId,
+        productSlug: target.productSlug,
+        kind,
+      }),
+    );
+    if (targetGenRef.current !== gen) return;
+    setSubmittingFeedback(null);
+    if (status === "sent") {
+      setSentFeedback((prev) => (prev.includes(kind) ? prev : [...prev, kind]));
+      setFeedbackNotice({
+        tone: "success",
+        text: kind === "misclassified"
+          ? "已收到分类纠错，已加入优先复审队列。"
+          : "已收到异常反馈，将在后台优先核验。",
+      });
+    } else if (status === "limited") {
+      setFeedbackNotice({ tone: "warning", text: "反馈过于频繁，请稍后再试。" });
+    } else {
+      setFeedbackNotice({ tone: "danger", text: "反馈提交失败，请稍后重试。" });
+    }
   };
 
   return (
@@ -175,6 +227,46 @@ export function ShopRiskModalHost() {
             • 支付、交付及售后纠纷均由原店铺负责，请妥善保留订单号与交易凭证。
           </li>
         </ul>
+
+        {typeof target.offerId === "number" && (
+          <div className="offer-quick-feedback mt-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs text-[color:var(--muted)]">
+                <Flag size={13} aria-hidden="true" />
+                遇到异常？一键反馈：
+              </span>
+              {QUICK_FEEDBACK_OPTIONS.map((option) => {
+                const alreadySent = sentFeedback.includes(option.key);
+                const busy = submittingFeedback === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    disabled={Boolean(submittingFeedback) || alreadySent}
+                    onClick={() => void handleFeedback(option.key)}
+                    className={`offer-feedback-chip${alreadySent ? " is-sent" : ""}`}
+                  >
+                    {busy ? "提交中…" : alreadySent ? `已反馈${option.label}` : option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {feedbackNotice && (
+              <p
+                role={feedbackNotice.tone === "success" ? "status" : "alert"}
+                className={`mt-1.5 text-xs ${
+                  feedbackNotice.tone === "success"
+                    ? "text-[color:var(--success)]"
+                    : feedbackNotice.tone === "warning"
+                      ? "text-[color:var(--warning)]"
+                      : "text-[color:var(--danger)]"
+                }`}
+              >
+                {feedbackNotice.text}
+              </p>
+            )}
+          </div>
+        )}
 
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-[color:var(--muted)] select-none">
           <input

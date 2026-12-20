@@ -34,6 +34,7 @@ export function quoteAvailable(offer: Offer): boolean {
 /** Keep zero stock distinct from missing inventory and never use a group's stock as a seller's. */
 export function quoteInventory(offer: Offer): string {
   const state = quoteStockState(offer);
+  if (state === "unavailable") return "已下架/不可用";
   if (state === "out_of_stock") return "缺货";
   if (state === "unconfirmed") return "待确认";
   if (state === "in_stock") return offer.stock_count === null ? "有货 · 数量未提供" : `有货 · ${offer.stock_count}`;

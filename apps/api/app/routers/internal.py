@@ -12,6 +12,9 @@ from ..core.config import get_settings
 from ..database import get_db
 from ..models import Shop, SourceIntake
 from ..schemas import (
+    OfferProbeClaimOut,
+    OfferProbeClaimRequest,
+    OfferProbeResultIn,
     SourceDetectionClaimOut,
     SourceDetectionClaimRequest,
     SourceDetectionResult,
@@ -19,6 +22,7 @@ from ..schemas import (
     SourceIntakeClaimRequest,
     SourceIntakeResult,
 )
+from ..services import offer_probe
 from ..security import require_detector_worker, require_intake_worker
 from ..services.detection_scope import detection_scope_filter
 from ..services.source_intake import (
@@ -43,6 +47,12 @@ router = APIRouter(
 detector_router = APIRouter(
     prefix="/api/v1/internal/source-detections",
     tags=["internal-source-detections"],
+    dependencies=[Depends(require_detector_worker)],
+)
+
+offer_probe_router = APIRouter(
+    prefix="/api/v1/internal/offer-probes",
+    tags=["internal-offer-probes"],
     dependencies=[Depends(require_detector_worker)],
 )
 
@@ -584,3 +594,48 @@ def report_source_intake_result(
         )
     db.commit()
     return _response(intake)
+
+
+@offer_probe_router.post("/claim", response_model=list[OfferProbeClaimOut])
+def claim_offer_probes(
+    payload: OfferProbeClaimRequest,
+    db: Session = Depends(get_db),
+) -> list[OfferProbeClaimOut]:
+    rows = offer_probe.claim_offer_probes(
+        db,
+        platform=payload.platform,
+        limit=payload.limit,
+        lease_seconds=payload.lease_seconds,
+    )
+    return [
+        OfferProbeClaimOut(
+            probe_id=row.id,
+            offer_id=row.offer_id,
+            platform=row.platform,
+            target_key=row.target_key,
+            priority=row.priority,
+            lease_expires_at=row.lease_expires_at,
+        )
+        for row in rows
+    ]
+
+
+@offer_probe_router.post("/{probe_id}/result")
+def report_offer_probe_result(
+    probe_id: int,
+    payload: OfferProbeResultIn,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    try:
+        return offer_probe.apply_offer_probe_result(
+            db,
+            probe_id,
+            status=payload.status,
+            stock_status=payload.stock_status,
+            stock_count=payload.stock_count,
+            price=payload.price,
+            error=payload.error,
+            expected_lease_expires_at=payload.lease_expires_at,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="offer probe request not found") from None

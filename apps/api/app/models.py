@@ -214,6 +214,7 @@ class Report(Base):
     status: Mapped[str] = mapped_column(String(30), default="open", index=True)
     public_summary: Mapped[str] = mapped_column(Text, default="")
     merchant_response: Mapped[str] = mapped_column(Text, default="")
+    reporter_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -807,3 +808,60 @@ class RelayPelicanResult(Base):
     prompt: Mapped[str] = mapped_column(Text, default="")
     response_html: Mapped[str] = mapped_column(Text, default="")
     error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class ClassificationDecision(Base):
+    """Content-fingerprint cached classification decision (LLM arbiter or reusable manual pattern)."""
+
+    __tablename__ = "classification_decisions"
+    __table_args__ = (
+        Index("ix_classification_decisions_status_next", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    source_kind: Mapped[str] = mapped_column(String(24), default="llm", index=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    product_slug: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    delivery_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    confidence: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    sample_title: Mapped[str] = mapped_column(Text, default="")
+    sample_category: Mapped[str] = mapped_column(Text, default="")
+    sample_description: Mapped[str] = mapped_column(Text, default="")
+    sample_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    source_platform: Mapped[str] = mapped_column(String(40), default="")
+    rule_slug: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    review_reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
+    model_version: Mapped[str] = mapped_column(String(150), default="")
+    prompt_version: Mapped[str] = mapped_column(String(32), default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class OfferProbeRequest(Base):
+    """On-demand click-time and periodic hot low-stock live verification queue."""
+
+    __tablename__ = "offer_probe_requests"
+    __table_args__ = (
+        Index("ix_offer_probes_claim", "platform", "status", "priority", "created_at"),
+        Index("ix_offer_probes_offer_status", "offer_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id", ondelete="CASCADE"), index=True)
+    platform: Mapped[str] = mapped_column(String(40), index=True)
+    target_key: Mapped[str] = mapped_column(String(300), default="")
+    priority: Mapped[int] = mapped_column(Integer, default=2, index=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result_stock_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    result_stock_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

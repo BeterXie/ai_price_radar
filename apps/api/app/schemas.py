@@ -453,7 +453,7 @@ class MetaResponse(BaseModel):
 class ReportCreate(BaseModel):
     offer_id: int | None = None
     product_slug: str | None = Field(default=None, max_length=160, pattern=r"^[a-z0-9][a-z0-9-]*$")
-    kind: Literal["correction", "unavailable", "fraud_concern", "shop_request", "other"] = "correction"
+    kind: Literal["correction", "unavailable", "misclassified", "fraud_concern", "shop_request", "other"] = "correction"
     message: str = Field(min_length=10, max_length=2000)
     contact: str = Field(default="", max_length=200)
 
@@ -863,6 +863,7 @@ class AdminOfferUpdate(BaseModel):
     active: bool | None = None
     product_slug: str | None = None
     hidden_reason: str | None = Field(default=None, max_length=500)
+    apply_to_similar: bool = False
 
     @field_validator("approved", "active")
     @classmethod
@@ -940,6 +941,80 @@ class BotAISettingsUpdate(BotAISettings):
 
 class BotAISettingsOut(BotAISettings):
     api_key_configured: bool = False
+
+
+class ClassificationAISettings(BotAISettings):
+    enabled: bool = True
+    use_bot_ai_fallback: bool = True
+    daily_limit: int = Field(default=300, ge=10, le=5000)
+    min_auto_approve_confidence: int = Field(default=85, ge=70, le=100)
+
+
+class ClassificationAISettingsUpdate(ClassificationAISettings):
+    api_key: SecretStr | None = Field(default=None, max_length=4096)
+    clear_api_key: bool = False
+
+
+class ClassificationAISettingsOut(ClassificationAISettings):
+    api_key_configured: bool = False
+    bot_ai_fallback_available: bool = False
+    effective_source: Literal["dedicated", "bot_ai", "disabled"] = "disabled"
+    effective_model: str = ""
+    pending_count: int = 0
+    needs_manual_count: int = 0
+    resolved_count: int = 0
+
+
+class ClassificationDecisionOut(BaseModel):
+    id: int
+    content_hash: str
+    source_kind: str
+    status: str
+    product_slug: str | None = None
+    delivery_type: str | None = None
+    confidence: int = 0
+    reason: str = ""
+    sample_title: str = ""
+    sample_category: str = ""
+    sample_price: Decimal | None = None
+    source_platform: str = ""
+    rule_slug: str | None = None
+    review_reasons: list[str] = Field(default_factory=list)
+    model_version: str = ""
+    prompt_version: str = ""
+    attempts: int = 0
+    last_error: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
+class ClassificationDecisionResolve(BaseModel):
+    product_slug: str = ""
+    reason: str = Field(default="管理员人工确认分类模式", max_length=300)
+
+
+class OfferProbeClaimRequest(BaseModel):
+    platform: Literal["16688"] = "16688"
+    limit: int = Field(default=5, ge=1, le=20)
+    lease_seconds: int = Field(default=60, ge=15, le=300)
+
+
+class OfferProbeClaimOut(BaseModel):
+    probe_id: int
+    offer_id: int
+    platform: str
+    target_key: str
+    priority: int
+    lease_expires_at: datetime
+
+
+class OfferProbeResultIn(BaseModel):
+    status: Literal["done", "failed"] = "done"
+    stock_status: Literal["in_stock", "out_of_stock", "unavailable", "unknown"] | None = None
+    stock_count: int | None = Field(default=None, ge=0, le=10_000_000)
+    price: Decimal | None = Field(default=None, ge=0, le=1_000_000)
+    error: str = Field(default="", max_length=300)
+    lease_expires_at: datetime | None = None
 
 
 class AdminSettingsOut(BaseModel):

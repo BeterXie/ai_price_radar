@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any
 
-from probe import MAX_TASK_SECONDS, PLATFORM_16688_HOSTS, probe_source
+from probe import MAX_TASK_SECONDS, PLATFORM_16688_HOSTS, probe_16688_goods_live, probe_source
 from price_radar_http import PinnedHTTPSClient
 from qualify import QualificationResult, qualify_candidate
 from price_radar_http.pacing import OriginCoolingDown
@@ -29,12 +29,14 @@ def _secret(name):
 
 WORKER_KEY = _secret("DETECTOR_WORKER_KEY")
 DISCOVERY_WORKER_KEY = _secret("DISCOVERY_WORKER_KEY")
-POLL_SECONDS = max(1.0, float(os.getenv("DETECTOR_POLL_SECONDS", "5")))
-CANDIDATE_CLAIM_LIMIT = max(1, int(os.getenv("DISCOVERY_CLAIM_LIMIT", "5")))
-CANDIDATE_LEASE_SECONDS = max(60, int(os.getenv("DISCOVERY_LEASE_SECONDS", "900")))
 DETECTOR_SCOPE = os.getenv('DETECTOR_SCOPE', 'all')
 if DETECTOR_SCOPE not in {'all', '16688', 'other'}:
     raise RuntimeError('DETECTOR_SCOPE must be all, 16688 or other')
+_DEFAULT_POLL = "1.5" if DETECTOR_SCOPE == "16688" else "5"
+POLL_SECONDS = max(0.5, float(os.getenv("DETECTOR_POLL_SECONDS", _DEFAULT_POLL)))
+OFFER_PROBE_CLAIM_LIMIT = max(1, min(20, int(os.getenv("OFFER_PROBE_CLAIM_LIMIT", "5"))))
+CANDIDATE_CLAIM_LIMIT = max(1, int(os.getenv("DISCOVERY_CLAIM_LIMIT", "5")))
+CANDIDATE_LEASE_SECONDS = max(60, int(os.getenv("DISCOVERY_LEASE_SECONDS", "900")))
 
 
 def is_16688(url: str) -> bool:
@@ -118,8 +120,59 @@ def _request(
         return json.loads(response.read().decode("utf-8"))
 
 
-def run_once() -> int:
+def _run_offer_probes() -> int:
+    if not WORKER_KEY or DETECTOR_SCOPE not in {"all", "16688"}:
+        return 0
+    try:
+        probes = _request(
+            "/api/v1/internal/offer-probes/claim",
+            {"platform": "16688", "limit": OFFER_PROBE_CLAIM_LIMIT, "lease_seconds": 60},
+        )
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return 0
+        raise
+    if not isinstance(probes, list) or not probes:
+        return 0
+
     processed = 0
+    client = PinnedHTTPSClient(
+        max_response_bytes=1024 * 1024,
+        max_task_bytes=4 * 1024 * 1024,
+        max_task_seconds=30,
+        request_timeout=10,
+        user_agent="AI-Price-Radar-Detector/1",
+    )
+    for task in probes:
+        if not isinstance(task, dict) or "probe_id" not in task:
+            continue
+        goods_no = str(task.get("target_key") or "").strip()
+        try:
+            payload = probe_16688_goods_live(goods_no, client)
+        except OriginCoolingDown as exc:
+            print(f"Offer probe deferred by origin pacing: probe={task.get('probe_id')} {exc}", flush=True)
+            break
+        except Exception as exc:
+            payload = {
+                "status": "failed",
+                "stock_status": None,
+                "stock_count": None,
+                "price": None,
+                "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+            }
+        if task.get("lease_expires_at"):
+            payload = {**payload, "lease_expires_at": task["lease_expires_at"]}
+        if report_result(f"/api/v1/internal/offer-probes/{task['probe_id']}/result", payload):
+            processed += 1
+            print(
+                f"Probed offer={task.get('offer_id')} goods={goods_no} status={payload.get('stock_status') or payload.get('status')}",
+                flush=True,
+            )
+    return processed
+
+
+def run_once() -> int:
+    processed = _run_offer_probes()
     if WORKER_KEY:
         tasks = _request("/api/v1/internal/source-detections/claim", {
             "limit": 10 if DETECTOR_SCOPE == 'other' else 1, "lease_seconds": 300, "scope": DETECTOR_SCOPE})

@@ -74,7 +74,10 @@ def test_oracle_worker_claims_one_scoped_intake_and_defers_pacing_without_failur
     def busy(url):raise OriginCoolingDown('16688 pacing busy')
     monkeypatch.setattr(worker,'_probe_with_timeout',busy)
     assert worker.run_once()==0
-    assert calls==[('/api/v1/internal/source-detections/claim',{'limit':1,'lease_seconds':300,'scope':'16688'})]
+    assert calls==[
+        ('/api/v1/internal/offer-probes/claim',{'platform':'16688','limit':worker.OFFER_PROBE_CLAIM_LIMIT,'lease_seconds':60}),
+        ('/api/v1/internal/source-detections/claim',{'limit':1,'lease_seconds':300,'scope':'16688'}),
+    ]
 
 
 def test_wrong_scope_is_rejected_before_any_probe(monkeypatch):

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import hashlib
+import logging
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import sys
@@ -205,117 +206,7 @@ class OfferHistory(Base):
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-BRAND_MARKERS = {
-    "chatgpt": [
-        "chatgpt", "chat gpt", "openai", "open ai", "gpt", "chat plus", "codex",
-        "g free", "g-free", "gfree",
-        "g-p-t", "g-pt", "g-p·t", "g·p·t", "chat g", "chatg"
-    ],
-    "claude": ["claude"],
-    "gemini": ["gemini", "google one ai"],
-    "grok": ["supergrok", "super grok", "grok", "x.ai", "x ai", "xai", "super gro"],
-    "x": ["x premium", "xpremium", "twitter", "推特"],
-    "cursor": ["cursor"],
-}
-CHATGPT_API_MARKERS = ["openai api", "open ai api", "gpt api", "api额度", "api 额度", "api余额", "api 余额", "api key", "apikey"]
-CHATGPT_K12_MARKERS = ["chatgpt team", "gpt team", "business", "k12", "团队", "车位", "母号", "自动拉", "团队邀请"]
-CHATGPT_PRO_MARKERS = ["chatgpt pro", "gpt pro", "200刀"]
-CHATGPT_PLUS_MARKERS = [
-    "chatgpt plus", "gpt plus", "chat plus", "plus", "puls", "plsu",
-    "codex plus", "codexplus", "codex plus账号", "codexplus账号", "codex 账号", "codex账号", "codex成品", "codex 成品"
-]
-CHATGPT_GO_MARKERS = ["chatgpt go", "gpt go", "go会员", "go订阅", "codex go", "go菲区", "go cdk"]
-CHATGPT_FREE_MARKERS = [
-    "chatgpt free", "gpt free", "g free", "g-free", "gfree",
-    "codex free", "codex-free", "codexfree", "codex【free", "codex 【free",
-    "free账号", "free号", "free 账号", "free 号", "免费账号", "普通账号", "普通号", "普号", "白号",
-    "free账密", "free-账密", "free 账密", "free成品", "free 成品", "free底号", "free 底号",
-    "outlook free", "icloud free", "gmail free", "yahoo free",
-    "福利号", "资格号", "体验号",
-    "可升级plus", "可升plus", "升级plus", "可开plus", "开plus专用", "开通plus专用", "开通plus必备", "升级专用", "plus底号", "好底号", "未绑卡",
-    "不含plus", "不含 plus", "不是plus", "不是 plus", "非plus", "非 plus", "无plus", "无 plus"
-]
-CHATGPT_NON_PRODUCT_MARKERS = ["镜像站", "教程", "使用指南", "购买指南", "攻略", "授权神器", "自动化授权"]
-CHATGPT_AMBIGUOUS_CREDIT_MARKERS = ["刀额度", "美元额度"]
-IMPLICIT_CHATGPT_MARKERS = ["成品", "半成品", "首登"]
-NON_TARGET_PLUS_MARKERS = ["百度", "网盘", "小红书", "加速器", "梯子", "夸克", "迅雷", "youtube", "netflix", "spotify", "office", "wps"]
 PLATFORM_16688 = "16688"
-RELAY_MARKERS = ["中转", "反代", "sub2api", "倍率", "分组"]
-SHARED_POOL_MARKERS = ["号池", "共享池", "共享号", "拼车池", "拼车", "共享账号", "多人共享", "车位", "车号"]
-TRIAL_MARKERS = ["日抛", "体验版", "体验号", "试用号", "小时号"]
-GENERIC_EMAIL_MARKERS = ["gmail", "谷歌邮箱", "谷歌邮件", "谷歌账号", "outlook", "hotmail", "icloud", "ic邮箱", "微软邮箱"]
-CATEGORY_COMMERCE_MARKERS = [
-    "plus", "pro", "team", "business", "max", "advanced", "ultra", "super", "heavy",
-    "会员", "订阅", "代充", "直充", "充值", "接码", "接马", "实卡号码", "实卡", "号码",
-    "提链", "提炼", "支付链接", "底号", "api", "key", "token", "额度", "成品", "账号", "首登"
-]
-CHATGPT_SERVICE_MARKERS = [
-    "代接码", "代接马", "手机接码", "实卡接码", "一次性接码", "接码服务", "接码卡密", "纯接码", "接马服务",
-    "短信代接", "代接短信", "接验证码", "接收验证码", "接收验证", "自助接收验证码", "短信验证", "手机验证", "提链", "扫码对接", "二维码生成",
-    "cyber认证", "persona认证",
-    "提炼", "代提链", "直卡支付链接", "支付链接", "卡头开通plus必备", "开通plus必备", "提炼cdk",
-    "实卡号码", "无限接马", "无限接码", "一次性接马"
-]
-CHATGPT_PRODUCT_MARKERS = [
-    "成品", "半成品", "账号", "已注册", "会员", "订阅", "代充", "直充", "充值", "白号", "普号",
-    "邮箱直登", "重置号", "反代", "已接码", "已接马", "已接🐎",
-    "未接码", "未接马", "未接🐎", "免接码", "免接马", "账密", "发货格式", "直登", "原生支付",
-    "独享", "自用", "直卡", "新号", "首登"
-]
-CHATGPT_EXPLICIT_PRODUCT_MARKERS = [
-    "成品", "半成品", "账号", "已注册", "会员", "充值", "代充", "直充", "卡密", "cdk", "兑换码",
-    "重置号", "已接码", "已接马", "已接🐎", "未接码", "未接马"
-]
-
-
-def is_chatgpt_service(text: str) -> bool:
-    if contains(text, CHATGPT_SERVICE_MARKERS):
-        return True
-    if "接码" in text or "接马" in text or "接🐎" in text:
-        without_status = (
-            text.replace("已接码", "")
-            .replace("已接马", "")
-            .replace("已接🐎", "")
-            .replace("未接码", "")
-            .replace("未接马", "")
-            .replace("未接🐎", "")
-            .replace("免接码", "")
-            .replace("免接马", "")
-            .replace("需自行接码", "")
-            .replace("需自行接马", "")
-            .replace("自行接码", "")
-            .replace("自行接马", "")
-            .replace("不接码", "")
-            .replace("不接马", "")
-        )
-        if "接码" in without_status or "接马" in without_status or "接🐎" in without_status:
-            return True
-    return False
-
-
-TAG_RULES = {
-    "Team": ["team", "团队", "车位"], "Business": ["business"], "K12": ["k12"],
-    "邀请": ["邀请", "自动拉", "拉入"], "母号": ["母号"], "子号": ["子号"],
-    "成品号": ["成品号", "账号密码", "普号", "白号"],
-    "已接码": ["已接码", "已接马", "已接🐎", "已绑手机", "已绑定手机"],
-    "带RT": ["带rt", "含rt", "有rt", "带 rt"],
-    "Sub2API": ["sub2api", "sub2", "cpa格式", "cpa"],
-    "Codex": ["codex"],
-    "代充": ["代充"],
-    "直充": ["直充"], "卡密": ["卡密", "cdk", "兑换码"], "API": ["api", "apikey", "api key"],
-    "自动发货": ["自动发货", "秒发"], "月付": ["月卡", "一个月", "1个月", "30天"],
-}
-RISK_RULES = {
-    "无售后": ["无售后", "不售后", "售出不退"], "无质保": ["无质保", "不质保"],
-    "仅首登保障": ["质保首登", "仅首登", "首登售后"], "账号密码交付": ["账号密码", "邮箱密码", "成品号"],
-    "团队席位": ["团队邀请", "车位", "自动拉", "拉入团队"], "限制退款": ["买错不退", "不可退款", "售出不退"],
-    "共享号池": SHARED_POOL_MARKERS, "中转服务": RELAY_MARKERS, "体验或日抛": TRIAL_MARKERS,
-}
-COMPARABLE_DELIVERY_TYPES = {
-    "subscription_recharge", "finished_account", "semi_finished_account",
-    "session_token", "team_seat", "card_code", "api_credit",
-    "verification_service",
-}
 
 
 @dataclass(slots=True)
@@ -330,326 +221,11 @@ class Classification:
     warranty: str
     use_scenarios: list[str]
     item_fingerprint: str
+    review_reasons: list[str] = field(default_factory=list)
 
 
 def norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[\s_\-—|/\\]+", " ", (str(text or "")).casefold())).strip()
-
-
-def contains(text: str, needles: list[str]) -> bool:
-    target = norm(text)
-    return any(norm(needle) in target for needle in needles)
-
-
-def strip_exclusions(text: str) -> str:
-    return re.sub(r"(?:除|不可|不支持|排除|不含|非|无)\s*(?:codex|plus|puls|plsu)", "", text, flags=re.IGNORECASE)
-
-
-TUTORIAL_ATTACHMENT_RE = re.compile(
-    r"(?:附|带|内附|附带|赠|送|含|带有|包括|配合|看|参考)\s*(?:完整|详细|图文|保姆|小白|登录|使用|中文|操作|激活|配置|新手)?\s*(?:视频|图文)?\s*(?:教程|指南|方法)"
-)
-
-TUTORIAL_STANDALONE_MARKERS = [
-    "保姆教程", "保姆级教程", "图文教程", "文字教程", "视频教程", "使用指南", "购买指南",
-    "注册教程", "开通教程", "订阅教程", "修改教程", "搭建教程", "配置教程", "破甲教程",
-    "接马教程", "接码教程", "手把手", "使用教程", "操作教程", "激活教程", "使用方法",
-    "教程持续更新", "指南教程", "完整教程", "详细教程", "焚诀教程", "手搓"
-]
-
-
-def is_non_product(title_text: str, category_text: str = "", description_text: str = "") -> bool:
-    t_l = norm(title_text)
-    c_l = norm(category_text)
-    d_l = norm(description_text)
-
-    if any(m in c_l for m in ["教程", "虚拟卡", "0刀卡和一刀卡", "反代教程"]):
-        return True
-    if any(m in d_l for m in ["【测试商品】", "仅图文教程", "本商品为教程", "不会发货，不要购买"]):
-        return True
-
-    if t_l.startswith("【教程】") or t_l.startswith("[教程]") or t_l.startswith("教程"):
-        return True
-
-    if any(k in t_l for k in ["教程", "指南", "攻略"]):
-        t_without_attachment = TUTORIAL_ATTACHMENT_RE.sub(" ", t_l)
-        if any(m in t_without_attachment for m in TUTORIAL_STANDALONE_MARKERS):
-            return True
-        if re.search(r"(?:教程|指南|攻略)\s*(?:[！!。.\-_【】\[\]()（）]|\b|$)", t_without_attachment):
-            return True
-
-    direct_title_rejects = [
-        "不要拍", "不要购买", "不可拍", "测试商品", "测试号", "非商品", "买了不发", "防失联", "补差价", "专拍",
-        "接码渠道", "接码平台", "接码地址", "手把手",
-        "邀请返利", "推广返利", "邀请推广", "邀请额度", "额度增加", "邀请资格",
-        "虚拟卡", "0刀卡", "一刀卡",
-        "优惠链接", "提取链接",
-    ]
-    if any(m in t_l for m in direct_title_rejects):
-        return True
-    return False
-
-
-def pro_multiplier(text: str) -> int | None:
-    norm = re.sub(r"\s+", " ", text).replace("×", "x").replace("✖", "x").replace("倍", "x").replace("\ufe0f", "").casefold()
-
-    has_100 = bool(re.search(r"(?<!\d)100\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*100(?!\d)", norm))
-    has_200 = bool(re.search(r"(?<!\d)200\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*200(?!\d)", norm))
-    if has_100 and not has_200:
-        return 5
-    if has_200 and not has_100:
-        return 20
-    if has_100 and has_200:
-        pos_100 = max(m.start() for m in re.finditer(r"(?<!\d)100\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*100(?!\d)", norm))
-        pos_200 = max(m.start() for m in re.finditer(r"(?<!\d)200\s*(?:刀|美金|\$)(?!\d)|(?<!\d)x\s*200(?!\d)", norm))
-        return 20 if pos_200 > pos_100 else 5
-
-    has_5x = bool(re.search(r"(?<!\d)(?:5\s*x|x\s*5)(?!\d)", norm))
-    has_20x = bool(re.search(r"(?<!\d)(?:20\s*x|x\s*20)(?!\d)", norm) or re.search(r"(?<!\d)20\s*x(?=200)", norm))
-    if has_5x and not has_20x:
-        return 5
-    if has_20x and not has_5x:
-        return 20
-    if has_5x and has_20x:
-        matches_5 = [m.start() for m in re.finditer(r"(?<!\d)(?:5\s*x|x\s*5)(?!\d)", norm)]
-        matches_20 = [m.start() for m in re.finditer(r"(?<!\d)(?:20\s*x|x\s*20)(?!\d)|(?<!\d)20\s*x(?=200)", norm)]
-        if matches_5 and matches_20:
-            return 20 if max(matches_20) > max(matches_5) else 5
-
-    return None
-
-
-def delivery_form(text: str) -> str:
-    account_markers = [
-        "成品", "半成品", "账号", "首登", "已接码", "已接马", "已接🐎", "未接码", "未接马", "未接🐎", "免接码", "免接马",
-        "账号密码", "独享", "重置号", "邮箱直登", "原生支付", "gmail", "outlook", "icloud", "自用", "质保首登", "直卡", "新号"
-    ]
-    if contains(text, ["只能反代", "无账号和密码", "无账号密码", "没有账号密码", "没有邮箱账密", "只可反代", "反代专用", "json发货", "仅支持反代", "仅反代"]):
-        return "session_token"
-    if contains(text, ["团队邀请", "team seat", "自动拉", "拉入团队", "子号", "team"]):
-        return "team_seat"
-    if any(w in text for w in ["拼车", "共享账号", "多人共享", "号池", "共享池", "共享号", "拼车池"]):
-        return "shared_pool"
-    if contains(text, SHARED_POOL_MARKERS):
-        return "shared_pool"
-    if is_chatgpt_service(text) and not contains(text, ["成品", "账号密码", "账密", "发货格式", "邮箱直登", "无账号密码", "反代", "重置号"]):
-        return "verification_service"
-    if contains(text, RELAY_MARKERS) and not contains(text, account_markers):
-        return "relay_api"
-    if contains(text, ["api额度", "api 额度", "api余额", "api 余额", "api key", "apikey", "token额度", "key额度", "key 额度"]):
-        return "api_credit"
-    if contains(text, TRIAL_MARKERS):
-        return "trial_account"
-    if contains(text, ["官方充值", "官方直充", "直充", "代充", "充值", "订阅", "卡充"]):
-        return "subscription_recharge"
-    if contains(text, ["卡密", "cdk", "兑换码"]):
-        return "card_code"
-    if contains(text, ["半成品", "首登号", "未接码", "未接马", "需自行接马", "需自行接码"]):
-        return "semi_finished_account"
-    if contains(text, ["成品", "账号密码", "邮箱密码", "已接码", "已接马", "已接🐎", "独享账号", "账号", "重置号", "邮箱直登", "原生支付", "独享", "自用", "gmail", "outlook", "icloud", "保首登", "质保首登"]):
-        return "finished_account"
-    if contains(text, RELAY_MARKERS):
-        return "relay_api"
-    return "unknown"
-
-
-def service_period(text: str) -> str:
-    if contains(text, ["年卡", "一年", "年付"]) or re.search(r"(?<!\d)(?:1\s*年|12\s*个月|365\s*天)", text):
-        return "one_year"
-    if contains(text, ["六个月", "半年", "半年卡"]) or re.search(r"(?<!\d)6\s*个月", text):
-        return "six_months"
-    if contains(text, ["三个月", "季度", "季卡"]) or re.search(r"(?<!\d)3\s*个月", text):
-        return "three_months"
-    if contains(text, ["月卡", "一个月", "月付"]) or re.search(r"(?<!\d)(?:1\s*个月|(?:2[0-9]|3[0-1])\s*天)", text):
-        return "one_month"
-    if re.search(r"(?<!\d)15\s*天", text):
-        return "fifteen_days"
-    if contains(text, ["周卡", "一周"]) or re.search(r"(?<!\d)(?:1\s*周|7\s*天)", text):
-        return "one_week"
-    if contains(text, ["日抛", "一天"]) or re.search(r"(?<!\d)(?:1\s*天|24\s*(?:小时|h))", text):
-        return "one_day"
-    return "unknown"
-
-
-def warranty_type(text: str) -> str:
-    if contains(text, ["无质保", "不质保"]): return "none"
-    if contains(text, ["质保首登", "仅首登", "首登售后", "首登质保"]): return "first_login"
-    durations = (
-        ("subscription_term", r"(?:(?:2[0-9]|3[0-1])\s*天|1\s*个月|一个月|(?<![\d个])月)"),
-        ("one_hour", r"(?:1|一)\s*小时"),
-        ("one_day", r"(?:24\s*小时|(?:1|一)\s*天)"),
-        ("three_days", r"(?:3|三)\s*天"),
-        ("seven_days", r"(?:7|七)\s*天"),
-        ("fifteen_days", r"(?:15|十五)\s*天"),
-    )
-    for warranty, duration in durations:
-        if re.search(rf"质保[^\d]{{0,4}}(?<!\d){duration}|(?<!\d){duration}[^\d]{{0,4}}质保", text):
-            return warranty
-    if contains(text, ["全程质保", "订阅期质保", "质保到期"]): return "subscription_term"
-    return "unknown"
-
-
-def usage_scenarios(text: str) -> list[str]:
-    rules = [
-        ("web", ["网页", "web"]), ("desktop", ["客户端", "app", "桌面端"]),
-        ("codex", ["codex", "sub2api", "sub2", "cpa", "带rt"]), ("api", ["api", "apikey", "api key"]),
-        ("relay", ["中转", "反代"]),
-    ]
-    return [label for label, markers in rules if contains(text, markers)]
-
-
-
-def fingerprint_component(value: str) -> str:
-    value = re.sub(r"<[^>]+>", " ", value.casefold())
-    value = re.sub(r"(?<!\d)\d{1,2}\s*[./-]\s*\d{1,2}(?!\d)", " ", value)
-    value = re.sub(r"(?<!\d)\d{1,2}\s*点(?!\d)", " ", value)
-    return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
-
-
-def item_fingerprint(title: str, description: str, slug: str | None, delivery_type: str, period: str, warranty: str) -> str:
-    payload = "|".join([
-        slug or "unclassified", fingerprint_component(title), fingerprint_component(description)[:2000],
-        delivery_type, period, warranty,
-    ])
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def chatgpt_tier(text: str) -> str | None:
-    if contains(text, ["(cx", "中转站", "不限时"]):
-        return None
-    if "plus分组" in text or "api分组" in text or "中转分组" in text:
-        return None
-
-    # Free accounts or upgrade helper底号 or link tools must not be classified into Plus/Pro
-    if contains(text, CHATGPT_FREE_MARKERS) or contains(text, [
-        "可升级", "开plus专用", "开通plus专用", "开通plus必备", "提链", "提炼", "支付链接", "直卡支付链接",
-        "自行开通plus", "开通plus"
-    ]):
-        return None
-
-    if any(re.search(rf"(?<!\d){q}\s*(?:刀|美金|\$)(?!\d)", text) for q in [5, 10, 15, 25, 30, 50, 100, 120, 150, 200, 300, 500, 1000]):
-        if any(w in text for w in ["额度", "余额", "api", "key", "token", "sol", "image"]):
-            return None
-
-    if contains(text, CHATGPT_K12_MARKERS) or any(w in text for w in ["team", "周额", "周限额", "子号", "母号", "团队邀请"]):
-        if any(w in text for w in ["k12", "edu", "教育", "学生", "高校"]):
-            return "chatgpt-k12"
-        return "chatgpt-k12"
-
-    multiplier = pro_multiplier(text)
-    if multiplier in (5, 20):
-        if any(w in text for w in ["额度", "美金", "team", "子号", "中转", "号池", "api"]):
-            return None
-        return "chatgpt-pro-20x" if multiplier == 20 else "chatgpt-pro-5x"
-
-    if contains(text, ["chatgpt pro", "gpt pro", "chatgpt-pro", "gpt-pro"]):
-        if any(w in text for w in ["team", "周额", "周限额", "子号", "额度", "美金", "号池", "中转", "api"]):
-            return None
-        return "chatgpt-pro-20x"
-    if "200刀" in text and not any(w in text for w in ["team", "周额", "周限额", "子号", "额度", "美金", "号池", "中转", "api"]):
-        return "chatgpt-pro-20x"
-
-    if contains(text, CHATGPT_PLUS_MARKERS):
-        if any(w in text for w in ["team", "周额", "周限额", "子号", "额度", "中转"]):
-            return None
-        if re.search(r"(?<!\d)(?:1|2|3|4|5|6|7|8|9|10|15|25|30|50|100|200|300|500|1000)\s*[刀$]", text):
-            if not re.search(r"(?<!\d)20\s*[刀$]", text):
-                return None
-        if re.search(r"\bapi\b", text, re.IGNORECASE) and not contains(text, ["代充", "直充", "充值", "月卡", "30天", "成品", "sub2"]):
-            return None
-        return "chatgpt-plus"
-
-    return None
-
-
-def explicit_brands(text: str) -> list[str]:
-    return [name for name, markers in BRAND_MARKERS.items() if contains(text, markers)]
-
-
-def first_title_brand(text: str) -> str | None:
-    positions: list[tuple[int, str]] = []
-    for brand, markers in BRAND_MARKERS.items():
-        for marker in markers:
-            position = text.find(norm(marker))
-            if position >= 0:
-                positions.append((position, brand))
-    return min(positions)[1] if positions else None
-
-
-def compact_latin(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", value.casefold())
-
-
-def platform_16688_chatgpt_alias_tier(value: str) -> str | None:
-    compact = compact_latin(value)
-    multiplier = pro_multiplier(value)
-    if multiplier == 20:
-        return "chatgpt-pro-20x"
-    if multiplier == 5:
-        return "chatgpt-pro-5x"
-    if any(marker in compact for marker in ("gptpro", "gtppro", "gpro")):
-        return "chatgpt-pro-20x"
-    if any(marker in compact for marker in ("gptplus", "gtpplus", "gplus")):
-        return "chatgpt-plus"
-    if any(marker in compact for marker in ("gptgo", "gtpgo", "ggo")):
-        return "chatgpt-go"
-    return None
-
-
-def platform_16688_grok_alias(value: str) -> str | None:
-    compact = compact_latin(value)
-    if any(marker in compact for marker in ("groheavy", "grosuper", "supergro")):
-        return "grok-super"
-    if "grofree" in compact:
-        return "grok-account"
-    return None
-
-
-def classify_16688_alias(title_text: str, category_text: str, description_text: str) -> str | None:
-    if (
-        contains(title_text, CHATGPT_NON_PRODUCT_MARKERS)
-        and not contains(title_text, CHATGPT_EXPLICIT_PRODUCT_MARKERS)
-    ) or contains(title_text, NON_TARGET_PLUS_MARKERS):
-        return None
-
-    alias_identity = norm(" ".join([title_text, category_text]))
-    if contains(alias_identity, NON_TARGET_PLUS_MARKERS) or contains(alias_identity, GENERIC_EMAIL_MARKERS):
-        return None
-
-    has_chatgpt_alias = platform_16688_chatgpt_alias_tier(alias_identity) is not None or contains(
-        alias_identity,
-        BRAND_MARKERS["chatgpt"],
-    )
-    if has_chatgpt_alias and contains(alias_identity, CHATGPT_API_MARKERS):
-        if contains(alias_identity, ["中转", "倍率"]):
-            return None
-        return "openai-api-credit"
-
-    title_grok = platform_16688_grok_alias(title_text)
-    if title_grok:
-        return title_grok
-    title_alias = platform_16688_chatgpt_alias_tier(title_text)
-    if title_alias:
-        return title_alias
-
-    title_plain_tier = None
-    if contains(title_text, CHATGPT_PLUS_MARKERS):
-        title_plain_tier = "chatgpt-plus"
-    elif contains(title_text, CHATGPT_GO_MARKERS):
-        title_plain_tier = "chatgpt-go"
-    elif contains(title_text, CHATGPT_PRO_MARKERS):
-        multiplier = pro_multiplier(title_text)
-        title_plain_tier = "chatgpt-pro-5x" if multiplier == 5 else "chatgpt-pro-20x"
-
-    context = " ".join([category_text, description_text])
-    context_grok = platform_16688_grok_alias(context)
-    context_chatgpt = platform_16688_chatgpt_alias_tier(context)
-    if title_plain_tier and context_chatgpt:
-        return title_plain_tier
-    if context_grok and not context_chatgpt and contains(title_text, CATEGORY_COMMERCE_MARKERS):
-        return context_grok
-    if context_chatgpt and contains(title_text, CATEGORY_COMMERCE_MARKERS):
-        return context_chatgpt
-    return None
 
 
 def classify_identity(
@@ -670,6 +246,7 @@ def classify(
     *,
     source_platform: str = "",
     price: float | str | Decimal | None = None,
+    currency: str = "CNY",
 ) -> Classification:
     raw = raw or {}
     source_platform = source_platform or str(raw.get("source_platform") or "")
@@ -692,6 +269,7 @@ def classify(
         " ".join(str(value or "") for value in description_values),
         source_platform=source_platform,
         price=price,
+        currency=currency,
     )
     return Classification(
         slug=result.slug,
@@ -704,6 +282,7 @@ def classify(
         warranty=result.warranty,
         use_scenarios=result.use_scenarios,
         item_fingerprint=result.item_fingerprint,
+        review_reasons=result.review_reasons,
     )
 
 
@@ -745,15 +324,9 @@ def parse_json(value: Any) -> dict[str, Any]:
 
 
 def stock_status(value: str, count: int | None) -> str:
-    text = norm(value)
-    if any(word in text for word in ["缺货", "售罄", "无货", "没货", "没有货"]) or re.search(r"\b(?:out of stock|not in stock)\b", text):
-        return "out_of_stock"
-    if any(word in text for word in ["下架", "不可用", "关闭", "暂停"]) or re.search(r"\b(?:unavailable|not available|not purchasable)\b", text):
-        return "unavailable"
-    if "有货" in text or re.search(r"\b(?:in stock|low stock|available|unlimited)\b", text):
-        return "in_stock"
-    if count is not None: return "in_stock" if count > 0 else "out_of_stock"
-    return "unknown"
+    from app.services.classifier import normalize_stock
+
+    return normalize_stock(value, count)
 
 
 RETIRED_PRODUCT_SLUGS = ("zhipu-qingyan-vip", "zhipu-api-credit", "zhipu-account")
@@ -815,8 +388,12 @@ def ensure_products(db: Session) -> dict[str, Product]:
 
 
 def session_for(url: str):
+    from app.services.db_migration import ensure_classification_decisions
+
     engine = create_engine(url, pool_pre_ping=True)
     Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        ensure_classification_decisions(conn)
     return sessionmaker(bind=engine, expire_on_commit=False)()
 
 
@@ -836,7 +413,16 @@ def _record_identity(record: dict[str, Any]) -> tuple[str, str]:
 class OfferBatch:
     """Short-lived identity maps for a single source, inside its savepoint."""
 
-    def __init__(self, db: Session, records: list[dict[str, Any]]):
+    def __init__(
+        self,
+        db: Session,
+        records: list[dict[str, Any]],
+        *,
+        decisions: dict[str, Any] | None = None,
+        min_llm_confidence: int = 85,
+    ):
+        self.decisions = decisions
+        self.min_llm_confidence = min_llm_confidence
         identities = {_record_identity(row) for row in records}
         tokens = {token for token, _ in identities}
         # Each existing row is about to be updated. Read its latest custom name
@@ -937,13 +523,113 @@ def upsert_offer(
 
     price = parse_decimal(record.get("listed_price") if record.get("listed_price") not in (None, "") else record.get("price"))
     currency = normalize_currency(record.get("currency"))
+    effective_platform = str(record.get("source_platform") or shop.platform or "")
     result = classify(
         raw.original_name,
         raw.original_category,
         raw_json,
-        source_platform=str(record.get("source_platform") or shop.platform or ""),
+        source_platform=effective_platform,
         price=price,
+        currency=currency,
     )
+    min_llm_confidence = batch.min_llm_confidence if batch is not None else 85
+    try:
+        from app.services.classification_ai_settings import get_min_auto_approve_confidence
+        from app.services.classification_arbiter import (
+            CachedDecisionSummary,
+            apply_cached_decision,
+            compute_classification_hash,
+            enqueue_gray_zone_decision,
+            lookup_cached_decision,
+            should_enqueue_for_arbitration,
+        )
+        from app.services.classifier import Classification as _ApiClassification
+
+        if batch is None:
+            min_llm_confidence = get_min_auto_approve_confidence(db)
+        desc_parts = [str(raw_json.get("description") or "")]
+        cat_parts = [str(raw.original_category or "")]
+        if effective_platform.strip().casefold() == PLATFORM_16688:
+            cat_val = raw_json.get("sourceCategory") or raw_json.get("source_category")
+            if isinstance(cat_val, dict):
+                cat_parts.append(str(cat_val.get("name") or ""))
+            elif cat_val:
+                cat_parts.append(str(cat_val))
+            desc_parts.extend(str(raw_json.get(k) or "") for k in ("content", "instruction", "remark"))
+        joined_cat = " ".join(cat_parts)
+        joined_desc = " ".join(desc_parts)
+        content_hash = compute_classification_hash(
+            raw.original_name, joined_cat, joined_desc, price, effective_platform,
+        )
+        if batch is not None and batch.decisions is not None:
+            cached_decision = batch.decisions.get(content_hash)
+        else:
+            cached_decision = lookup_cached_decision(db, content_hash)
+        if cached_decision is not None and cached_decision.status == "resolved":
+            api_result = _ApiClassification(
+                slug=result.slug,
+                tags=result.tags,
+                risk_flags=result.risks,
+                confidence=result.confidence,
+                delivery_type=result.delivery_type,
+                is_comparable=result.is_comparable,
+                service_period=result.service_period,
+                warranty=result.warranty,
+                use_scenarios=result.use_scenarios,
+                item_fingerprint=result.item_fingerprint,
+                review_reasons=result.review_reasons,
+            )
+            resolved = apply_cached_decision(
+                title=raw.original_name,
+                category=joined_cat,
+                description=joined_desc,
+                rule_result=api_result,
+                decision=cached_decision,
+                min_llm_confidence=min_llm_confidence,
+            )
+            result = Classification(
+                slug=resolved.slug,
+                tags=resolved.tags,
+                risks=resolved.risk_flags,
+                confidence=resolved.confidence,
+                delivery_type=resolved.delivery_type,
+                is_comparable=resolved.is_comparable,
+                service_period=resolved.service_period,
+                warranty=resolved.warranty,
+                use_scenarios=resolved.use_scenarios,
+                item_fingerprint=resolved.item_fingerprint,
+                review_reasons=resolved.review_reasons,
+            )
+        elif cached_decision is None and should_enqueue_for_arbitration(
+            slug=result.slug,
+            confidence=result.confidence,
+            review_reasons=result.review_reasons,
+        ):
+            enqueued = enqueue_gray_zone_decision(
+                db,
+                content_hash=content_hash,
+                title=raw.original_name,
+                category=joined_cat,
+                description=joined_desc,
+                price=price,
+                source_platform=effective_platform,
+                rule_slug=result.slug,
+                review_reasons=result.review_reasons,
+            )
+            if enqueued is not None and batch is not None and batch.decisions is not None:
+                batch.decisions[content_hash] = CachedDecisionSummary(
+                    content_hash=enqueued.content_hash,
+                    status=enqueued.status,
+                    source_kind=enqueued.source_kind,
+                    product_slug=enqueued.product_slug,
+                    delivery_type=enqueued.delivery_type,
+                    confidence=int(enqueued.confidence or 0),
+                )
+    except ImportError:
+        pass
+    except Exception:
+        logging.getLogger(__name__).warning("classification_arbiter hook failed during upsert_offer; holding offer for review", exc_info=True)
+        result.confidence = min(result.confidence, 65)
     if batch is None:
         offer = db.scalar(select(Offer).where(Offer.raw_product_id == raw.id))
     count_raw = record.get("stock_count")
@@ -1024,22 +710,26 @@ def upsert_offer(
         offer.snapshot_id = snapshot_id
     offer.source_url = raw.source_url
     offer.observed_at = observed_at
+    llm_approved = "llm_verified" in (result.tags or []) and result.confidence >= min_llm_confidence
+    meets_confidence = result.confidence >= 80 or llm_approved
     if is_new_offer:
         offer.active = True
-        offer.approved = result.slug is not None and result.confidence >= 80
-    elif (
-        not is_manually_locked
-        and not is_manually_unapproved
-        and (was_unclassified or previous_confidence < 80)
-        and offer.product_id is not None
-        and result.confidence >= 80
-        and offer.active
-        and not str(offer.hidden_reason or "").strip()
-    ):
-        # Previously unsupported brands or low-confidence offers already have
-        # raw rows. A later sync must publish newly recognized high-confidence
-        # offers without reviving manually hidden or withdrawn ones.
-        offer.approved = True
+        offer.approved = result.slug is not None and meets_confidence
+    elif not is_manually_locked:
+        if offer.product_id is None or not meets_confidence:
+            # Demote non-locked offers that dropped to unclassified or low confidence
+            # (fixes the one-way approval ratchet where stale misclassifications stayed public).
+            offer.approved = False
+        elif (
+            not is_manually_unapproved
+            and (was_unclassified or previous_confidence < 80 or llm_approved)
+            and offer.active
+            and not str(offer.hidden_reason or "").strip()
+        ):
+            # Previously unsupported brands or low-confidence offers already have
+            # raw rows. A later sync must publish newly recognized high-confidence
+            # offers without reviving manually hidden or withdrawn ones.
+            offer.approved = True
     offer.updated_at = utcnow()
     if changed:
         db.add(OfferHistory(offer_id=offer.id, price=price, currency=currency, stock_count=count, stock_status=status, observed_at=observed_at))

@@ -193,7 +193,29 @@ def _is_gemini_auth_only(text: str) -> bool:
     return "学生认证" in text and not any(word in text for word in ("绑卡一条龙", "包绑卡", "含绑卡", "成品", "直充", "直冲", "代充"))
 
 
+_NEGATED_ACCOUNT_TIER_RE = re.compile(
+    r"(?:非|不是|并非|不含|不包含|不带|无)\s*"
+    r"(?:(?:claude|cursor|gemini|grok)\s*)?"
+    r"(?:team(?:s)?|business|enterprise|max\s*(?:5\s*[x×倍]|20\s*[x×倍])?|ultra(?:\s*(?:(?:5|20)\s*[x×倍]|x\s*(?:5|20)))?|20\s*[x×倍]|5\s*[x×倍]|pro\+|pro\s*plus|pro|plus|super|heavy|拼车)",
+    re.IGNORECASE,
+)
+_SUPPORT_TEAM_PHRASE_RE = re.compile(
+    r"(?:售后|客服|技术|运营|专业|官方|人工|服务|支持|维护|研发|指导)\s*团队",
+    re.IGNORECASE,
+)
+_FORMER_GEMINI_PLAN_RE = re.compile(
+    r"[（(]?\s*原\s*(?:名\s*)?(?:gemini\s*)?advanced\s*[）)]?",
+    re.IGNORECASE,
+)
+
+
 def _tier(brand: str, text: str) -> str | None:
+    text = _SUPPORT_TEAM_PHRASE_RE.sub(" ", text)
+    text = _NEGATED_ACCOUNT_TIER_RE.sub(" ", text)
+    if brand == "gemini":
+        without_former = _FORMER_GEMINI_PLAN_RE.sub(" ", text)
+        if re.search(r"(?<![a-z0-9])(?:plus|pro|ultra)(?![a-z])", without_former, re.I):
+            text = without_former
     if brand in ("claude", "cursor", "grok"):
         if _word(text, "enterprise") or "企业版" in text:
             return f"{brand}-enterprise"

@@ -383,7 +383,8 @@ def test_retired_zhipu_titles_never_enter_the_public_catalog(title: str):
         ("not in stock", 5, "out_of_stock"),
         ("not purchasable", None, "unavailable"),
         ("没有货", 0, "out_of_stock"),
-        ("available", 0, "in_stock"),
+        ("available", 0, "out_of_stock"),
+        ("available", None, "in_stock"),
         ("low stock", 1, "in_stock"),
         ("unlimited", None, "in_stock"),
     ],
@@ -812,3 +813,103 @@ def test_provider_api_quota_is_not_promoted_to_email_catalog():
 ])
 def test_auxiliary_rules_ignore_attachments_and_contact_details(title, description, slug):
     assert classify_product(title, description=description).slug == slug
+
+
+@pytest.mark.parametrize(
+    ("title", "category", "description", "source_platform", "price", "expected_slug"),
+    [
+        # HTML/CSS pollution must not trigger Pro/Max/alias matches.
+        ("Claude 基础普号", "Claude", '<div style="max-width:600px"><strong>Pro</strong> tip</div>', "16688", 12.0, "claude-account"),
+        ("TG Pro 会员月卡", "其他", "<p>Telegram</p>", "16688", 25.0, None),
+        # Substring/non-target brand guards.
+        ("Steam 账号直充 100元", "ChatGPT", "", "ldxp", 100.0, None),
+        ("MaxAI.me Pro 会员", "AI工具", "", "ldxp", 30.0, None),
+        ("Notion Business 3个月权益链接", "06｜Cursor · 编程效率AI", "", "16688", 30.0, None),
+        ("Windsurf Pro（支持 Claude / GPT）", "AI 编程工具", "", "ldxp", 80.0, None),
+        # Numeric dollar card must not hit "0刀卡" virtual-card rule.
+        ("OpenAI API 10刀卡 余额兑换", "API", "", "ldxp", 35.0, "openai-api-credit"),
+        ("ChatGPT Pro 200刀卡 官方充值", "ChatGPT", "", "ldxp", 1200.0, "chatgpt-pro-200"),
+        # Negations & support team phrases must not hijack tier.
+        ("Claude Pro 成品号（非Max，联系售后团队）", "Claude", "", "ldxp", 120.0, "claude-pro"),
+        ("ChatGPT Plus 成品号（非Team，售后团队24h在线）", "GPT", "", "ldxp", 88.0, "chatgpt-plus"),
+        # Physical card channel & negated SMS must not misclassify as SMS service.
+        ("越南实卡渠道GPT PLUS 成品号 带邮箱2FA", "GPT Plus", "", "ldxp", 48.0, "chatgpt-plus"),
+        ("ChatGPT Plus 成品号 无接码", "GPT Plus", "", "ldxp", 45.0, "chatgpt-plus"),
+        ("ChatGPT Plus 成品号 不用接码", "GPT Plus", "", "ldxp", 45.0, "chatgpt-plus"),
+        # Multi-SKU " · " variant precedence.
+        ("ChatGPT Plus / Claude Pro · Claude Pro 1个月", "AI", "", "dujiao_next", 120.0, "claude-pro"),
+        # Recharge prerequisite wording & explicit Plus with "周额".
+        ("ChatGPT Plus 官方直充（支持普号/白号/未绑卡）", "GPT", "", "ldxp", 95.0, "chatgpt-plus"),
+        ("帮升级Plus 一个月 官方正规直充", "GPT", "", "ldxp", 100.0, "chatgpt-plus"),
+        # API credit category must not let bare dollar amount become Pro subscription.
+        ("gpt 100刀", "API额度", "", "ldxp", 200.0, "openai-api-credit"),
+    ],
+)
+def test_p0_classification_bug_regressions(
+    title: str,
+    category: str,
+    description: str,
+    source_platform: str,
+    price: float,
+    expected_slug: str | None,
+):
+    result = classify_product(
+        title,
+        category,
+        description,
+        source_platform=source_platform,
+        price=price,
+    )
+    assert result.slug == expected_slug
+
+
+def test_p0_hard_block_lowers_confidence_and_records_review_reasons():
+    # Pro 200 priced at 15 CNY -> extreme price mismatch hard-blocks auto-approval.
+    res_low_pro = classify_product("ChatGPT Pro 200刀 成品号", "GPT", price=15.0)
+    assert res_low_pro.slug == "chatgpt-pro-200"
+    assert res_low_pro.confidence < 80
+    assert "pro_low_price" in res_low_pro.review_reasons
+
+    # SMS service priced at 99 CNY -> hard-blocked.
+    res_high_sms = classify_product("OpenAI Codex 手机接码", "接码", price=99.0)
+    assert res_high_sms.slug == "chatgpt-access-service"
+    assert res_high_sms.confidence < 80
+    assert "service_high_price" in res_high_sms.review_reasons
+
+    # Brand detected only from description -> hard-blocked for review.
+    res_desc_only = classify_product(
+        "【特惠秒发】独享个人月度会员",
+        "通用AI",
+        "本商品为 ChatGPT Plus 官方正规独享号，带完整邮箱密码和2FA",
+        price=88.0,
+    )
+    assert res_desc_only.slug == "chatgpt-plus"
+    assert res_desc_only.confidence < 80
+    assert "brand_from_description" in res_desc_only.review_reasons
+
+
+def test_ocr_regressions_negated_ultra_multiplier_script_delivery_and_usd_pricing():
+    # Negated Ultra with trailing 20x multiplier must not leak 20x into Gemini Ultra 20x.
+    res_neg = classify_product("Gemini Pro 月卡（非Ultra20x）", "Gemini", price=45.0)
+    assert res_neg.slug == "gemini-pro"
+
+    # Marketing phrase "无需换号" must NOT swallow Claude Max 5x multiplier.
+    res_claude_5x = classify_product("claude 无需换号 max 5x 月卡", "Claude", price=580.0)
+    assert res_claude_5x.slug == "claude-max-5x"
+
+    # Script content in description must not pollute delivery_type to shared_pool.
+    res_script = classify_product(
+        "ChatGPT Plus 独享成品号",
+        "GPT",
+        "<script>const hint = '拼车';</script><p>官方独享成品账号</p>",
+        price=120.0,
+    )
+    assert res_script.slug == "chatgpt-plus"
+    assert res_script.delivery_type == "finished_account"
+    assert res_script.is_comparable is True
+
+    # USD 99 ChatGPT Pro (~693 CNY) must NOT be hard-blocked as CNY < 100.
+    res_usd = classify_product("ChatGPT Pro 200刀 成品号", "GPT", price=99.0, currency="USD")
+    assert res_usd.slug == "chatgpt-pro-200"
+    assert "pro_low_price" not in res_usd.review_reasons
+    assert res_usd.confidence >= 80

@@ -534,3 +534,60 @@ def test_remote_connectors_read_through_the_pinned_https_client(monkeypatch):
         ("https://dujiao.example/api/v1/public/config", "application/json"),
         ("https://feed.example/catalog.json", "application/json"),
     ]
+
+
+def test_stock_status_zero_count_overrides_positive_text_and_detects_unavailable():
+    from common import stock_status
+
+    assert stock_status("有货", 0) == "out_of_stock"
+    assert stock_status("in stock", 0) == "out_of_stock"
+    assert stock_status("sold_out", 5) == "out_of_stock"
+    assert stock_status("discontinued", 5) == "unavailable"
+    assert stock_status("in_stock", None) == "in_stock"
+
+
+def test_16688_stock_flags_and_unavailable_shop_errors():
+    from connectors import platform_16688
+    from connectors.base import SourceUnavailableError
+
+    assert platform_16688._stock({"stock_available_quantity": 10, "status": 0}) == (0, "unavailable")
+    assert platform_16688._stock({"stock_available_quantity": 10, "is_sale": False}) == (0, "unavailable")
+    assert platform_16688._stock({"stock_available_quantity": None, "stock_available_status": "sold_out"}) == (0, "out_of_stock")
+    # Preserve Decision #3: -1 / missing stock without explicit negative status stays in_stock.
+    assert platform_16688._stock({"stock_available_quantity": -1, "stock_available_status": ""}) == (None, "in_stock")
+
+    class ClosedClient:
+        def post_json(self, url, payload):
+            return PinnedResponse(200, {"content-type": "application/json"}, json.dumps({"code": 0, "msg": "店铺不存在"}).encode())
+
+    with pytest.raises(SourceUnavailableError, match="店铺不存在"):
+        platform_16688._post_json(ClosedClient(), "https://www.16688.com.cn/shopApi/goods/list", {})
+
+
+def test_dujiao_next_skips_single_404_product_without_aborting_shop(monkeypatch):
+    class FakeClient:
+        normalize_url = staticmethod(PinnedHTTPSClient.normalize_url)
+
+        def __init__(self, **_kwargs):
+            pass
+
+        def get(self, url: str, *, accept: str):
+            if "products?page=1&page_size=1" in url:
+                body = {"status_code": 0, "data": [{"slug": "ok"}], "pagination": {"page": 1, "total_page": 1}}
+            elif "products?page=1&page_size=100" in url:
+                body = {"status_code": 0, "data": [{"slug": "deleted-item"}, {"slug": "ok"}], "pagination": {"page": 1, "total_page": 1}}
+            elif url.endswith("/config"):
+                body = {"status_code": 0, "data": {"currency": "CNY", "brand": {"site_name": "TestShop"}}}
+            elif url.endswith("/categories"):
+                body = {"status_code": 0, "data": []}
+            elif url.endswith("/products/deleted-item"):
+                return PinnedResponse(404, {"content-type": "application/json"}, b'{"status_code":404}')
+            elif url.endswith("/products/ok"):
+                body = {"status_code": 0, "data": {"slug": "ok", "title": "ChatGPT Plus 月卡", "price_amount": "88.00", "stock_status": "in_stock"}}
+            else:
+                raise AssertionError(url)
+            return PinnedResponse(200, {"content-type": "application/json"}, json.dumps(body).encode())
+
+    monkeypatch.setattr(dujiao_next, "PinnedHTTPSClient", FakeClient)
+    records = list(dujiao_next.load_records("https://dujiao.example"))
+    assert [r["product_key"] for r in records] == ["ok"]

@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule LDXP hot low-stock and click-queued fast refresh every 10 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00,10,20,40,50:00
+AccuracySec=5s
+Persistent=false
+Unit=ai-price-radar-collector-hot-ldxp.service
+
+[Install]
+WantedBy=timers.target

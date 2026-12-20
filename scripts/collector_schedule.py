@@ -19,7 +19,7 @@ def collector_release(root):
 def main():
     import fcntl
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['inventory', 'scan', 'discover', 'publish', 'status'])
+    parser.add_argument('action', choices=['inventory', 'hot_ldxp', 'scan', 'discover', 'publish', 'status'])
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     data = root / 'data/collector-results'

@@ -183,10 +183,30 @@ def parse_bundle(path: Path, job_id: str, sources: list[dict], output_dir: Path)
                         raise ValueError("incomplete collection source")
                     if row["status"] != "ok" and source_count:
                         raise ValueError("failed sources cannot publish partial records")
+                    def _token_list(field_name: str) -> list[str]:
+                        raw_tokens = row.get(field_name)
+                        if raw_tokens is None:
+                            return []
+                        if not isinstance(raw_tokens, list) or len(raw_tokens) > 5000:
+                            raise ValueError(f"invalid {field_name} metadata")
+                        cleaned: list[str] = []
+                        for tok in raw_tokens:
+                            if not isinstance(tok, str) or not tok.strip() or len(tok) > 128:
+                                raise ValueError(f"invalid {field_name} token")
+                            cleaned.append(tok.strip())
+                        return cleaned
+                    scanned_tokens = _token_list("scanned_tokens")
+                    closed_tokens = _token_list("closed_tokens")
                     stream.close()
                     stream = None
-                    results.append({"path": str(output_dir / f"{source_index}.jsonl"), "status": row["status"],
-                                    "count": source_count, "error": str(row.get("error", ""))[:500]})
+                    results.append({
+                        "path": str(output_dir / f"{source_index}.jsonl"),
+                        "status": row["status"],
+                        "count": source_count,
+                        "error": str(row.get("error", ""))[:500],
+                        "scanned_tokens": scanned_tokens,
+                        "closed_tokens": closed_tokens,
+                    })
                     source_index += 1
                 elif kind == "complete" and source_index >= 0 and stream is None and len(results) == len(sources) and row.get("sources") == len(sources):
                     done = True

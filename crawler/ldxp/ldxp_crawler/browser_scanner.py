@@ -723,21 +723,39 @@ class BrowserShopScanner:
             return []
 
     @staticmethod
-    def _dedupe_products(products: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _extract_item_key(item: dict[str, Any]) -> str:
+        explicit = clean_text(item.get("goods_key") or item.get("id"))
+        if explicit:
+            return explicit
+        link = clean_text(item.get("link") or item.get("url"))
+        if link:
+            match = re.search(r"/item/([^/?#]+)", link, re.I)
+            if match:
+                return clean_text(urllib.parse.unquote(match.group(1)))
+            return link
+        return clean_text(item.get("name"))
+
+    @classmethod
+    def _dedupe_products(cls, products: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         result: dict[str, dict[str, Any]] = {}
         for item in products:
             if not isinstance(item, dict):
                 continue
-            key = clean_text(item.get("goods_key") or item.get("id") or item.get("link") or item.get("name"))
+            key = cls._extract_item_key(item)
             if not key:
                 continue
             previous = result.get(key)
             if previous:
                 merged = dict(previous)
                 merged.update({k: v for k, v in item.items() if v not in (None, "", [], {})})
+                if not merged.get("goods_key") and not key.startswith("http"):
+                    merged["goods_key"] = key
                 result[key] = merged
             else:
-                result[key] = item
+                copied = dict(item)
+                if not copied.get("goods_key") and not copied.get("id") and not key.startswith("http"):
+                    copied["goods_key"] = key
+                result[key] = copied
         return list(result.values())
 
     def _build_matches(
@@ -787,6 +805,22 @@ class BrowserShopScanner:
                 if item.get("stock_count") is not None
                 else item.get("stock")
             )
+            if stock is not None and stock < 0:
+                stock = None
+            dom_text = clean_text(item.get("_dom_text"))
+            if dom_text:
+                if listed_price is None:
+                    price_match = re.search(r"(?:¥|￥|RMB\s*|CNY\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*元", dom_text, re.IGNORECASE)
+                    if price_match:
+                        listed_price = safe_float(price_match.group(1) or price_match.group(2))
+                if stock is None:
+                    stock_match = re.search(r"库存\s*[:：]?\s*(\d+)", dom_text)
+                    if stock_match:
+                        stock = safe_int(stock_match.group(1))
+                    elif re.search(r"已售罄|售罄|无货|缺货", dom_text):
+                        stock = 0
+                if listed_price is None and stock is None:
+                    continue
             status_num = safe_int(item.get("status"))
             if shop_closed:
                 product_status = "店铺暂停营业"

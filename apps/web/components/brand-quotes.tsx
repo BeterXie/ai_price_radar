@@ -2,12 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, Fire, Storefront, X } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Fire, Flag, Storefront, X } from "@phosphor-icons/react";
 import { SITE_ID } from "@/lib/brands";
 import { offerClickInit, quoteAvailable, quoteBrand, quoteCategory, quoteDelivery, quoteInventory, quotePeriod, quoteProductHref, searchClickContext, type SearchClickContext } from "@/lib/brand-quotes";
 import { money, exactTime, relativeTime } from "@/lib/format";
 import { WARRANTY_LABELS } from "@/lib/catalog";
 import { fetchGroupShopOffers } from "@/lib/group-offers";
+import {
+  QUICK_FEEDBACK_OPTIONS,
+  buildQuickFeedbackPayload,
+  submitQuickFeedback,
+  type QuickFeedbackKind,
+} from "@/lib/offer-feedback";
 import { PlatformIcon } from "@/components/platform-icon";
 import { handleShopOutboundAuxClick, handleShopOutboundClick } from "@/components/shop-risk-modal";
 import { highlightMatchSegments } from "@/lib/search";
@@ -41,6 +47,8 @@ function Visit({ offer, compact = false, clickContext }: { offer: Offer; compact
     url: offer.source_url,
     shopName: offer.shop_name,
     itemName: offer.original_name,
+    offerId: offer.id,
+    productSlug: offer.product_slug,
     onConfirmClick: recordClick,
   };
   return <a className="quote-visit" href={offer.source_url} target="_blank" rel="nofollow noreferrer" onClick={(event) => {
@@ -75,7 +83,46 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
   const [descriptionFailed, setDescriptionFailed] = useState(false);
   const [refreshed, setRefreshed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [submittingFeedback, setSubmittingFeedback] = useState<QuickFeedbackKind | null>(null);
+  const [sentFeedback, setSentFeedback] = useState<QuickFeedbackKind[]>([]);
+  const [feedbackNotice, setFeedbackNotice] = useState<{ tone: "success" | "warning" | "danger"; text: string } | null>(null);
+  const feedbackGenRef = useRef(0);
   const canJump = isPrimaryMarket && !standalone && view === "description";
+  useEffect(() => {
+    feedbackGenRef.current += 1;
+    setSubmittingFeedback(null);
+    setSentFeedback([]);
+    setFeedbackNotice(null);
+  }, [quote.offer.id]);
+  const handleQuickFeedback = async (kind: QuickFeedbackKind) => {
+    if (submittingFeedback || sentFeedback.includes(kind)) return;
+    const gen = feedbackGenRef.current;
+    setSubmittingFeedback(kind);
+    setFeedbackNotice(null);
+    const status = await submitQuickFeedback(
+      apiBase,
+      buildQuickFeedbackPayload({
+        offerId: quote.offer.id,
+        productSlug: quote.offer.product_slug || quote.slug,
+        kind,
+      }),
+    );
+    if (feedbackGenRef.current !== gen) return;
+    setSubmittingFeedback(null);
+    if (status === "sent") {
+      setSentFeedback((prev) => (prev.includes(kind) ? prev : [...prev, kind]));
+      setFeedbackNotice({
+        tone: "success",
+        text: kind === "misclassified"
+          ? "已收到分类纠错，已加入优先复审队列。"
+          : "已收到异常反馈，将在后台优先核验。",
+      });
+    } else if (status === "limited") {
+      setFeedbackNotice({ tone: "warning", text: "反馈过于频繁，请稍后再试。" });
+    } else {
+      setFeedbackNotice({ tone: "danger", text: "反馈提交失败，请稍后重试。" });
+    }
+  };
   useEffect(() => {
     const panel = dialog.current;
     const toolbar = header.current;
@@ -198,6 +245,37 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
           <Caution offer={quote.offer} />
           {quote.offer.low_price_warning && <p className="quote-detail-warning">{quote.offer.low_price_warning}</p>}
           <p className="quote-detail-terms">质保：{WARRANTY_LABELS[quote.offer.warranty] || quote.offer.warranty} · {quote.offer.auto_delivery === true ? "自动发货" : quote.offer.auto_delivery === false ? "人工交付" : "交付方式未提供"}</p>
+          <div className="quote-live-actions">
+            <div className="quote-live-feedback-group">
+              <span className="quote-live-feedback-label">
+                <Flag size={13} aria-hidden="true" />
+                异常反馈
+              </span>
+              {QUICK_FEEDBACK_OPTIONS.map((option) => {
+                const alreadySent = sentFeedback.includes(option.key);
+                const busy = submittingFeedback === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    disabled={Boolean(submittingFeedback) || alreadySent}
+                    onClick={() => void handleQuickFeedback(option.key)}
+                    className={`offer-feedback-chip${alreadySent ? " is-sent" : ""}`}
+                  >
+                    {busy ? "提交中…" : alreadySent ? `已反馈${option.label}` : option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {feedbackNotice && (
+            <p
+              role={feedbackNotice.tone === "success" ? "status" : "alert"}
+              className={`quote-live-feedback-notice is-${feedbackNotice.tone}`}
+            >
+              {feedbackNotice.text}
+            </p>
+          )}
         </div>
         {sponsor && <SponsorGroup items={sponsor} className="quote-detail-sponsor quote-detail-sponsor-desktop" />}
       </div>
