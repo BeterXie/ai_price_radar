@@ -13,7 +13,7 @@ from uuid import uuid4
 from sqlalchemy import func, inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
-from common import session_for, utcnow
+from common import ImportLockUnavailable, session_for, utcnow
 from app.models import CollectorJob, SourceIntake, SourceCandidate
 from common import Shop
 from app.services.collector_protocol import parse_bundle
@@ -347,6 +347,15 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
         db.commit()
         return {"job_id": identity, "published": True, "snapshot_id": result.snapshot_id,
                 "imports": [item.to_dict() for item in result.imports]}
+    except ImportLockUnavailable as exc:
+        db.rollback()
+        job = db.get(CollectorJob, identity, populate_existing=True)
+        if job is not None and job.published_snapshot_id is None:
+            job.status = "collected"
+            job.error = ""
+            job.updated_at = utcnow()
+            db.commit()
+        return {"job_id": identity, "deferred": True, "reason": str(exc)}
     except Exception as exc:
         db.rollback()
         job = db.get(CollectorJob, identity, populate_existing=True)

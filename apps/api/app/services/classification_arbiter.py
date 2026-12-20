@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, inspect, or_, select, text
+from sqlalchemy import and_, func, inspect, or_, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
@@ -486,35 +486,70 @@ def _try_acquire_pg_publication_lock(db: Session) -> bool:
     )
 
 
-def apply_decision_to_live_offers(
+def _price_band_predicate(price: float | str | Decimal | None):
+    """Return an Offer.price SQL predicate matching _price_band(price), or None."""
+    if price in (None, ""):
+        return None
+    try:
+        val = float(price)
+    except (TypeError, ValueError):
+        return None
+    if val <= 0:
+        return Offer.price <= Decimal("0")
+    if val < 5:
+        return and_(Offer.price > Decimal("0"), Offer.price < Decimal("5"))
+    if val < 15:
+        return and_(Offer.price >= Decimal("5"), Offer.price < Decimal("15"))
+    if val < 50:
+        return and_(Offer.price >= Decimal("15"), Offer.price < Decimal("50"))
+    if val < 150:
+        return and_(Offer.price >= Decimal("50"), Offer.price < Decimal("150"))
+    if val < 500:
+        return and_(Offer.price >= Decimal("150"), Offer.price < Decimal("500"))
+    return Offer.price >= Decimal("500")
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _title_search_anchors(sample_title: str) -> list[str]:
+    """Extract up to 2 longest non-ephemeral literal tokens for indexed ILIKE lookup."""
+    stripped = _strip_ephemeral_numbers(sample_title or "")
+    # Keep contiguous CJK/ASCII alnum runs (skipping pure numbers like dates/counts).
+    all_tokens = [
+        tok for tok in re.findall(r"[A-Za-z0-9\u4e00-\u9fff]+", stripped)
+        if not tok.isdigit()
+    ]
+    tokens = [tok for tok in all_tokens if len(tok) >= 3]
+    if not tokens:
+        # Short titles like "会员 7.25" still have selective 2-char anchors when combined
+        # with source_platform + price band.
+        tokens = [tok for tok in all_tokens if len(tok) >= 2]
+    # Deduplicate case-insensitively, preferring longest most-selective runs first.
+    seen: set[str] = set()
+    unique: list[str] = []
+    for tok in sorted(tokens, key=len, reverse=True):
+        key = tok.casefold()
+        if key not in seen:
+            seen.add(key)
+            unique.append(tok)
+        if len(unique) >= 2:
+            break
+    return unique
+
+
+def _find_matching_offer_ids(
     db: Session,
     decision: ClassificationDecision,
     *,
-    products_by_slug: dict[str, int] | None = None,
-    min_llm_confidence: int = 85,
     exclude_offer_id: int | None = None,
-) -> int:
-    """Propagate a resolved decision to matching non-manually-locked offers."""
-    if decision.status != "resolved":
-        return 0
-    is_manual = decision.source_kind == "manual_pattern"
-    if not is_manual and (decision.confidence or 0) < min_llm_confidence:
-        return 0
-    if not _try_acquire_pg_publication_lock(db):
-        logger.info("Deferring classification writeback for %s while catalog publication holds lock", decision.content_hash[:12])
-        return 0
+    scan_recent: bool = False,
+) -> list[int]:
+    """Read-only candidate discovery without holding the catalog publication lock."""
+    if not scan_recent and not decision.sample_title:
+        return []
 
-    if products_by_slug is None:
-        products_by_slug = dict(db.execute(select(Product.slug, Product.id)).all())
-
-    target_slug = decision.product_slug
-    target_product_id = products_by_slug.get(target_slug) if target_slug else None
-    if target_slug and target_product_id is None:
-        return 0
-
-    # Scan recent active/pending offers on the same platform (including date-bumped titles
-    # that share the same normalized content_hash) plus exact sample_title matches.
-    recent_cutoff = utcnow() - timedelta(days=14)
     base_stmt = (
         select(Offer)
         .join(RawProduct, Offer.raw_product_id == RawProduct.id)
@@ -523,17 +558,43 @@ def apply_decision_to_live_offers(
     )
     if decision.source_platform:
         base_stmt = base_stmt.where(Shop.platform == decision.source_platform)
-    if decision.sample_title:
-        base_stmt = base_stmt.where(
-            or_(
-                RawProduct.original_name == decision.sample_title,
-                Offer.observed_at >= recent_cutoff,
-            )
-        )
-    else:
-        base_stmt = base_stmt.where(Offer.observed_at >= recent_cutoff)
+    price_pred = _price_band_predicate(decision.sample_price)
+    if price_pred is not None:
+        base_stmt = base_stmt.where(price_pred)
 
-    updated = 0
+    recent_cutoff = utcnow() - timedelta(days=14)
+    if scan_recent:
+        if decision.sample_title:
+            base_stmt = base_stmt.where(
+                or_(
+                    RawProduct.original_name == decision.sample_title,
+                    Offer.observed_at >= recent_cutoff,
+                )
+            )
+        else:
+            base_stmt = base_stmt.where(Offer.observed_at >= recent_cutoff)
+    else:
+        anchors = _title_search_anchors(decision.sample_title)
+        if anchors:
+            anchor_preds = [
+                RawProduct.original_name.ilike(f"%{_escape_like(anchor)}%", escape="\\")
+                for anchor in anchors
+            ]
+            base_stmt = base_stmt.where(
+                or_(
+                    RawProduct.original_name == decision.sample_title,
+                    and_(*anchor_preds),
+                )
+            )
+        else:
+            base_stmt = base_stmt.where(
+                or_(
+                    RawProduct.original_name == decision.sample_title,
+                    Offer.observed_at >= recent_cutoff,
+                )
+            )
+
+    matched_ids: list[int] = []
     last_id = 0
     while True:
         candidates = list(
@@ -556,8 +617,94 @@ def apply_decision_to_live_offers(
             title, category, description, platform = extract_offer_classification_inputs(offer)
             if compute_classification_hash(title, category, description, offer.price, platform) != decision.content_hash:
                 continue
+            matched_ids.append(offer.id)
+    return matched_ids
+
+
+def _apply_decision_to_live_offers_with_status(
+    db: Session,
+    decision: ClassificationDecision,
+    *,
+    products_by_slug: dict[str, int] | None = None,
+    min_llm_confidence: int = 85,
+    exclude_offer_id: int | None = None,
+    scan_recent: bool = False,
+    fresh_write_txn: bool = False,
+) -> tuple[int, bool]:
+    """Propagate a resolved decision; returns (updated_count, deferred_due_to_lock)."""
+    if decision.status != "resolved":
+        return 0, False
+    is_manual = decision.source_kind == "manual_pattern"
+    if not is_manual and (decision.confidence or 0) < min_llm_confidence:
+        return 0, False
+
+    if products_by_slug is None:
+        products_by_slug = dict(db.execute(select(Product.slug, Product.id)).all())
+
+    target_slug = decision.product_slug
+    target_product_id = products_by_slug.get(target_slug) if target_slug else None
+    if target_slug and target_product_id is None:
+        return 0, False
+
+    decision_id = decision.id
+    decision_source_kind = decision.source_kind
+    decision_hash = decision.content_hash
+    decision_delivery = decision.delivery_type
+    decision_confidence = int(decision.confidence or 0)
+
+    matched_ids = _find_matching_offer_ids(
+        db,
+        decision,
+        exclude_offer_id=exclude_offer_id,
+        scan_recent=scan_recent,
+    )
+    if not matched_ids:
+        return 0, False
+
+    if fresh_write_txn:
+        # End the read-only scan transaction so PostgreSQL acquires a fresh MVCC snapshot
+        # inside the brief locked writeback transaction.
+        db.rollback()
+
+    if not _try_acquire_pg_publication_lock(db):
+        logger.info("Deferring classification writeback for %s while catalog publication holds lock", decision_hash[:12])
+        return 0, True
+
+    if fresh_write_txn and decision_id is not None:
+        latest = db.get(ClassificationDecision, decision_id, populate_existing=True)
+        if (
+            latest is None
+            or latest.status != "resolved"
+            or latest.source_kind != decision_source_kind
+            or latest.product_slug != target_slug
+            or latest.delivery_type != decision_delivery
+            or int(latest.confidence or 0) != decision_confidence
+        ):
+            # A newer admin/manual resolution superseded this decision while scanning.
+            return 0, False
+
+    updated = 0
+    for start in range(0, len(matched_ids), 200):
+        chunk_ids = matched_ids[start:start + 200]
+        offers = list(
+            db.scalars(
+                select(Offer)
+                .options(joinedload(Offer.raw_product), joinedload(Offer.shop))
+                .where(Offer.id.in_(chunk_ids))
+                .execution_options(populate_existing=True)
+            )
+        )
+        for offer in offers:
+            if exclude_offer_id is not None and offer.id == exclude_offer_id:
+                continue
+            tags = list(offer.tags or [])
+            if "manual_override" in tags or (offer.classification_confidence or 0) >= 100:
+                continue
+            title, category, description, platform = extract_offer_classification_inputs(offer)
+            if compute_classification_hash(title, category, description, offer.price, platform) != decision_hash:
+                continue
             is_manually_unapproved = "manual_unapproved" in tags
-            delivery_override = decision.delivery_type if (decision.delivery_type and decision.delivery_type != "unknown") else None
+            delivery_override = decision_delivery if (decision_delivery and decision_delivery != "unknown") else None
             delivery_type, is_comparable, period, warranty, fingerprint = resolve_offer_metadata_for_slug(
                 title,
                 category,
@@ -570,7 +717,7 @@ def apply_decision_to_live_offers(
                 tags.append(marker_tag)
             offer.tags = tags
             offer.product_id = target_product_id
-            offer.classification_confidence = MANUAL_PATTERN_CONFIDENCE if is_manual else int(decision.confidence or 0)
+            offer.classification_confidence = MANUAL_PATTERN_CONFIDENCE if is_manual else decision_confidence
             offer.delivery_type = delivery_type
             offer.is_comparable = is_comparable
             offer.service_period = period
@@ -582,6 +729,34 @@ def apply_decision_to_live_offers(
                 offer.approved = True
             offer.updated_at = utcnow()
             updated += 1
+    return updated, False
+
+
+def apply_decision_to_live_offers(
+    db: Session,
+    decision: ClassificationDecision,
+    *,
+    products_by_slug: dict[str, int] | None = None,
+    min_llm_confidence: int = 85,
+    exclude_offer_id: int | None = None,
+    scan_recent: bool = False,
+    fresh_write_txn: bool = False,
+) -> int:
+    """Propagate a resolved decision to matching non-manually-locked offers.
+
+    Candidate scanning runs read-only without holding PUBLICATION_LOCK_KEY so
+    catalog imports are never starved. The advisory transaction lock is only
+    acquired for the brief targeted writeback of matched offer IDs.
+    """
+    updated, _deferred = _apply_decision_to_live_offers_with_status(
+        db,
+        decision,
+        products_by_slug=products_by_slug,
+        min_llm_confidence=min_llm_confidence,
+        exclude_offer_id=exclude_offer_id,
+        scan_recent=scan_recent,
+        fresh_write_txn=fresh_write_txn,
+    )
     return updated
 
 
@@ -622,7 +797,11 @@ def record_manual_pattern_override(
     decision.next_attempt_at = None
     decision.updated_at = now
     db.flush()
-    propagated = apply_decision_to_live_offers(db, decision, exclude_offer_id=offer.id)
+    propagated, deferred = _apply_decision_to_live_offers_with_status(
+        db, decision, exclude_offer_id=offer.id, scan_recent=True, fresh_write_txn=False
+    )
+    if deferred:
+        decision.next_attempt_at = utcnow() + timedelta(minutes=2)
     return decision, propagated
 
 
@@ -640,6 +819,58 @@ def _today_llm_call_count(db: Session, now: datetime) -> int:
     )
 
 
+def retry_deferred_writebacks(
+    db: Session,
+    *,
+    products_by_slug: dict[str, int] | None = None,
+    min_llm_confidence: int = 85,
+    limit: int = ARBITER_BATCH_SIZE,
+) -> int:
+    """Retry live-offer writebacks for resolved decisions previously deferred by publication lock."""
+    now = utcnow()
+    deferred_ids = list(
+        db.scalars(
+            select(ClassificationDecision.id)
+            .where(
+                ClassificationDecision.status == "resolved",
+                ClassificationDecision.next_attempt_at.is_not(None),
+                ClassificationDecision.next_attempt_at <= now,
+            )
+            .order_by(ClassificationDecision.next_attempt_at.asc(), ClassificationDecision.id.asc())
+            .limit(limit)
+        )
+    )
+    if not deferred_ids:
+        return 0
+    if products_by_slug is None:
+        products_by_slug = dict(db.execute(select(Product.slug, Product.id)).all())
+    db.rollback()
+    total_updated = 0
+    for decision_id in deferred_ids:
+        decision = db.get(ClassificationDecision, decision_id)
+        if decision is None or decision.status != "resolved":
+            db.rollback()
+            continue
+        scan_recent = decision.source_kind == "manual_pattern"
+        updated, deferred = _apply_decision_to_live_offers_with_status(
+            db,
+            decision,
+            products_by_slug=products_by_slug,
+            min_llm_confidence=min_llm_confidence,
+            scan_recent=scan_recent,
+            fresh_write_txn=True,
+        )
+        decision = db.get(ClassificationDecision, decision_id)
+        if decision is not None:
+            decision.next_attempt_at = (utcnow() + timedelta(minutes=2)) if deferred else None
+        db.commit()
+        total_updated += updated
+        if deferred:
+            # Publication lock is currently held; retry remaining deferred items next tick.
+            break
+    return total_updated
+
+
 def process_pending_decisions_batch(
     db: Session,
     *,
@@ -651,132 +882,149 @@ def process_pending_decisions_batch(
         return stats
 
     try:
-        config, source = classification_ai_settings.resolve_runtime_config(db)
-    except classification_ai_settings.ClassificationAIConfigurationError:
-        return stats
-    if config is None or source == "disabled":
-        return stats
-
-    now = utcnow()
-    used_today = _today_llm_call_count(db, now)
-    remaining = max(0, int(config.daily_limit) - used_today)
-    if remaining <= 0:
-        return stats
-
-    limit = min(batch_size, remaining)
-    pending_rows = list(
-        db.scalars(
-            select(ClassificationDecision)
-            .where(
-                ClassificationDecision.source_kind == "llm",
-                ClassificationDecision.status == "pending",
-                or_(
-                    ClassificationDecision.next_attempt_at.is_(None),
-                    ClassificationDecision.next_attempt_at <= now,
-                ),
-            )
-            .order_by(ClassificationDecision.created_at.asc(), ClassificationDecision.id.asc())
-            .limit(limit)
+        min_conf = classification_ai_settings.get_min_auto_approve_confidence(db)
+        stats["offers_updated"] += retry_deferred_writebacks(
+            db,
+            min_llm_confidence=min_conf,
+            limit=batch_size,
         )
-    )
-    if not pending_rows:
-        return stats
 
-    candidate_products, products_by_slug = _candidate_products(db)
-    valid_slugs = set(products_by_slug.keys())
-    work_items = [
-        (
-            row.id,
-            row.sample_title,
-            row.sample_category,
-            row.sample_description,
-            row.sample_price,
-            row.source_platform,
-            row.rule_slug,
-            list(row.review_reasons or []),
-        )
-        for row in pending_rows
-    ]
-    # Release DB read transaction before performing external LLM network I/O.
-    db.rollback()
-
-    for (
-        decision_id,
-        title,
-        category,
-        description,
-        price,
-        platform,
-        rule_slug,
-        review_reasons,
-    ) in work_items:
-        stats["processed"] += 1
         try:
-            verdict = call_classification_llm(
-                config,
-                title=title,
-                category=category,
-                description=description,
-                price=price,
-                source_platform=platform,
-                rule_slug=rule_slug,
-                review_reasons=review_reasons,
-                candidate_products=candidate_products,
+            config, source = classification_ai_settings.resolve_runtime_config(db)
+        except classification_ai_settings.ClassificationAIConfigurationError:
+            return stats
+        if config is None or source == "disabled":
+            return stats
+
+        now = utcnow()
+        used_today = _today_llm_call_count(db, now)
+        remaining = max(0, int(config.daily_limit) - used_today)
+        if remaining <= 0:
+            return stats
+
+        limit = min(batch_size, remaining)
+        pending_rows = list(
+            db.scalars(
+                select(ClassificationDecision)
+                .where(
+                    ClassificationDecision.source_kind == "llm",
+                    ClassificationDecision.status == "pending",
+                    or_(
+                        ClassificationDecision.next_attempt_at.is_(None),
+                        ClassificationDecision.next_attempt_at <= now,
+                    ),
+                )
+                .order_by(ClassificationDecision.created_at.asc(), ClassificationDecision.id.asc())
+                .limit(limit)
             )
-        except ArbiterProviderError as exc:
+        )
+        if not pending_rows:
+            return stats
+
+        candidate_products, products_by_slug = _candidate_products(db)
+        valid_slugs = set(products_by_slug.keys())
+        work_items = [
+            (
+                row.id,
+                row.sample_title,
+                row.sample_category,
+                row.sample_description,
+                row.sample_price,
+                row.source_platform,
+                row.rule_slug,
+                list(row.review_reasons or []),
+            )
+            for row in pending_rows
+        ]
+        # Release DB read transaction before performing external LLM network I/O.
+        db.rollback()
+
+        for (
+            decision_id,
+            title,
+            category,
+            description,
+            price,
+            platform,
+            rule_slug,
+            review_reasons,
+        ) in work_items:
+            stats["processed"] += 1
+            try:
+                verdict = call_classification_llm(
+                    config,
+                    title=title,
+                    category=category,
+                    description=description,
+                    price=price,
+                    source_platform=platform,
+                    rule_slug=rule_slug,
+                    review_reasons=review_reasons,
+                    candidate_products=candidate_products,
+                )
+            except ArbiterProviderError as exc:
+                decision = db.get(ClassificationDecision, decision_id)
+                if decision is None or decision.source_kind == "manual_pattern":
+                    db.rollback()
+                    continue
+                decision.attempts = (decision.attempts or 0) + 1
+                decision.last_error = str(exc)[:200]
+                decision.updated_at = utcnow()
+                if decision.attempts >= MAX_ARBITER_ATTEMPTS:
+                    decision.status = "failed"
+                    decision.next_attempt_at = None
+                    stats["failed"] += 1
+                else:
+                    backoff_minutes = 5 * (2 ** (decision.attempts - 1))
+                    decision.next_attempt_at = utcnow() + timedelta(minutes=backoff_minutes)
+                db.commit()
+                continue
+
+            valid, err_msg = validate_verdict_semantics(verdict, valid_slugs)
             decision = db.get(ClassificationDecision, decision_id)
             if decision is None or decision.source_kind == "manual_pattern":
                 db.rollback()
                 continue
+
             decision.attempts = (decision.attempts or 0) + 1
-            decision.last_error = str(exc)[:200]
+            decision.model_version = config.model[:150]
+            decision.prompt_version = PROMPT_VERSION
+            decision.product_slug = verdict.product_slug if valid else None
+            decision.delivery_type = verdict.delivery_type
+            decision.confidence = verdict.confidence
+            decision.reason = (verdict.reason if valid else f"语义校验未通过: {err_msg}; {verdict.reason}")[:300]
+            decision.last_error = "" if valid else err_msg[:200]
+            decision.next_attempt_at = None
             decision.updated_at = utcnow()
-            if decision.attempts >= MAX_ARBITER_ATTEMPTS:
-                decision.status = "failed"
-                decision.next_attempt_at = None
-                stats["failed"] += 1
+
+            if valid and verdict.confidence >= config.min_auto_approve_confidence:
+                decision.status = "resolved"
+                stats["resolved"] += 1
+                db.commit()
+                updated, deferred = _apply_decision_to_live_offers_with_status(
+                    db,
+                    decision,
+                    products_by_slug=products_by_slug,
+                    min_llm_confidence=config.min_auto_approve_confidence,
+                    scan_recent=False,
+                    fresh_write_txn=True,
+                )
+                if deferred:
+                    refreshed = db.get(ClassificationDecision, decision_id)
+                    if refreshed is not None and refreshed.status == "resolved":
+                        refreshed.next_attempt_at = utcnow() + timedelta(minutes=2)
+                if updated > 0:
+                    stats["offers_updated"] += updated
+                db.commit()
             else:
-                backoff_minutes = 5 * (2 ** (decision.attempts - 1))
-                decision.next_attempt_at = utcnow() + timedelta(minutes=backoff_minutes)
-            db.commit()
-            continue
-
-        valid, err_msg = validate_verdict_semantics(verdict, valid_slugs)
-        decision = db.get(ClassificationDecision, decision_id)
-        if decision is None or decision.source_kind == "manual_pattern":
-            db.rollback()
-            continue
-
-        decision.attempts = (decision.attempts or 0) + 1
-        decision.model_version = config.model[:150]
-        decision.prompt_version = PROMPT_VERSION
-        decision.product_slug = verdict.product_slug if valid else None
-        decision.delivery_type = verdict.delivery_type
-        decision.confidence = verdict.confidence
-        decision.reason = (verdict.reason if valid else f"语义校验未通过: {err_msg}; {verdict.reason}")[:300]
-        decision.last_error = "" if valid else err_msg[:200]
-        decision.next_attempt_at = None
-        decision.updated_at = utcnow()
-
-        if valid and verdict.confidence >= config.min_auto_approve_confidence:
-            decision.status = "resolved"
-            stats["resolved"] += 1
-            updated = apply_decision_to_live_offers(
-                db,
-                decision,
-                products_by_slug=products_by_slug,
-                min_llm_confidence=config.min_auto_approve_confidence,
-            )
-            stats["offers_updated"] += updated
-        else:
-            decision.status = "needs_manual"
-            stats["needs_manual"] += 1
-        db.commit()
-
-    if stats["offers_updated"] > 0:
-        from .catalog import clear_public_read_caches
-        clear_public_read_caches()
-    return stats
+                decision.status = "needs_manual"
+                stats["needs_manual"] += 1
+                db.commit()
+        return stats
+    finally:
+        if stats["offers_updated"] > 0:
+            from .catalog import clear_public_read_caches
+            clear_public_read_caches()
 
 
 async def classification_arbiter_loop(session_factory) -> None:

@@ -623,3 +623,23 @@ def test_partial_scan_may_cross_intervening_kmdian_snapshot_only_when_kmdian_is_
         _publish_prepared_sources(db, [], [], expected_snapshot_id=baseline, expected_intakes={},
                                   source_label='test', carry_forward_current=False, dry_run=False,
                                   started_at=utcnow(), preserve_local_ldxp=True)
+
+
+def test_publish_ready_defers_instead_of_failing_when_publication_lock_busy(runtime, monkeypatch):
+    import collector_jobs
+    from common import ImportLockUnavailable
+
+    db, directory = runtime
+    job = write_job_bundle(db, directory, ldxp_record())
+
+    def raise_lock_busy(*args, **kwargs):
+        raise ImportLockUnavailable("another catalog import is already running")
+
+    monkeypatch.setattr(collector_jobs, "_publish_prepared_sources", raise_lock_busy)
+    outcome = publish_ready(db, directory, release='test')
+    assert outcome["deferred"] is True
+    refreshed = db.get(CollectorJob, job.id)
+    assert refreshed.status == "collected"
+    assert refreshed.active_lane == "ldxp"
+    assert refreshed.error == ""
+

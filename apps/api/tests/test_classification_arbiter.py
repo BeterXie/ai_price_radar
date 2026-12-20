@@ -311,3 +311,154 @@ def test_manual_override_apply_to_similar_propagates_and_persists_across_reclass
         db_session.refresh(offer)
         assert offer.product_id == plus.id
         assert offer.delivery_type != "verification_service"
+
+
+def test_apply_decision_scans_without_publication_lock_and_background_avoids_full_scan(db_session, monkeypatch):
+    plus = Product(slug="chatgpt-plus", platform="OpenAI", display_name="ChatGPT Plus")
+    shop = Shop(token="L1", name="Shop L1", source_url="https://l1.example", platform="ldxp")
+    db_session.add_all([plus, shop])
+    db_session.flush()
+
+    raw_exact = RawProduct(shop_id=shop.id, source_product_key="p1", original_name="神秘Plus独享", original_category="AI")
+    raw_other = RawProduct(shop_id=shop.id, source_product_key="p2", original_name="完全无关的商品标题", original_category="AI")
+    db_session.add_all([raw_exact, raw_other])
+    db_session.flush()
+
+    o_exact = Offer(raw_product_id=raw_exact.id, product_id=None, shop_id=shop.id, price=Decimal("88.00"), approved=False, active=True)
+    o_other = Offer(raw_product_id=raw_other.id, product_id=None, shop_id=shop.id, price=Decimal("88.00"), approved=False, active=True)
+    db_session.add_all([o_exact, o_other])
+    db_session.commit()
+
+    # Decision whose hash matches NO offers must NEVER acquire the publication advisory lock.
+    lock_calls: list[str] = []
+
+    def fake_try_lock(_db):
+        lock_calls.append("lock")
+        return True
+
+    monkeypatch.setattr(classification_arbiter, "_try_acquire_pg_publication_lock", fake_try_lock)
+
+    no_match = ClassificationDecision(
+        content_hash="f" * 64,
+        source_kind="llm",
+        status="resolved",
+        product_slug="chatgpt-plus",
+        confidence=95,
+        sample_title="不存在的商品",
+        sample_price=Decimal("88.00"),
+        source_platform="ldxp",
+    )
+    db_session.add(no_match)
+    db_session.commit()
+    assert classification_arbiter.apply_decision_to_live_offers(db_session, no_match, scan_recent=False) == 0
+    assert lock_calls == []
+
+    # When a matching offer exists, candidate discovery runs BEFORE acquiring the lock.
+    events: list[str] = []
+    orig_find = classification_arbiter._find_matching_offer_ids
+
+    def tracked_find(*args, **kwargs):
+        events.append("scan")
+        return orig_find(*args, **kwargs)
+
+    def tracked_lock(_db):
+        events.append("lock")
+        return True
+
+    monkeypatch.setattr(classification_arbiter, "_find_matching_offer_ids", tracked_find)
+    monkeypatch.setattr(classification_arbiter, "_try_acquire_pg_publication_lock", tracked_lock)
+
+    exact_hash = compute_classification_hash("神秘Plus独享", "AI", "", Decimal("88.00"), "ldxp")
+    matched = ClassificationDecision(
+        content_hash=exact_hash,
+        source_kind="llm",
+        status="resolved",
+        product_slug="chatgpt-plus",
+        confidence=92,
+        sample_title="神秘Plus独享",
+        sample_price=Decimal("88.00"),
+        source_platform="ldxp",
+    )
+    db_session.add(matched)
+    db_session.commit()
+
+    updated = classification_arbiter.apply_decision_to_live_offers(db_session, matched, scan_recent=False)
+    db_session.commit()
+    assert updated == 1
+    assert events == ["scan", "lock"]
+    db_session.refresh(o_exact)
+    assert o_exact.product_id == plus.id
+    assert o_exact.approved is True
+
+
+def test_short_title_anchor_and_deferred_writeback_retry_on_busy_lock(db_session, monkeypatch):
+    from datetime import timedelta
+    from app.models import utcnow
+
+    plus = Product(slug="chatgpt-plus", platform="OpenAI", display_name="ChatGPT Plus")
+    shop = Shop(token="S_SHORT", name="Short Shop", source_url="https://short.example", platform="ldxp")
+    db_session.add_all([plus, shop])
+    db_session.flush()
+
+    raw1 = RawProduct(shop_id=shop.id, source_product_key="s1", original_name="会员 7.25", original_category="AI")
+    raw2 = RawProduct(shop_id=shop.id, source_product_key="s2", original_name="会员 7.26", original_category="AI")
+    db_session.add_all([raw1, raw2])
+    db_session.flush()
+
+    o1 = Offer(raw_product_id=raw1.id, product_id=None, shop_id=shop.id, price=Decimal("60.00"), approved=False, active=True)
+    o2 = Offer(raw_product_id=raw2.id, product_id=None, shop_id=shop.id, price=Decimal("65.00"), approved=False, active=True)
+    db_session.add_all([o1, o2])
+    db_session.commit()
+
+    bot_cfg = bot_ai_settings.prepare_config(
+        BotAISettingsUpdate(enabled=True, base_url="https://api.openai.com/v1", model="gpt-4o-mini", api_key=SecretStr("sk-test-retry")),
+        bot_ai_settings.read_stored_config(db_session),
+    )
+    bot_ai_settings.save_config(db_session, bot_cfg)
+
+    ch = compute_classification_hash("会员 7.25", "AI", "", Decimal("60.00"), "ldxp")
+    dec = ClassificationDecision(
+        content_hash=ch,
+        source_kind="llm",
+        status="pending",
+        sample_title="会员 7.25",
+        sample_category="AI",
+        sample_price=Decimal("60.00"),
+        source_platform="ldxp",
+    )
+    db_session.add(dec)
+    db_session.commit()
+
+    llm_calls = 0
+
+    def fake_llm(*_args, **_kwargs):
+        nonlocal llm_calls
+        llm_calls += 1
+        return LLMVerdict(product_slug="chatgpt-plus", delivery_type="finished_account", confidence=94, reason="会员成品号")
+
+    monkeypatch.setattr(classification_arbiter, "call_classification_llm", fake_llm)
+    # First tick: publication lock is busy -> decision commits as resolved with next_attempt_at scheduled for retry.
+    monkeypatch.setattr(classification_arbiter, "_try_acquire_pg_publication_lock", lambda _db: False)
+    first = process_pending_decisions_batch(db_session, batch_size=5)
+    assert first["resolved"] == 1
+    assert first["offers_updated"] == 0
+    assert llm_calls == 1
+    db_session.refresh(dec)
+    assert dec.status == "resolved"
+    assert dec.next_attempt_at is not None
+
+    # Advance next_attempt_at and release lock -> second tick retries writeback WITHOUT re-calling LLM and updates BOTH short-title offers!
+    dec.next_attempt_at = utcnow() - timedelta(seconds=5)
+    db_session.commit()
+    monkeypatch.setattr(classification_arbiter, "_try_acquire_pg_publication_lock", lambda _db: True)
+    second = process_pending_decisions_batch(db_session, batch_size=5)
+    assert llm_calls == 1  # ZERO extra LLM call
+    assert second["offers_updated"] == 2
+    db_session.refresh(dec)
+    assert dec.next_attempt_at is None
+    for offer in (o1, o2):
+        db_session.refresh(offer)
+        assert offer.product_id == plus.id
+        assert offer.approved is True
+
+

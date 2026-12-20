@@ -437,8 +437,14 @@ def resolve_classification_decision(
     decision.last_error = ""
     decision.next_attempt_at = None
     decision.updated_at = utcnow()
-    db.flush()
-    propagated = classification_arbiter.apply_decision_to_live_offers(db, decision)
+    db.commit()
+    propagated, deferred = classification_arbiter._apply_decision_to_live_offers_with_status(
+        db, decision, scan_recent=True, fresh_write_txn=True
+    )
+    if deferred:
+        refreshed = db.get(ClassificationDecision, decision_id)
+        if refreshed is not None and refreshed.status == "resolved":
+            refreshed.next_attempt_at = utcnow() + timedelta(minutes=2)
     db.commit()
     from ..services.catalog import clear_public_read_caches
     clear_public_read_caches()
