@@ -6,7 +6,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import and_, case, cast, delete, func, nullslast, or_, select, update
@@ -23,6 +23,7 @@ from ..models import (
     AdSlot,
     AdminBroadcast,
     NotificationOutbox,
+    ClassificationDecision,
     RelayStation,
     Offer,
     Product,
@@ -68,6 +69,10 @@ from ..schemas import (
     AdminSettingsUpdate,
     BotAISettingsOut,
     BotAISettingsUpdate,
+    ClassificationAISettingsOut,
+    ClassificationAISettingsUpdate,
+    ClassificationDecisionOut,
+    ClassificationDecisionResolve,
     AdminStats,
     AdminUserActionLogItem,
     AdminUserDetailOut,
@@ -97,8 +102,8 @@ from ..schemas import (
     UserBotBindingRead,
 )
 from ..security import require_admin
-from ..services.offer_classification import classify_offer
-from ..services import bot_ai_settings
+from ..services.offer_classification import classify_offer, extract_offer_classification_inputs, recompute_offer_metadata_for_slug
+from ..services import bot_ai_settings, classification_ai_settings, classification_arbiter
 from ..services.source_platform import kmdian_identity
 from ..services.promo import AD_SLOTS_ENABLED_KEY, RELAY_HUB_ENABLED_KEY
 from ..services.catalog import get_current_snapshot
@@ -277,6 +282,176 @@ def test_bot_ai_settings(payload: BotAISettingsUpdate, response: Response, db: S
     if not plan or plan.action != "explain" or not {"account", "recharge"}.issubset(plan.topics):
         raise HTTPException(status_code=502, detail="接口已响应，但模型未正确执行价格助手指令，请检查模型的函数调用能力。")
     return {"message": "连接与函数调用测试通过。测试未保存配置。"}
+
+
+@router.get("/classification-ai", response_model=ClassificationAISettingsOut)
+def get_classification_ai_settings(response: Response, db: Session = Depends(get_db)) -> ClassificationAISettingsOut:
+    response.headers["Cache-Control"] = "no-store"
+    return classification_ai_settings.public_config(db)
+
+
+@router.put("/classification-ai", response_model=ClassificationAISettingsOut)
+def update_classification_ai_settings(
+    payload: ClassificationAISettingsUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> ClassificationAISettingsOut:
+    response.headers["Cache-Control"] = "no-store"
+    bot_available, _ = classification_ai_settings._has_usable_bot_ai(db)
+    try:
+        config = classification_ai_settings.prepare_config(
+            payload,
+            classification_ai_settings.read_stored_config(db),
+            bot_ai_available=bot_available,
+        )
+        classification_ai_settings.save_config(db, config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "分类 AI 配置无效，请检查接口、模型和密钥。") from None
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="密钥无法安全读取或保存，请检查服务端凭据加密配置。") from None
+    return classification_ai_settings.public_config(db, config)
+
+
+@router.post("/classification-ai/test")
+def test_classification_ai_settings(
+    payload: ClassificationAISettingsUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    bot_available, _ = classification_ai_settings._has_usable_bot_ai(db)
+    try:
+        draft = classification_ai_settings.prepare_config(
+            payload,
+            classification_ai_settings.read_stored_config(db),
+            bot_ai_available=bot_available,
+        )
+        runtime_config, source = classification_ai_settings.resolve_runtime_config(
+            db,
+            draft.model_copy(update={"enabled": True}),
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "配置无效，请检查接口、模型和密钥。") from None
+    if runtime_config is None or source == "disabled":
+        raise HTTPException(status_code=400, detail="未填写独立分类 AI 配置，且未检测到可用的现有 AI 配置可回退。")
+    candidate_products, _ = classification_arbiter._candidate_products(db)
+    db.close()
+    try:
+        verdict = classification_arbiter.call_classification_llm(
+            runtime_config,
+            title="普拉斯 成品号（印度渠道）带账密2FA",
+            category="ChatGPT",
+            description="官方正规实卡开通，独享月卡",
+            price="18.00",
+            source_platform="ldxp",
+            rule_slug="chatgpt-account",
+            review_reasons=["context_decided_slug"],
+            candidate_products=candidate_products,
+        )
+    except classification_arbiter.ArbiterProviderError:
+        raise HTTPException(status_code=502, detail="分类 AI 测试失败，请检查接口地址、模型名称、密钥与额度。") from None
+    return {
+        "ok": True,
+        "effective_source": source,
+        "effective_model": runtime_config.model,
+        "verdict": verdict.model_dump(),
+        "message": f"分类仲裁测试通过（当前生效来源：{'独立配置' if source == 'dedicated' else '复用现有 AI'} / {runtime_config.model}）。测试未保存配置。",
+    }
+
+
+@router.get("/classification-decisions", response_model=list[ClassificationDecisionOut])
+def list_classification_decisions(
+    status: str = "needs_manual",
+    q: str = "",
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    response: Response = None,
+    db: Session = Depends(get_db),
+) -> list[ClassificationDecision]:
+    stmt = select(ClassificationDecision)
+    if status and status != "all":
+        if status == "review":
+            stmt = stmt.where(ClassificationDecision.status.in_(("needs_manual", "failed", "pending")))
+        else:
+            stmt = stmt.where(ClassificationDecision.status == status)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                ClassificationDecision.sample_title.ilike(like),
+                ClassificationDecision.sample_category.ilike(like),
+                ClassificationDecision.product_slug.ilike(like),
+                ClassificationDecision.rule_slug.ilike(like),
+            )
+        )
+    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    if response is not None:
+        response.headers["X-Total-Count"] = str(total)
+        response.headers["Cache-Control"] = "no-store"
+    return list(
+        db.scalars(
+            stmt.order_by(ClassificationDecision.updated_at.desc(), ClassificationDecision.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    )
+
+
+@router.post("/classification-decisions/{decision_id}/retry")
+def retry_classification_decision(decision_id: int, db: Session = Depends(get_db)) -> dict:
+    decision = db.get(ClassificationDecision, decision_id)
+    if decision is None:
+        raise HTTPException(status_code=404, detail="classification decision not found")
+    decision.source_kind = "llm"
+    decision.status = "pending"
+    decision.attempts = 0
+    decision.next_attempt_at = None
+    decision.last_error = ""
+    decision.updated_at = utcnow()
+    db.commit()
+    return {"ok": True, "id": decision.id, "status": decision.status}
+
+
+@router.post("/classification-decisions/{decision_id}/resolve")
+def resolve_classification_decision(
+    decision_id: int,
+    payload: ClassificationDecisionResolve,
+    db: Session = Depends(get_db),
+) -> dict:
+    decision = db.get(ClassificationDecision, decision_id)
+    if decision is None:
+        raise HTTPException(status_code=404, detail="classification decision not found")
+    cleaned_slug = canonical_product_slug(payload.product_slug.strip()) if payload.product_slug.strip() else None
+    if cleaned_slug is not None:
+        product = db.scalar(select(Product).where(Product.slug == cleaned_slug))
+        if product is None:
+            raise HTTPException(status_code=404, detail="product not found")
+    decision.source_kind = "manual_pattern"
+    decision.status = "resolved"
+    decision.product_slug = cleaned_slug
+    # Clear any stale/invalid LLM delivery_type override so metadata derives cleanly for the confirmed slug.
+    decision.delivery_type = None
+    decision.confidence = classification_arbiter.MANUAL_PATTERN_CONFIDENCE
+    decision.reason = payload.reason.strip() or "管理员人工确认分类模式"
+    decision.model_version = "manual"
+    decision.last_error = ""
+    decision.next_attempt_at = None
+    decision.updated_at = utcnow()
+    db.flush()
+    propagated = classification_arbiter.apply_decision_to_live_offers(db, decision)
+    db.commit()
+    from ..services.catalog import clear_public_read_caches
+    clear_public_read_caches()
+    return {"ok": True, "id": decision.id, "product_slug": cleaned_slug, "propagated": propagated}
+
+
+@router.post("/classification-decisions/run-now")
+def run_classification_arbiter_now(
+    batch_size: Annotated[int, Query(ge=1, le=20)] = 5,
+    db: Session = Depends(get_db),
+) -> dict:
+    stats = classification_arbiter.process_pending_decisions_batch(db, batch_size=batch_size)
+    return {"ok": True, **stats}
 
 
 @router.get("/stats", response_model=AdminStats)
@@ -491,24 +666,43 @@ def offers(
 
 @router.patch("/offers/{offer_id}")
 def update_offer(offer_id: int, payload: AdminOfferUpdate, db: Session = Depends(get_db)) -> dict:
-    offer = db.get(Offer, offer_id)
+    offer = db.scalar(
+        select(Offer)
+        .options(joinedload(Offer.raw_product), joinedload(Offer.shop))
+        .where(Offer.id == offer_id)
+    )
     if offer is None:
         raise HTTPException(status_code=404, detail="offer not found")
     data = payload.model_dump(exclude_unset=True)
+    apply_to_similar = bool(data.pop("apply_to_similar", False))
+    propagated = 0
+    overridden_slug: str | None = None
+    slug_changed = False
     if "product_slug" in data:
+        slug_changed = True
         product_slug = data.pop("product_slug")
         tags = list(offer.tags or [])
-        if "manual_override" not in tags:
-            tags.append("manual_override")
+        if apply_to_similar:
+            tags = [t for t in tags if t != "manual_override"]
+            if "pattern_override" not in tags:
+                tags.append("pattern_override")
+            offer.classification_confidence = classification_arbiter.MANUAL_PATTERN_CONFIDENCE
+        else:
+            if "manual_override" not in tags:
+                tags.append("manual_override")
+            offer.classification_confidence = 100
         offer.tags = tags
-        offer.classification_confidence = 100
         if not product_slug or str(product_slug).strip() == "":
             offer.product_id = None
+            overridden_slug = None
+            recompute_offer_metadata_for_slug(offer, None)
         else:
             product = db.scalar(select(Product).where(Product.slug == canonical_product_slug(str(product_slug))))
             if product is None:
                 raise HTTPException(status_code=404, detail="product not found")
             offer.product_id = product.id
+            overridden_slug = product.slug
+            recompute_offer_metadata_for_slug(offer, product.slug)
     if "approved" in data:
         tags = list(offer.tags or [])
         if data["approved"] is False:
@@ -519,10 +713,16 @@ def update_offer(offer_id: int, payload: AdminOfferUpdate, db: Session = Depends
         offer.tags = tags
     for key, value in data.items():
         setattr(offer, key, value)
+    if slug_changed and apply_to_similar and offer.raw_product is not None:
+        _, propagated = classification_arbiter.record_manual_pattern_override(
+            db,
+            offer,
+            target_slug=overridden_slug,
+        )
     db.commit()
     from ..services.catalog import clear_public_read_caches
     clear_public_read_caches()
-    return {"ok": True, "id": offer.id}
+    return {"ok": True, "id": offer.id, "propagated": propagated}
 
 
 @router.post("/offers/{offer_id}/classification-review")
@@ -561,6 +761,33 @@ def review_offer_classification(offer_id: int, request: Request, response: Respo
     return {"offer_id": offer_id, "rule_slug": rule, "current_slug": current, **review}
 
 
+@router.post("/offers/{offer_id}/probe")
+def enqueue_admin_offer_probe(offer_id: int, db: Session = Depends(get_db)) -> dict:
+    from ..services import offer_probe
+
+    offer = db.scalar(
+        select(Offer)
+        .options(joinedload(Offer.raw_product), joinedload(Offer.shop))
+        .where(Offer.id == offer_id)
+    )
+    if offer is None:
+        raise HTTPException(status_code=404, detail="offer not found")
+    probe, created = offer_probe.enqueue_offer_probe(
+        db, offer, priority=1, cooldown_seconds=0,
+    )
+    if probe is None:
+        return {"ok": False, "queued": False, "offer_id": offer_id, "message": "该来源不支持按需探针或当前探针队列已达上限。"}
+    db.commit()
+    return {
+        "ok": True,
+        "queued": True,
+        "created": created,
+        "probe_id": probe.id,
+        "offer_id": offer_id,
+        "platform": probe.platform,
+    }
+
+
 @router.post("/offers/{offer_id}/reclassify")
 def reclassify_offer(offer_id: int, db: Session = Depends(get_db)) -> dict:
     from ..services.account_plans import ensure_account_plans
@@ -574,7 +801,34 @@ def reclassify_offer(offer_id: int, db: Session = Depends(get_db)) -> dict:
     if offer is None:
         raise HTTPException(status_code=404, detail="offer not found")
     had_manual_unapproved = "manual_unapproved" in (offer.tags or [])
+    min_llm_confidence = classification_ai_settings.get_min_auto_approve_confidence(db)
     result = classify_offer(offer)
+    title, category, description, platform = extract_offer_classification_inputs(offer)
+    content_hash = classification_arbiter.compute_classification_hash(title, category, description, offer.price, platform)
+    cached_decision = classification_arbiter.lookup_cached_decision(db, content_hash)
+    if cached_decision is not None and cached_decision.status == "resolved":
+        result = classification_arbiter.apply_cached_decision(
+            title=title,
+            category=category,
+            description=description,
+            rule_result=result,
+            decision=cached_decision,
+            min_llm_confidence=min_llm_confidence,
+        )
+    elif cached_decision is None and classification_arbiter.should_enqueue_for_arbitration(
+        slug=result.slug, confidence=result.confidence, review_reasons=result.review_reasons,
+    ):
+        classification_arbiter.enqueue_gray_zone_decision(
+            db,
+            content_hash=content_hash,
+            title=title,
+            category=category,
+            description=description,
+            price=offer.price,
+            source_platform=platform,
+            rule_slug=result.slug,
+            review_reasons=result.review_reasons,
+        )
     target_product = (
         db.scalar(select(Product).where(Product.slug == result.slug))
         if result.slug
@@ -593,6 +847,15 @@ def reclassify_offer(offer_id: int, db: Session = Depends(get_db)) -> dict:
     offer.use_scenarios = result.use_scenarios
     offer.item_fingerprint = result.item_fingerprint
     offer.product_id = target_product.id if target_product else None
+    llm_approved = "llm_verified" in new_tags and result.confidence >= min_llm_confidence
+    if offer.product_id is None or (result.confidence < 80 and not llm_approved):
+        offer.approved = False
+    elif (
+        not had_manual_unapproved
+        and offer.active
+        and not str(offer.hidden_reason or "").strip()
+    ):
+        offer.approved = True
     db.commit()
     from ..services.catalog import clear_public_read_caches
     clear_public_read_caches()
@@ -610,6 +873,8 @@ def reclassify(db: Session = Depends(get_db), published_only: bool = False, incl
     from ..services.account_plans import ensure_account_plans
     ensure_account_plans(db)
     products_by_slug = dict(db.execute(select(Product.slug, Product.id)).all())
+    decision_index = classification_arbiter.load_decision_index(db)
+    min_llm_confidence = classification_ai_settings.get_min_auto_approve_confidence(db)
     changed = 0
     delivery_changed = 0
     scanned = 0
@@ -643,6 +908,41 @@ def reclassify(db: Session = Depends(get_db), published_only: bool = False, incl
             previous_confidence = offer.classification_confidence or 0
             was_unclassified = offer.product_id is None
             result = classify_offer(offer)
+            title, category, description, platform = extract_offer_classification_inputs(offer)
+            content_hash = classification_arbiter.compute_classification_hash(title, category, description, offer.price, platform)
+            cached_decision = decision_index.get(content_hash)
+            if cached_decision is not None and cached_decision.status == "resolved":
+                result = classification_arbiter.apply_cached_decision(
+                    title=title,
+                    category=category,
+                    description=description,
+                    rule_result=result,
+                    decision=cached_decision,
+                    min_llm_confidence=min_llm_confidence,
+                )
+            elif cached_decision is None and classification_arbiter.should_enqueue_for_arbitration(
+                slug=result.slug, confidence=result.confidence, review_reasons=result.review_reasons,
+            ):
+                enqueued = classification_arbiter.enqueue_gray_zone_decision(
+                    db,
+                    content_hash=content_hash,
+                    title=title,
+                    category=category,
+                    description=description,
+                    price=offer.price,
+                    source_platform=platform,
+                    rule_slug=result.slug,
+                    review_reasons=result.review_reasons,
+                )
+                if enqueued is not None:
+                    decision_index[content_hash] = classification_arbiter.CachedDecisionSummary(
+                        content_hash=enqueued.content_hash,
+                        status=enqueued.status,
+                        source_kind=enqueued.source_kind,
+                        product_slug=enqueued.product_slug,
+                        delivery_type=enqueued.delivery_type,
+                        confidence=int(enqueued.confidence or 0),
+                    )
             new_tags = list(result.tags)
             if is_manually_unapproved and "manual_unapproved" not in new_tags:
                 new_tags.append("manual_unapproved")
@@ -661,11 +961,12 @@ def reclassify(db: Session = Depends(get_db), published_only: bool = False, incl
             if offer.product_id != target_id:
                 offer.product_id = target_id
                 changed += 1
-            if (
+            llm_approved = "llm_verified" in new_tags and result.confidence >= min_llm_confidence
+            if target_id is None or (result.confidence < 80 and not llm_approved):
+                offer.approved = False
+            elif (
                 not is_manually_unapproved
-                and (was_unclassified or previous_confidence < 80)
-                and target_id is not None
-                and result.confidence >= 80
+                and (was_unclassified or previous_confidence < 80 or llm_approved)
                 and not offer.approved
                 and offer.active
                 and not str(offer.hidden_reason or "").strip()

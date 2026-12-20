@@ -20,6 +20,7 @@ export type AlertReport = {
   snapshot_id: number;
   published_at: string;
   stale_offer_hours: number;
+  stock_confirm_hours?: number;
   drops: AlertOffer[];
   rises: AlertOffer[];
   team: AlertOffer[];
@@ -40,7 +41,9 @@ export function parseAlertReport(value: unknown): AlertReport {
   if (!report || report.schema_version !== "price-radar.alerts.v1" ||
       !Number.isSafeInteger(report.snapshot_id) || report.snapshot_id < 1 ||
       !isoTimestamp(report.published_at) ||
-      !Number.isInteger(report.stale_offer_hours) || report.stale_offer_hours < 1 || report.stale_offer_hours > 720) {
+      !Number.isInteger(report.stale_offer_hours) || report.stale_offer_hours < 1 || report.stale_offer_hours > 720 ||
+      (report.stock_confirm_hours !== undefined &&
+        (typeof report.stock_confirm_hours !== "number" || !Number.isFinite(report.stock_confirm_hours) || report.stock_confirm_hours <= 0 || report.stock_confirm_hours > 720))) {
     throw new Error("Invalid alert report");
   }
   for (const { key } of ALERT_VIEWS) {
@@ -70,14 +73,20 @@ export function serverAlignedNow(initialNow: number, elapsed: number): number {
   return initialNow + Math.max(0, elapsed);
 }
 
+function alertFreshHours(report: AlertReport): number {
+  const confirmHours = report.stock_confirm_hours ?? 3;
+  return Math.min(report.stale_offer_hours, confirmHours);
+}
+
 export function nextAlertExpiry(report: AlertReport, now: number): number {
+  const freshMs = alertFreshHours(report) * 3_600_000;
   return Math.min(now + 60_000, ...[...report.drops, ...report.rises, ...report.team].flatMap((row) =>
-    [Date.parse(row.observed_at) + report.stale_offer_hours * 3_600_000 + 1,
+    [Date.parse(row.observed_at) + freshMs + 1,
       ...(row.ends_at ? [Date.parse(row.ends_at)] : [])].filter((time) => time > now)));
 }
 
 export function currentAlertRows(report: AlertReport, view: AlertView, now: number): AlertOffer[] {
-  const cutoff = now - report.stale_offer_hours * 3_600_000;
+  const cutoff = now - alertFreshHours(report) * 3_600_000;
   return report[view].filter((row) => Date.parse(row.observed_at) >= cutoff &&
     (view !== "team" || (row.ends_at && Date.parse(row.ends_at) > now)));
 }

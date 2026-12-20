@@ -67,7 +67,7 @@ export function AlertBoard({ report, view, initialNow }: { report: AlertReport; 
         <span className="alert-rank" aria-label={`第 ${index + 1} 项`}>{String(index + 1).padStart(2, "0")}</span>
         <div className="alert-product">
           <h2><Link prefetch={false} rel="nofollow" href={`/offers/${row.offer_id}`}>{row.product_name}</Link></h2>
-          <div className="alert-product-meta"><span>{row.shop_name}</span><span className="alert-stock">快照有货</span>{isTeam && <span>{row.is_head_car ? "头车" : "其他 Team 车"}</span>}</div>
+          <div className="alert-product-meta"><span>{row.shop_name}</span><span className="alert-stock">观察于 {alertTime(row.observed_at)}</span>{isTeam && <span>{row.is_head_car ? "头车" : "其他 Team 车"}</span>}</div>
         </div>
         <div className={`alert-change ${view}`}>
           {isTeam ? <><Clock size={17} aria-hidden="true" /><time dateTime={row.ends_at}>{alertTime(row.ends_at!)}</time><small>结束时间</small></> : <>

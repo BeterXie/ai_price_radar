@@ -68,7 +68,7 @@ def enqueue(db, kind: str, release: str):
         CollectorJob.published_snapshot_id.is_(None)).values(status="failed", active_lane=None, lease_token="", error="collector release retired"))
     lane = "discovery" if kind == "discover" else "catalog"
     ldxp_enabled = os.getenv('COLLECTOR_LDXP_ENABLED', 'true').casefold() in {'1','true','yes','on'}
-    if kind == "inventory":
+    if kind in ("inventory", "hot_ldxp"):
         # LDXP browser refreshes run on their own lane beside the slow HTTP catalog
         # scan; catalog scans then leave LDXP to this lane (never an older export).
         if not ldxp_enabled:
@@ -93,7 +93,20 @@ def enqueue(db, kind: str, release: str):
         db.commit()
         return {"job_id": active.id, "created": False, "status": active.status}
     specs = []
-    if kind == "inventory":
+    hot_tokens: list[str] = []
+    if kind == "hot_ldxp":
+        from app.services.offer_probe import select_hot_ldxp_shop_tokens
+        max_shops = max(1, min(50, int(os.getenv("HOT_LDXP_SHOP_LIMIT", "20"))))
+        stale_minutes = max(3, min(60, int(os.getenv("HOT_LDXP_STALE_MINUTES", "8"))))
+        hot_tokens = select_hot_ldxp_shop_tokens(db, max_shops=max_shops, stale_minutes=stale_minutes)
+        if not hot_tokens:
+            db.commit()
+            return {"created": False, "status": "empty", "reason": "no hot LDXP shops due"}
+        specs = _eligible_publish_sources(db, [SourceSpec("ldxp", "/data/ldxp_crawler.db")], now=now)[0]
+        if not specs:
+            db.commit()
+            return {"created": False, "status": "empty", "reason": "no approved sources"}
+    elif kind == "inventory":
         specs = _eligible_publish_sources(db, [SourceSpec("ldxp", "/data/ldxp_crawler.db")], now=now)[0]
         if not specs:
             db.commit()
@@ -104,6 +117,8 @@ def enqueue(db, kind: str, release: str):
     manifest = []
     for spec in specs:
         row = {"connector": spec.connector, "source": spec.source, "intake_ids": list(spec.intake_ids)}
+        if kind == "hot_ldxp" and spec.connector == "ldxp" and hot_tokens:
+            row["hot_tokens"] = hot_tokens
         if spec.connector == "16688":
             shop = resolve_intake_shop(db, source_url=spec.source, source_key=spec.source,
                 source_type={"woocommerce-store": "woocommerce"}.get(spec.connector, spec.connector.replace("-", "_")))
@@ -262,7 +277,7 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
     kind, raw_sources = job.kind, job.sources
     preserve_local_ldxp = kind == 'scan' and not any(spec.connector == 'ldxp' for spec in specs)
     expected_snapshot = job.baseline_snapshot_id
-    ldxp_refresh = kind == 'inventory' and bool(specs) and all(spec.connector == 'ldxp' for spec in specs)
+    ldxp_refresh = kind in ("inventory", "hot_ldxp") and bool(specs) and all(spec.connector == "ldxp" for spec in specs)
     if ldxp_refresh:
         # The LDXP lane is serial and catalog scans carry LDXP forward unchanged, so
         # this export is newer than any LDXP data in the current snapshot: rebase on it
@@ -284,7 +299,13 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                     error = SourceFetchError(item["error"])
                 elif item["status"] == "unavailable":
                     error = SourceUnavailableError(item["error"])
-                rows = PreparedSource(spec, Path(item["path"]), error=error)
+                rows = PreparedSource(
+                    spec,
+                    Path(item["path"]),
+                    error=error,
+                    scanned_shop_tokens=set(item.get("scanned_tokens") or []),
+                    closed_shop_tokens=set(item.get("closed_tokens") or []),
+                )
                 if error is None:
                     rows.shop_tokens = {row["token"] for row in rows.records()}
                 prepared.append(rows)
@@ -302,10 +323,22 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                         [SourceSpec("kmdian", kmdian.API_URL)], platform_directory,
                     ))
             result = _publish_prepared_sources(db, prepared, [], expected_snapshot_id=expected_snapshot,
-                expected_intakes=selected, source_label="ldxp" if ldxp_refresh else "collector:" + identity,
-                carry_forward_current=kind == "inventory", dry_run=False, started_at=utcnow(), collector_job_id=identity,
+                expected_intakes=selected, source_label="ldxp_hot" if kind == "hot_ldxp" else ("ldxp" if ldxp_refresh else "collector:" + identity),
+                carry_forward_current=kind in ("inventory", "hot_ldxp"), dry_run=False, started_at=utcnow(), collector_job_id=identity,
                 preserve_local_ldxp=preserve_local_ldxp,
                 before_import=lambda active_prepared: validate_batch_identity(db, active_prepared))
+        if kind in ("inventory", "hot_ldxp"):
+            from app.services.offer_probe import mark_ldxp_probes_done
+            done_tokens: set[str] = set()
+            for item in prepared:
+                if item.error is not None:
+                    continue
+                if item.scanned_shop_tokens:
+                    done_tokens.update(item.scanned_shop_tokens)
+                else:
+                    done_tokens.update(item.shop_tokens)
+            if done_tokens:
+                mark_ldxp_probes_done(db, done_tokens)
         job = db.get(CollectorJob, identity, populate_existing=True)
         onboarding_errors = finish_onboarding(db, job, result_dir)
         job.status, job.active_lane = "published", None
@@ -432,7 +465,7 @@ def enqueue_followups(db, release: str):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("enqueue", "publish", "status", "import-approvals"))
-    parser.add_argument("--kind", choices=("scan", "inventory", "discover"), default="inventory")
+    parser.add_argument("--kind", choices=("scan", "inventory", "hot_ldxp", "discover"), default="inventory")
     parser.add_argument("--release", default=os.getenv("COLLECTOR_RELEASE", ""))
     parser.add_argument("--crawler-db", type=Path)
     parser.add_argument("--merchant-sources", type=Path)

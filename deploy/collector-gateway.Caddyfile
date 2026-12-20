@@ -28,7 +28,7 @@
     }
     @worker {
         method POST
-        path /api/v1/internal/collectors/* /api/v1/internal/source-detections/* /api/v1/internal/source-candidates/* /api/v1/internal/source-discovery/* /api/v1/internal/source-intakes/*
+        path /api/v1/internal/collectors/* /api/v1/internal/offer-probes/* /api/v1/internal/source-detections/* /api/v1/internal/source-candidates/* /api/v1/internal/source-discovery/* /api/v1/internal/source-intakes/*
     }
     handle @worker {
         request_body {

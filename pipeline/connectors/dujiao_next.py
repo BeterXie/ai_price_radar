@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import logging
 import ssl
 import urllib.parse
 from collections.abc import Iterable
@@ -17,7 +18,12 @@ from .base import SourceFetchError, validate_record
 
 
 name = "dujiao-next"
+logger = logging.getLogger(__name__)
 MAX_BYTES = 5 * 1024 * 1024
+
+
+class _ProductDetailUnavailableError(SourceFetchError):
+    """Per-product 404/410 detail response (item deleted/delisted mid-crawl)."""
 MAX_PAGES = 100
 MAX_PRODUCTS = 2_000
 PAGE_SIZE = 100
@@ -51,6 +57,8 @@ def _get_json(url: str, *, client: PinnedHTTPSClient | None = None) -> Any:
         raise
     except (OSError, http.client.HTTPException) as exc:
         raise SourceFetchError(f"Dujiao-Next API request failed: {exc}") from exc
+    if response.status in (404, 410):
+        raise _ProductDetailUnavailableError(f"Dujiao-Next API returned HTTP {response.status}")
     if response.status != 200:
         raise SourceFetchError(f"Dujiao-Next API returned HTTP {response.status}")
     content_type = response.headers.get("content-type", "").casefold()
@@ -217,16 +225,19 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
         user_agent="AI-Price-Radar-Importer/3.4",
     )
 
-    probe_items, probe = _data(_api_url(origin, "products", {"page": 1, "page_size": 1}), list, client=client)
-    _pagination(probe, 1, len(probe_items))
+    try:
+        probe_items, probe = _data(_api_url(origin, "products", {"page": 1, "page_size": 1}), list, client=client)
+        _pagination(probe, 1, len(probe_items))
 
-    config, _ = _data(_api_url(origin, "config"), dict, client=client)
-    currency = normalize_currency(config.get("currency"))
-    languages = [str(value) for value in config.get("languages", []) if str(value).strip()] if isinstance(config.get("languages"), list) else []
-    shop_name = _shop_name(config, parsed.hostname)
-    token = "dujiao-next-" + hashlib.sha256(origin.encode()).hexdigest()[:20]
+        config, _ = _data(_api_url(origin, "config"), dict, client=client)
+        currency = normalize_currency(config.get("currency"))
+        languages = [str(value) for value in config.get("languages", []) if str(value).strip()] if isinstance(config.get("languages"), list) else []
+        shop_name = _shop_name(config, parsed.hostname)
+        token = "dujiao-next-" + hashlib.sha256(origin.encode()).hexdigest()[:20]
 
-    category_items, _ = _data(_api_url(origin, "categories"), list, client=client)
+        category_items, _ = _data(_api_url(origin, "categories"), list, client=client)
+    except _ProductDetailUnavailableError as exc:
+        raise SourceFetchError(str(exc)) from exc
     categories = {
         str(item.get("id")): _localized(item.get("name"), languages)
         for item in category_items
@@ -237,11 +248,14 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
     seen_slugs: set[str] = set()
     page = 1
     while True:
-        items, document = _data(
-            _api_url(origin, "products", {"page": page, "page_size": PAGE_SIZE}),
-            list,
-            client=client,
-        )
+        try:
+            items, document = _data(
+                _api_url(origin, "products", {"page": page, "page_size": PAGE_SIZE}),
+                list,
+                client=client,
+            )
+        except _ProductDetailUnavailableError as exc:
+            raise SourceFetchError(str(exc)) from exc
         total_page = _pagination(document, page, len(items))
         for summary in items:
             if not isinstance(summary, dict):
@@ -253,11 +267,15 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
             product_count += 1
             if product_count > MAX_PRODUCTS:
                 raise ValueError("Dujiao-Next source exceeds 2000 products")
-            detail, _ = _data(
-                _api_url(origin, f"products/{urllib.parse.quote(slug, safe='')}"),
-                dict,
-                client=client,
-            )
+            try:
+                detail, _ = _data(
+                    _api_url(origin, f"products/{urllib.parse.quote(slug, safe='')}"),
+                    dict,
+                    client=client,
+                )
+            except _ProductDetailUnavailableError as exc:
+                logger.warning("skipping unavailable Dujiao-Next product %s on %s: %s", slug, origin, exc)
+                continue
             if str(detail.get("slug") or "").strip() != slug:
                 raise ValueError("Dujiao-Next product detail slug mismatch")
             product = {**summary, **detail}

@@ -1362,3 +1362,83 @@ def test_import_result_to_dict_json_serializable():
     payload = json.dumps({"imports": [d]})
     parsed = json.loads(payload)
     assert parsed["imports"][0]["connector"] == "16688"
+
+
+def test_ldxp_carry_forward_prunes_closed_and_empty_shops_without_pruning_failed_shops(tmp_path):
+    import sqlite3
+    from common import RawProduct, Shop
+
+    ldxp_db = tmp_path / "ldxp.db"
+    conn = sqlite3.connect(ldxp_db)
+    conn.executescript("""
+        CREATE TABLE candidates (
+            token TEXT PRIMARY KEY,
+            status TEXT,
+            source_score INTEGER,
+            last_success_at TEXT,
+            consecutive_failures INTEGER,
+            scanned_at TEXT
+        );
+        CREATE TABLE matches (
+            token TEXT,
+            shop_name TEXT,
+            shop_url TEXT,
+            product_key TEXT,
+            product_name TEXT,
+            category_name TEXT,
+            product_url TEXT,
+            listed_price REAL,
+            stock_count INTEGER,
+            product_status TEXT,
+            auto_delivery TEXT,
+            collected_at TEXT,
+            raw_json TEXT
+        );
+    """)
+    for token, status in (("SHOP_CLOSED", "success"), ("SHOP_EMPTY", "success"), ("SHOP_ERR", "success")):
+        conn.execute(
+            "INSERT INTO candidates VALUES (?, ?, 10, '2026-07-26T00:00:00+00:00', 0, '2026-07-26T00:00:00+00:00')",
+            (token, status),
+        )
+        conn.execute(
+            "INSERT INTO matches VALUES (?, ?, ?, ?, 'ChatGPT Plus 成品号 月卡', 'GPT', ?, 88.0, 5, '有货', '是', '2026-07-26T00:00:00+00:00', '{}')",
+            (token, f"Shop {token}", f"https://pay.ldxp.cn/shop/{token}", f"k-{token}", f"https://pay.ldxp.cn/item/{token}"),
+        )
+    conn.commit()
+    conn.close()
+
+    db = session_for("sqlite://")
+    try:
+        first = publish_sources(db, [SourceSpec("ldxp", str(ldxp_db))])
+        assert first.offer_count == 3
+
+        # Next scan: SHOP_CLOSED is closed (0 matches), SHOP_EMPTY is empty_shop (0 matches),
+        # SHOP_ERR hit challenge/error (0 matches — must NOT be pruned).
+        conn = sqlite3.connect(ldxp_db)
+        conn.execute("DELETE FROM matches")
+        conn.execute("UPDATE candidates SET status='closed' WHERE token='SHOP_CLOSED'")
+        conn.execute("UPDATE candidates SET status='empty_shop' WHERE token='SHOP_EMPTY'")
+        conn.execute("UPDATE candidates SET status='challenge' WHERE token='SHOP_ERR'")
+        conn.commit()
+        conn.close()
+
+        second = publish_sources(db, [SourceSpec("ldxp", str(ldxp_db))], carry_forward_current=True)
+        assert second.imports[0].pruned == 2
+        assert second.offer_count == 1
+
+        shops = {s.token: s for s in db.query(Shop).all()}
+        assert shops["SHOP_CLOSED"].status == "closed"
+        assert shops["SHOP_EMPTY"].status == "success"
+
+        offers_by_token = {
+            s.token: o
+            for o, s in db.query(Offer, Shop).join(Shop, Offer.shop_id == Shop.id).all()
+        }
+        assert offers_by_token["SHOP_CLOSED"].snapshot_id is None
+        assert offers_by_token["SHOP_CLOSED"].stock_status == "unavailable"
+        assert offers_by_token["SHOP_EMPTY"].snapshot_id is None
+        assert offers_by_token["SHOP_EMPTY"].stock_status == "unavailable"
+        assert offers_by_token["SHOP_ERR"].snapshot_id == second.snapshot_id
+        assert offers_by_token["SHOP_ERR"].stock_status == "in_stock"
+    finally:
+        db.close()

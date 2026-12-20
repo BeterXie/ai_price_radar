@@ -148,7 +148,7 @@ def _env_int(name, default, low, high):
     return max(low, min(high, int(os.getenv(name, str(default)) or default)))
 
 
-def ldxp_scan_passes(kind):
+def ldxp_scan_passes(kind, *, hot_tokens: list[str] | None = None):
     """Browser passes for one job.
 
     The dedicated LDXP inventory lane refreshes every matched shop, then a bounded pass
@@ -160,6 +160,11 @@ def ldxp_scan_passes(kind):
     workers = _env_int("COLLECTOR_LDXP_WORKERS", 1, 1, 8)
     if proxy_file and workers > 1:
         lanes = ["--workers", str(workers), "--proxy-file", proxy_file]
+    if kind == "hot_ldxp":
+        cleaned = [str(t).strip() for t in (hot_tokens or []) if str(t or "").strip()]
+        if not cleaned:
+            return []
+        return [["--tokens", ",".join(cleaned), "--limit", str(len(cleaned)), *lanes]]
     if kind != "inventory":
         return [["--limit", "100", *lanes]]
     passes = [["--matched-only", "--limit", str(_env_int("COLLECTOR_LDXP_INVENTORY_LIMIT", 0, 0, 5000)), *lanes]]
@@ -169,9 +174,9 @@ def ldxp_scan_passes(kind):
     return passes
 
 
-def scan(kind, lost):
+def scan(kind, lost, *, hot_tokens: list[str] | None = None):
     import sqlite3
-    for index, pass_args in enumerate(ldxp_scan_passes(kind)):
+    for index, pass_args in enumerate(ldxp_scan_passes(kind, hot_tokens=hot_tokens)):
         args = ["xvfb-run", "-a", sys.executable, "/app/ldxp_gpt_crawler.py", "scan",
                 "--db", str(DATA / "ldxp_crawler.db"), "--rescan", "--browser-profile", str(DATA / "browser_profile"),
                 "--storage-state", str(DATA / "browser_state.json"), *pass_args,
@@ -182,7 +187,7 @@ def scan(kind, lost):
         with sqlite3.connect(str(DATA / "ldxp_crawler.db")) as db:
             row = db.execute("SELECT attempted,successful,circuit_broken FROM scan_runs ORDER BY id DESC LIMIT 1").fetchone()
         # The first pass must succeed; a later bounded pass may legitimately find nothing to scan.
-        if not row or row[2] or (row[1] == 0 and (index == 0 or row[0] > 0)):
+        if not row or row[2] or (row[1] == 0 and (index == 0 or row[0] > 0) and kind != "hot_ldxp"):
             raise RuntimeError("browser scan did not produce a successful collection")
 
 
@@ -202,7 +207,7 @@ def discover(lost):
 
 def collect(job, lost):
     identity = str(UUID(job["id"]))
-    if job["release"] != RELEASE or job["kind"] not in {"scan", "inventory", "discover"}:
+    if job["release"] != RELEASE or job["kind"] not in {"scan", "inventory", "hot_ldxp", "discover"}:
         raise ValueError("unexpected collector task")
     sources = job["sources"]
     if not isinstance(sources, list) or len(sources) > 5000:
@@ -236,7 +241,12 @@ def collect(job, lost):
     elif needs_browser and (not scan_done.exists() or time.time() - scan_done.stat().st_mtime > 3600):
         # Never let a new scan marker make an old first-source checkpoint valid.
         (directory / "0.status.json").unlink(missing_ok=True)
-        scan(job["kind"], lost)
+        hot_tokens = []
+        if job["kind"] == "hot_ldxp":
+            for spec in sources:
+                if spec["connector"] == "ldxp":
+                    hot_tokens.extend(str(t).strip() for t in (spec.get("hot_tokens") or []) if str(t or "").strip())
+        scan(job["kind"], lost, hot_tokens=hot_tokens or None)
         scan_done.touch()
     totals = {"bytes": 0, "count": 0}
     budget_lock = threading.Lock()
@@ -264,6 +274,13 @@ def collect(job, lost):
             except (ValueError, OSError):
                 status_path.unlink(missing_ok=True)
         count, status, error = 0, "ok", ""
+        scanned_tokens_meta: list[str] = []
+        closed_tokens_meta: list[str] = []
+        hot_token_filter = (
+            {str(t).strip() for t in (spec.get("hot_tokens") or []) if str(t or "").strip()}
+            if job["kind"] == "hot_ldxp" and spec["connector"] == "ldxp"
+            else set()
+        )
         cached_records = source_cache.load(DATA, spec) if os.getenv('COLLECTOR_16688_CACHE', '') == 'true' else None
         temporary = target.with_suffix(".tmp")
         writing = True
@@ -285,6 +302,8 @@ def collect(job, lost):
                         raise RuntimeError("collector lease lost")
                     if abort.is_set():
                         return
+                    if hot_token_filter and str(record.get("token") or "").strip() not in hot_token_filter:
+                        continue
                     record.setdefault("observed_at", record.get("collected_at") or datetime.now(timezone.utc).isoformat())
                     validate_collected_record(record, spec)
                     line = json.dumps(record, ensure_ascii=False, default=json_default) + "\n"
@@ -298,6 +317,14 @@ def collect(job, lost):
                     out.write(line)
                     writing = False
                     count += 1
+                if spec["connector"] == "ldxp":
+                    from connectors.ldxp import load_scanned_shop_states
+                    all_scanned, all_closed = load_scanned_shop_states(local_source)
+                    if hot_token_filter:
+                        all_scanned = all_scanned & hot_token_filter
+                        all_closed = all_closed & hot_token_filter
+                    scanned_tokens_meta = sorted(all_scanned)[:5000]
+                    closed_tokens_meta = sorted(all_closed)[:5000]
                 writing = True
                 out.flush()
                 os.fsync(out.fileno())
@@ -325,7 +352,12 @@ def collect(job, lost):
                 source_cache.store(DATA, spec, target, count)
             except OSError:
                 logger.warning('16688 source cache unavailable; complete source result remains valid')
-        atomic_json(status_path, {"status": status, "count": count, "error": error, 'bytes': size})
+        status_doc = {"status": status, "count": count, "error": error, 'bytes': size}
+        if scanned_tokens_meta:
+            status_doc["scanned_tokens"] = scanned_tokens_meta
+        if closed_tokens_meta:
+            status_doc["closed_tokens"] = closed_tokens_meta
+        atomic_json(status_path, status_doc)
         logger.info("source %d/%d connector=%s status=%s records=%d cached=%s", index + 1, total_sources, spec["connector"], status, count, cached_records is not None)
 
     http_workers = _env_int("COLLECTOR_HTTP_WORKERS", 1, 1, 16)

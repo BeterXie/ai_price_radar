@@ -37,3 +37,36 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
             yield validate_record(record)
     finally:
         conn.close()
+
+
+def load_scanned_shop_states(source: str | Path) -> tuple[set[str], set[str]]:
+    """Return (authoritative_tokens, closed_tokens) scanned in an LDXP SQLite DB.
+
+    Only shops with definitive scan outcomes (success/empty_shop/no_match/closed)
+    are authoritative for 0-match stale offer pruning; pending/challenge/error shops
+    are excluded so transient failures never wipe live offers.
+    """
+    path = Path(source)
+    if not path.is_file():
+        return set(), set()
+    source_uri = f"{path.resolve().as_uri()}?mode=ro"
+    conn = sqlite3.connect(source_uri, uri=True)
+    try:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "candidates" not in tables:
+            return set(), set()
+        authoritative: set[str] = set()
+        closed: set[str] = set()
+        rows = conn.execute(
+            "SELECT token, status FROM candidates WHERE status IN ('success', 'empty_shop', 'no_match', 'closed')"
+        )
+        for token, status in rows:
+            cleaned = str(token or "").strip()
+            if not cleaned:
+                continue
+            authoritative.add(cleaned)
+            if str(status or "").strip().casefold() == "closed":
+                closed.add(cleaned)
+        return authoritative, closed
+    finally:
+        conn.close()

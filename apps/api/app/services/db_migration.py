@@ -99,7 +99,79 @@ def ensure_db_schema(engine: Engine) -> None:
         ensure_user_2fa_and_selfservice(conn)
         ensure_search_description(conn)
         ensure_relay_pelican(conn)
+        ensure_classification_decisions(conn)
+        ensure_offer_probes_and_feedback(conn)
         _hide_retired_products(conn)
+
+
+def ensure_classification_decisions(conn) -> None:
+    """Create content-fingerprint cached classification_decisions table if absent."""
+    from sqlalchemy import Column, DateTime, Index, Integer, JSON, MetaData, Numeric, String, Table, Text
+
+    metadata = MetaData()
+    Table(
+        "classification_decisions",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("content_hash", String(64), nullable=False, unique=True, index=True),
+        Column("source_kind", String(24), nullable=False, server_default="llm", index=True),
+        Column("status", String(24), nullable=False, server_default="pending", index=True),
+        Column("product_slug", String(160), nullable=True, index=True),
+        Column("delivery_type", String(40), nullable=True),
+        Column("confidence", Integer, nullable=False, server_default="0"),
+        Column("reason", Text, nullable=False, server_default=""),
+        Column("sample_title", Text, nullable=False, server_default=""),
+        Column("sample_category", Text, nullable=False, server_default=""),
+        Column("sample_description", Text, nullable=False, server_default=""),
+        Column("sample_price", Numeric(12, 2), nullable=True),
+        Column("source_platform", String(40), nullable=False, server_default=""),
+        Column("rule_slug", String(160), nullable=True),
+        Column("review_reasons", JSON, nullable=False, server_default="[]"),
+        Column("model_version", String(150), nullable=False, server_default=""),
+        Column("prompt_version", String(32), nullable=False, server_default=""),
+        Column("attempts", Integer, nullable=False, server_default="0"),
+        Column("next_attempt_at", DateTime(timezone=True), nullable=True, index=True),
+        Column("last_error", Text, nullable=False, server_default=""),
+        Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+        Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+        Index("ix_classification_decisions_status_next", "status", "next_attempt_at"),
+    ).create(conn, checkfirst=True)
+
+
+def ensure_offer_probes_and_feedback(conn) -> None:
+    """Create offer_probe_requests table and reports.reporter_hash column if absent."""
+    from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, MetaData, Numeric, String, Table, Text, inspect
+
+    inspector = inspect(conn)
+    tables = set(inspector.get_table_names())
+    if "reports" in tables:
+        report_cols = {row["name"] for row in inspector.get_columns("reports")}
+        if "reporter_hash" not in report_cols:
+            conn.execute(text("ALTER TABLE reports ADD COLUMN reporter_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+
+    if "offers" in tables:
+        metadata = MetaData()
+        Table("offers", metadata, Column("id", Integer, primary_key=True))
+        Table(
+            "offer_probe_requests",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("offer_id", Integer, ForeignKey("offers.id", ondelete="CASCADE"), nullable=False, index=True),
+            Column("platform", String(40), nullable=False, index=True),
+            Column("target_key", String(300), nullable=False, server_default=""),
+            Column("priority", Integer, nullable=False, server_default="2", index=True),
+            Column("status", String(24), nullable=False, server_default="pending", index=True),
+            Column("lease_expires_at", DateTime(timezone=True), nullable=True),
+            Column("result_stock_status", String(30), nullable=True),
+            Column("result_stock_count", Integer, nullable=True),
+            Column("result_price", Numeric(12, 2), nullable=True),
+            Column("error", Text, nullable=False, server_default=""),
+            Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+            Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+            Column("finished_at", DateTime(timezone=True), nullable=True),
+            Index("ix_offer_probes_claim", "platform", "status", "priority", "created_at"),
+            Index("ix_offer_probes_offer_status", "offer_id", "status"),
+        ).create(conn, checkfirst=True)
 
 
 def ensure_qq_group_subscriptions(conn) -> None:

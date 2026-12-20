@@ -53,18 +53,36 @@ class OfferStaging:
             f"WHERE {changed}"
         )) or 0)
         if expected:
+            live_obs_cols = {"price", "currency", "stock_count", "stock_status", "observed_at"}
             assignments = ", ".join(
-                ("updated_at=GREATEST(live.updated_at,staged.updated_at)" if column == "updated_at"
-                 else f"{quote(column)}=staged.{quote(column)}")
+                (
+                    "updated_at=GREATEST(live.updated_at,staged.updated_at)"
+                    if column == "updated_at"
+                    else f"{quote(column)}=CASE WHEN live.observed_at > staged.observed_at THEN live.{quote(column)} ELSE staged.{quote(column)} END"
+                    if column in live_obs_cols
+                    else f"{quote(column)}=staged.{quote(column)}"
+                )
                 for column in self.offer_columns
                 if column not in {"id", "raw_product_id", "shop_id", "created_at", "click_count"}
+            )
+            # Allow concurrent live-probe updates that only advance observation columns
+            # (price/currency/stock_count/stock_status/observed_at) with a newer observed_at,
+            # while still aborting with StagedCatalogConflict if any moderation, classification,
+            # or non-observation field changed concurrently.
+            non_obs_strip = (
+                " - 'click_count' - 'updated_at'"
+                " - 'price' - 'currency' - 'stock_count' - 'stock_status' - 'observed_at'"
             )
             result = db.execute(text(
                 f"UPDATE {self.offers} live SET {assignments} "
                 "FROM pg_temp.offers staged "
                 "JOIN pg_temp._catalog_offer_baseline baseline ON baseline.id=staged.id "
                 f"WHERE live.id=staged.id AND {changed} "
-                "AND (to_jsonb(live) - 'click_count' - 'updated_at') = baseline.catalog"
+                "AND ("
+                "(to_jsonb(live) - 'click_count' - 'updated_at') = baseline.catalog "
+                f"OR ((to_jsonb(live){non_obs_strip}) = (baseline.catalog{non_obs_strip}) "
+                "AND live.observed_at > (baseline.catalog->>'observed_at')::timestamptz)"
+                ")"
             ))
             if result.rowcount != expected:
                 raise StagedCatalogConflict(

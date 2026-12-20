@@ -9,7 +9,9 @@ const report = { schema_version: "price-radar.alerts.v1", snapshot_id: 1, publis
 test("Team rows disappear at their actual deadline and stale quotes do not remain actionable", () => {
   assert.equal(currentAlertRows(report, "team", Date.parse("2026-11-21T06:59:59Z")).length, 1);
   assert.equal(currentAlertRows(report, "team", Date.parse(row.ends_at)).length, 0);
-  const dropReport = { ...report, drops: [{ ...row, old_price: "20", diff: "-2", percent_change: -10 }] };
+  const dropReport = { ...report, stock_confirm_hours: 3, drops: [{ ...row, old_price: "20", diff: "-2", percent_change: -10 }] };
+  assert.equal(currentAlertRows(dropReport, "drops", Date.parse("2026-11-21T08:59:59Z")).length, 1);
+  assert.equal(currentAlertRows(dropReport, "drops", Date.parse("2026-11-21T09:00:01Z")).length, 0);
   assert.equal(currentAlertRows(dropReport, "drops", Date.parse("2026-11-25T06:00:00Z")).length, 0);
 });
 

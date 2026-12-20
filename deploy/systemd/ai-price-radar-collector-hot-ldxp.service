@@ -1,0 +1,12 @@
+[Unit]
+Description=Enqueue Oracle LDXP hot low-stock browser fast refresh
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/ai-price-radar-v3
+ExecStart=/usr/bin/python3 /opt/ai-price-radar-v3/scripts/collector_schedule.py hot_ldxp
+TimeoutStartSec=10m
+Nice=10
+NoNewPrivileges=true

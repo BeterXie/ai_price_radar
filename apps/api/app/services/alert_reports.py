@@ -107,10 +107,13 @@ def build_alert_report(snapshot: dict, events: list[Any], *, previous_prices: di
     team = lowest_named(team, key=lambda r: (title_key(r["product_name"]), r["ends_at"]),
                         price=lambda r: r["price"], identity=lambda r: r["offer_id"])
     order_change = lambda r: (-abs(r["percent_change"]), r["currency"], Decimal(r["price"]), r["offer_id"])
-    return {
+    report = {
         "schema_version": "price-radar.alerts.v1", "snapshot_id": int(snapshot["snapshot_id"]),
         "published_at": snapshot["published_at"], "stale_offer_hours": snapshot["stale_offer_hours"],
         "drops": sorted((r for r in changes if r["is_drop"]), key=order_change),
         "rises": sorted((r for r in changes if not r["is_drop"]), key=order_change),
         "team": sorted(team, key=lambda r: (Decimal(r["price"]), r["ends_at"], r["offer_id"])),
     }
+    if snapshot.get("stock_confirm_hours") is not None:
+        report["stock_confirm_hours"] = int(snapshot["stock_confirm_hours"])
+    return report

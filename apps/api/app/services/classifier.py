@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 if __package__:
@@ -24,6 +24,7 @@ class Classification:
     warranty: str
     use_scenarios: list[str]
     item_fingerprint: str
+    review_reasons: list[str] = field(default_factory=list)
 
 
 BRAND_MARKERS = {
@@ -91,7 +92,12 @@ CHATGPT_FREE_MARKERS = [
 CHATGPT_NON_PRODUCT_MARKERS = ["镜像站", "教程", "使用指南", "购买指南", "攻略", "授权神器", "自动化授权", "拿货交流群", "货源交流群"]
 CHATGPT_AMBIGUOUS_CREDIT_MARKERS = ["刀额度", "美元额度"]
 IMPLICIT_CHATGPT_MARKERS = ["成品", "半成品", "首登", "卡充", "官充"]
-NON_TARGET_PLUS_MARKERS = ["百度", "网盘", "小红书", "加速器", "梯子", "夸克", "迅雷", "网易云音乐", "京东plus", "京东 plus", "youtube", "netflix", "spotify", "office", "wps"]
+NON_TARGET_PLUS_MARKERS = [
+    "百度", "网盘", "小红书", "加速器", "梯子", "夸克", "迅雷", "网易云音乐", "京东plus", "京东 plus",
+    "youtube", "netflix", "spotify", "office", "wps",
+    "steam", "notion", "disney", "duolingo", "wechat", "微信", "windsurf", "copilot", "poe",
+    "midjourney", "suno", "capcut", "剪映", "canva", "adobe", "figma", "telegram", "tg",
+]
 PLATFORM_16688 = "16688"
 RELAY_MARKERS = ["中转", "反代", "sub2api", "倍率", "分组"]
 SHARED_POOL_MARKERS = ["号池", "共享池", "共享号", "拼车池", "拼车", "共享账号", "多人共享", "车位", "车号"]
@@ -127,6 +133,13 @@ SMS_STATUS_RE = re.compile(
     r"|未接[码马🐎吗]"
     r"|免接[码马🐎]"
     r"|不接[码马🐎]"
+    r"|无接[码马🐎]"
+    r"|不用接[码马🐎]"
+    r"|不要接[码马🐎]"
+    r"|无须接[码马🐎]"
+    r"|无需接[码马🐎]"
+    r"|没(?:有)?接[码马🐎]"
+    r"|[包含带]接[码马🐎]"
     r"|双[\s\-]?接[\s\-]?[码马🐎]"
     r"|需(?:要)?(?:自行)?(?:手机)?接[码马🐎](?:申诉)?"
     r"|自行接[码马🐎]"
@@ -135,6 +148,37 @@ SMS_STATUS_RE = re.compile(
     r"|对接[码马🐎]"
     r"|接[码马🐎]\s*free"
 )
+PAYMENT_PHYSICAL_CARD_RE = re.compile(
+    r"实卡(?:渠道|直绑|绑定|付款|支付|代付|代充|充值|开卡|开通|自充|官充|手搓|独享)"
+    r"|(?:银行|物理|越南|美国|美区|日区|港卡|实体银行|正规)实卡"
+)
+SUPPORT_TEAM_RE = re.compile(
+    r"(?:售后|客服|技术|运营|专业|官方|人工|服务|支持|维护|研发|指导)\s*团队"
+    r"|(?:退出|加入过|切回个人|离开)\s*team"
+)
+NEGATED_TIER_RE = re.compile(
+    r"(?:非|不是|并非|不含|不包含|不带|除|不是真)\s*"
+    r"(?:(?:chatgpt|gpt|openai|claude|cursor|gemini|grok)\s*)?"
+    r"(?:team|business|k12|edu|enterprise|pro\s*(?:100|200|500|5\s*[x×倍]|20\s*[x×倍]|50\s*[x×倍])?|(?:100|200|500)\s*(?:刀|美元|美金|\$)\s*pro|max\s*(?:5\s*[x×倍]|20\s*[x×倍])?|ultra(?:\s*(?:(?:5|20)\s*[x×倍]|x\s*(?:5|20)))?|20\s*[x×倍]|5\s*[x×倍]|拼车)",
+    re.IGNORECASE,
+)
+STYLE_SCRIPT_HTML_RE = re.compile(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", re.IGNORECASE | re.DOTALL)
+HTML_BREAK_TAG_RE = re.compile(r"<(?:br|/p|/div|/li|/tr|/h[1-6])\b[^>]*>", re.IGNORECASE)
+HTML_TAG_RE = re.compile(r"<[^>]+>")
+URL_TEXT_RE = re.compile(r"https?://[^\s<>\"'）)】\]]+", re.IGNORECASE)
+
+
+def _strip_html_for_classification(value: str) -> str:
+    """Convert raw HTML/CSS markup into plain text before brand/tier matching."""
+    text = str(value or "")
+    if "<" not in text and "&" not in text and "http" not in text.casefold():
+        return text
+    text = STYLE_SCRIPT_HTML_RE.sub(" ", text)
+    text = HTML_BREAK_TAG_RE.sub("\n", text)
+    text = HTML_TAG_RE.sub(" ", text)
+    text = html.unescape(text)
+    text = URL_TEXT_RE.sub(" ", text)
+    return text
 SMS_ACTION_RE = re.compile(
     r"(?<![直对已未免不双可])接(?:(?:美国|英国|国外|海外|全球|国内|香港|台湾|日本|韩国|印尼|印度|越南|菲律宾|欧洲|实体|实卡|单次|一次|一次性|长效|短效|手机|短信|验证|辅助){0,2})[码马🐎]"
 )
@@ -150,6 +194,7 @@ def _strip_attached_eligibility(text: str) -> str:
 
 def _is_chatgpt_service(text: str) -> bool:
     without_status = SMS_STATUS_RE.sub(" ", normalize_title(text))
+    without_status = PAYMENT_PHYSICAL_CARD_RE.sub(" ", without_status)
     if _contains(without_status, CHATGPT_SERVICE_MARKERS):
         return True
     return bool(SMS_ACTION_RE.search(without_status))
@@ -277,7 +322,7 @@ def _classify_auxiliary_identity(
         return None
     if brand in {"chatgpt", "codex"} and "企业邮箱" not in title_text and re.search(r"(?<![a-z])(?:\d+\s*x\s*)?(?:team|business|plus|pro|go|k12)(?![a-z])", title_text):
         return None
-    title = re.split(r"附赠|附带|赠送|兼送|附(?=[a-z])|可用于|适用于|用于|支持|只保证|[【\[(（][^】\])）]{0,20}注册.{0,20}专用|注册.{0,20}专用", title_text, maxsplit=1)[0]
+    title = re.split(r"附赠|附带|赠送|兼送|附(?=[a-z])|可用于|适用于|用于|支持|只保证|[【\[(（][^】\])）]{0,20}注册.{0,20}专用|注册.{0,20}专用|(?:可|适合|支持)注册", title_text, maxsplit=1)[0]
     primary_brand = _first_title_brand(_strip_exclusions(title))
     account = _contains(title, ["成品", "账密", "普号", "老号", "白号", "账号密码"]) or bool(re.search(r"成\s*品(?:账)?号", title))
     email_product = _contains(title, ["邮箱", "邮件", "email"])
@@ -336,7 +381,12 @@ def _classify_auxiliary_identity(
         positions = [
             match.start()
             for marker in markers
-            for match in re.finditer(re.escape(normalize_title(marker)) + (r"(?!密|冲|充)" if marker == "充值卡" else ""), title)
+            for match in re.finditer(
+                (r"(?<!\d)" if marker == "0刀卡" else "")
+                + re.escape(normalize_title(marker))
+                + (r"(?!密|冲|充)" if marker == "充值卡" else ""),
+                title,
+            )
         ]
         if slug == "virtual-card" and primary_brand and _contains(title, ["账号", "帐号", "成品号"]) and re.search(r"卡(?:支付|过验证)", title):
             continue
@@ -396,7 +446,24 @@ def _classify_auxiliary_identity(
 
 
 def _strip_exclusions(text: str) -> str:
-    return re.sub(r"(?:除|不可|不支持|排除|不含|不是|非|无)\s*(?:codex|plus|puls|plsu)", "", text, flags=re.IGNORECASE)
+    value = re.sub(r"(?:除|不可|不支持|排除|不含|不是|非|无)\s*(?:codex|plus|puls|plsu)", "", text, flags=re.IGNORECASE)
+    # Strip negated brand mentions such as "不是GPT｜Grok Plus" so the negated brand does not steal identity.
+    value = re.sub(
+        r"(?:非|不是|并非|不含|不包含|除)\s*(?:chatgpt|chat\s*gpt|openai|gpt|claude|gemini|grok|cursor)(?![a-z])",
+        " ",
+        value,
+        flags=re.IGNORECASE,
+    )
+    return value
+
+
+def _strip_supported_models_clause(text: str) -> str:
+    """Remove parenthetical or trailing '支持/包含/内置 <model>' clauses when detecting primary brand."""
+    return re.sub(
+        r"(?:[（(【\[]\s*|(?:^|[\s，,。；;|｜]))(?:支持|内置|聚合|接入|可调用|可切换|兼容|适配)(?:最新|全部|全系列|多模型)?[^）)】\]，,。；;|｜]{0,40}[）)】\]]?",
+        " ",
+        text,
+    )
 
 
 # Grok spelled with separators, digits or masks (Gr0k, G.rok, Gro k, Gro*,
@@ -766,74 +833,109 @@ def _chatgpt_tier_core(text: str) -> str | None:
     free_check_text = UPGRADE_CREDIT_RE.sub(" ", _strip_attached_eligibility(text))
     free_check_text = re.sub(r"已(?:经)?开通(?=\s*plus)", "", free_check_text)
     free_check_text = re.sub(r"(?:无需|无须|不用|不必|不需要)\s*(?:自行)?(?:升级|开通|订阅)(?=\s*plus)", "", free_check_text)
+    free_check_text = re.sub(
+        r"(?:帮(?:你|您)?|代(?:为)?|为你|为您)\s*(?:升级|开通)\s*plus",
+        " ",
+        free_check_text,
+    )
+    # Recharge services frequently mention buyer prerequisites ("支持普号/白号/未绑卡").
+    if _contains(free_check_text, ["直充", "直冲", "代充", "官充", "卡充"]):
+        free_check_text = re.sub(
+            r"(?:支持|适用于?|限|仅限|需(?:要)?|可充|针对)[^，,。；;|｜）)\]]{0,24}(?:普号|普通号|白号|未绑卡|free号?|免费账号)",
+            " ",
+            free_check_text,
+        )
     if _contains(free_check_text, CHATGPT_FREE_MARKERS) or _contains(free_check_text, [
         "可升级", "开plus专用", "开通plus专用", "开通plus必备", "提链", "提炼", "支付链接", "直卡支付链接",
         "自行开通plus", "开通plus"
     ]):
         return None
 
+    # Strip negated plan references ("非Team", "不是200刀Pro") and support-team boilerplate
+    # after the Free/base-account gate has already inspected exclusions.
+    tier_clean = SUPPORT_TEAM_RE.sub(" ", text)
+    tier_clean = NEGATED_TIER_RE.sub(" ", tier_clean)
+
     # A Team account can describe its quota without being an API balance SKU.
     if (
-        re.search(r"(?<![a-z])(?:\d+x\s*)?team(?![a-z])", text)
-        and _contains(text, ["头车", "首车", "账密", "踢", "席位", "拼车"])
-        and not _contains(text, ["enterprise", "企业版", "k12"])
-        and not re.search(r"(?<![a-z])edu(?![a-z])", text)
+        re.search(r"(?<![a-z])(?:\d+x\s*)?team(?![a-z])", tier_clean)
+        and _contains(tier_clean, ["头车", "首车", "账密", "踢", "席位", "拼车"])
+        and not _contains(tier_clean, ["enterprise", "企业版", "k12"])
+        and not re.search(r"(?<![a-z])edu(?![a-z])", tier_clean)
     ):
         return "chatgpt-business"
 
     # Quotas (10刀, 50刀, 100刀, etc. combined with quota/api/token terms)
-    if any(re.search(rf"(?<!\d){q}\s*(?:刀|美金|\$)(?!\d)", text) for q in [5, 10, 15, 25, 30, 50, 100, 120, 150, 200, 300, 500, 1000]):
-        if any(w in text for w in ["额度", "余额", "api", "key", "token", "sol", "image"]):
+    if any(re.search(rf"(?<!\d){q}\s*(?:刀|美金|\$)(?!\d)", tier_clean) for q in [5, 10, 15, 25, 30, 50, 100, 120, 150, 200, 300, 500, 1000]):
+        if any(w in tier_clean for w in ["额度", "余额", "api", "key", "token", "sol", "image"]):
             return None
 
-    if _contains(text, ["enterprise", "企业版"]):
+    if _contains(tier_clean, ["enterprise", "企业版"]):
         return "chatgpt-enterprise"
-    if "k12" in text:
+    if "k12" in tier_clean:
         return "chatgpt-k12"
-    if re.search(r"(?<![a-z])edu(?![a-z])", text):
+    if re.search(r"(?<![a-z])edu(?![a-z])", tier_clean) and not re.search(r"(?<![a-z])edu\s*邮箱", tier_clean):
         return "chatgpt-edu"
-    if _contains(text, CHATGPT_K12_MARKERS) or any(w in text for w in ["team", "周额", "周限额", "子号", "母号", "团队邀请"]):
+    has_team_word = bool(re.search(r"(?<![a-z])team(?![a-z])", tier_clean))
+    has_business_marker = (
+        has_team_word
+        or _contains(tier_clean, ["chatgpt team", "gpt team", "business", "k12", "团队", "车位", "母号", "自动拉", "团队邀请"])
+        or any(w in tier_clean for w in ["子号", "团队邀请"])
+    )
+    has_weekly_quota = any(w in tier_clean for w in ["周额", "周限额"])
+    # "ChatGPT Plus 周额度" describes a Plus account's weekly limit, not a Team/Business plan.
+    if has_business_marker or (has_weekly_quota and not _contains(tier_clean, CHATGPT_PLUS_MARKERS)):
         return "chatgpt-business"
 
-    priced_plan = _pro_price_tier(text)
+    priced_plan = _pro_price_tier(tier_clean)
     if priced_plan:
         return priced_plan
 
-    multiplier = _pro_multiplier(text)
+    multiplier = _pro_multiplier(tier_clean)
     if multiplier in (5, 20, 50):
-        if any(w in text for w in ["额度", "美金", "team", "子号", "中转", "号池", "api"]):
+        if any(w in tier_clean for w in ["额度", "美金", "team", "子号", "中转", "号池", "api"]):
             return None
         if multiplier == 50:
             return "chatgpt-pro-500"
         return "chatgpt-pro-20x" if multiplier == 20 else "chatgpt-pro-5x"
 
-    if _contains(text, ["chatgpt pro", "gpt pro", "chatgpt-pro", "gpt-pro", "codex pro", "codex-pro"]):
-        if any(w in text for w in ["team", "周额", "周限额", "子号", "额度", "美金", "号池", "中转", "api"]):
+    if _contains(tier_clean, ["chatgpt pro", "gpt pro", "chatgpt-pro", "gpt-pro", "codex pro", "codex-pro"]):
+        if any(w in tier_clean for w in ["team", "周额", "周限额", "子号", "额度", "美金", "号池", "中转", "api"]):
             return None
         return "chatgpt-pro"
-    if "200刀" in text and not any(w in text for w in ["team", "周额", "周限额", "子号", "额度", "美金", "号池", "中转", "api"]):
+    if "200刀" in tier_clean and not any(w in tier_clean for w in ["team", "周额", "周限额", "子号", "额度", "美金", "号池", "中转", "api"]):
         return "chatgpt-pro-20x"
 
-    if _contains(text, CHATGPT_PLUS_MARKERS):
-        quota_text = text
-        if _contains(text, ["成品", "独享账号"]) and not _contains(text, ["api", "余额", "token"]):
-            quota_text = text.replace("满额度", "")
-        if any(w in quota_text for w in ["team", "周额", "周限额", "子号", "额度", "中转"]):
+    if _contains(tier_clean, CHATGPT_PLUS_MARKERS):
+        quota_text = tier_clean
+        if _contains(tier_clean, ["成品", "独享账号", "卡密", "邮箱", "实卡"]) and not _contains(tier_clean, ["api", "余额", "token"]):
+            quota_text = re.sub(r"(?:满|周)额度?|额度(?:量大|高|足|管饱)", " ", quota_text)
+        if any(w in quota_text for w in ["周限额", "子号", "额度", "中转"]) or re.search(r"(?<![a-z])team(?![a-z])", quota_text):
             return None
-        if re.search(r"(?<!\d)(?:1|2|3|4|5|6|7|8|9|10|15|25|30|50|100|200|300|500|1000)\s*[刀$]", text):
-            if not re.search(r"(?<!\d)20\s*[刀$]", text):
+        if re.search(r"(?<!\d)(?:1|2|3|4|5|6|7|8|9|10|15|25|30|50|100|200|300|500|1000)\s*[刀$]", tier_clean):
+            if not re.search(r"(?<!\d)20\s*[刀$]", tier_clean):
                 return None
-        if re.search(r"\bapi\b", text, re.IGNORECASE) and not _contains(text, ["代充", "直充", "充值", "月卡", "30天", "成品", "sub2"]):
+        if re.search(r"\bapi\b", tier_clean, re.IGNORECASE) and not _contains(tier_clean, ["代充", "直充", "充值", "月卡", "30天", "成品", "sub2"]):
             return None
         return "chatgpt-plus"
 
     return None
 
 
+_STRICT_LEFT_BOUNDARY_MARKERS = frozenset({
+    "oai", "xai", "x ai", "x.ai", "g free", "gfree", "g p t", "g pt", "gp t",
+    "chat plus", "chat g", "chatg",
+})
+_STRICT_BOTH_BOUNDARY_MARKERS = frozenset({"oai", "xai", "x ai", "x.ai", "chat g", "chatg"})
+
+
 def _brand_position(text: str, brand: str, marker: str) -> int:
     marker = normalize_title(marker)
-    if brand in {"muse", "jev", "perplexity", "x"} or marker == "oai":
+    if brand in {"muse", "jev", "perplexity", "x"} or marker in _STRICT_BOTH_BOUNDARY_MARKERS:
         match = re.search(rf"(?<![a-z0-9]){re.escape(marker)}(?![a-z])", text)
+        return match.start() if match else -1
+    if marker in _STRICT_LEFT_BOUNDARY_MARKERS:
+        match = re.search(rf"(?<![a-z0-9]){re.escape(marker)}", text)
         return match.start() if match else -1
     return text.find(marker)
 
@@ -868,8 +970,34 @@ def _detect_brand(title_text: str, category_text: str, description_text: str = "
     clean_title = _strip_exclusions(title_text)
     clean_category = _strip_exclusions(category_text)
 
-    title_brand = _first_title_brand(clean_title)
+    # For multi-SKU titles ("ChatGPT Plus / Claude Pro · Claude Pro 1个月"),
+    # resolve the explicit brand from the variant suffix first.
+    parts = _sku_variant_parts(clean_title)
+    if parts is not None:
+        _, variant = parts
+        variant_brands = _explicit_brands(_strip_supported_models_clause(variant))
+        if len(variant_brands) == 1:
+            return variant_brands[0]
+
+    # Strip parenthetical/trailing "支持 Claude / GPT" model lists before detecting primary brand
+    # so unsupported aggregators/IDEs ("Windsurf Pro（支持 Claude / GPT）") are not hijacked.
+    primary_title = _strip_supported_models_clause(clean_title)
+    title_brand = _first_title_brand(primary_title)
+    if not title_brand and _is_dollar_credit_code(clean_title) and not _contains(clean_title, NON_TARGET_PLUS_MARKERS):
+        title_brand = _first_title_brand(clean_title)
     if title_brand:
+        # Guard against unsupported aggregator/IDE titles that still mention a supported model.
+        if _contains(primary_title, ["windsurf", "copilot", "poe", "midjourney", "suno", "capcut", "steam", "notion", "disney", "duolingo"]):
+            non_target_pos = min(
+                (primary_title.find(m) for m in ["windsurf", "copilot", "poe", "midjourney", "suno", "capcut", "steam", "notion", "disney", "duolingo"] if m in primary_title),
+                default=-1,
+            )
+            brand_pos = min(
+                (p for m in BRAND_MARKERS.get(title_brand, []) if (p := _brand_position(primary_title, title_brand, m)) >= 0),
+                default=-1,
+            )
+            if 0 <= non_target_pos < brand_pos:
+                return None
         return title_brand
 
     if _contains(clean_title, NON_TARGET_PLUS_MARKERS):
@@ -888,10 +1016,10 @@ def _detect_brand(title_text: str, category_text: str, description_text: str = "
     if re.search(r"(?<![a-z])(?:business|team)(?![a-z])", clean_title) and _contains(clean_title, ["席位", "车位"]):
         return "chatgpt"
 
-    if "plus" in clean_title and _contains(clean_title, IMPLICIT_CHATGPT_MARKERS):
+    if re.search(r"(?<![a-z])plus(?![a-z])", clean_title) and _contains(clean_title, IMPLICIT_CHATGPT_MARKERS):
         return "chatgpt"
 
-    if _contains(clean_title, ["plus", "puls", "plsu", "team", "k12"]) and _contains(clean_title, [
+    if re.search(r"(?<![a-z])(?:plus|puls|plsu|team|k12)(?![a-z])", clean_title) and _contains(clean_title, [
         "成品", "半成品", "账号", "已接码", "已接马", "已接🐎", "未接码", "未接马", "会员", "直充", "代充",
         "月卡", "卡密", "官方实付", "资格号", "反代", "json", "rt", "首登", "周限额", "团队邀请",
         "提链", "提炼", "支付链接", "开通plus", "底号", "可升级"
@@ -909,7 +1037,7 @@ def _detect_brand(title_text: str, category_text: str, description_text: str = "
         return None
 
     if description_text:
-        desc_norm = normalize_title(description_text)
+        desc_norm = normalize_title(_listing_claims(description_text))
         # Features, model lists and comparisons are not the identity of a SKU.
         if len(_explicit_brands(desc_norm)) != 1:
             return None
@@ -956,30 +1084,33 @@ def _compact_latin(value: str) -> str:
 
 
 def _16688_chatgpt_alias_tier(value: str) -> str | None:
-    compact = _compact_latin(value)
-    # An amount or multiplier alone is not OpenAI evidence (Perplexity also
-    # sells a $200 Max plan). Require a recognizable product/plan alias.
-    if not re.search(r"(?:gpt|gtp|g)(?:pro|plus|go)|(?<![a-z])pro\s*(?:[x\d]|$)", value) and not any(
-        marker in compact for marker in ("gptpro", "gtppro", "gpro", "gptplus", "gtpplus", "gplus", "gptgo", "gtpgo", "ggo")
-    ):
+    clean_value = _strip_html_for_classification(value)
+    # Require a token-level product/plan alias (allowing GP.T / G.P.T punctuation);
+    # prevent cross-word collisions like "tg pro" -> "gpro" or "<strong>Pro</strong>".
+    has_word_alias = bool(re.search(
+        r"(?<![a-z0-9])(?:g[\s.]*p[\s.]*t|g[\s.]*t[\s.]*p|g)\s*(?:pro|plus|go)(?![a-z])|(?<![a-z0-9])pro\s*(?:[x\d]|$)",
+        clean_value,
+        re.IGNORECASE,
+    ))
+    if not has_word_alias:
         return None
-    if _contains(value, ["额度", "余额", "点数", "积分", "token"]):
+    if _contains(clean_value, ["额度", "余额", "点数", "积分", "token"]):
         return None
-    priced_plan = _pro_price_tier(value)
+    priced_plan = _pro_price_tier(clean_value)
     if priced_plan:
         return priced_plan
-    multiplier = _pro_multiplier(value)
+    multiplier = _pro_multiplier(clean_value)
     if multiplier == 50:
         return "chatgpt-pro-500"
     if multiplier == 20:
         return "chatgpt-pro-20x"
     if multiplier == 5:
         return "chatgpt-pro-5x"
-    if any(marker in compact for marker in ("gptpro", "gtppro", "gpro")):
+    if re.search(r"(?<![a-z0-9])(?:g[\s.]*p[\s.]*t|g[\s.]*t[\s.]*p|g)\s*pro(?![a-z])", clean_value, re.IGNORECASE):
         return "chatgpt-pro"
-    if any(marker in compact for marker in ("gptplus", "gtpplus", "gplus")):
+    if re.search(r"(?<![a-z0-9])(?:g[\s.]*p[\s.]*t|g[\s.]*t[\s.]*p|g)\s*plus(?![a-z])", clean_value, re.IGNORECASE):
         return "chatgpt-plus"
-    if any(marker in compact for marker in ("gptgo", "gtpgo", "ggo")):
+    if re.search(r"(?<![a-z0-9])(?:g[\s.]*p[\s.]*t|g[\s.]*t[\s.]*p|g)\s*go(?![a-z])", clean_value, re.IGNORECASE):
         return "chatgpt-go"
     return None
 
@@ -1085,10 +1216,11 @@ def _classify_identity_raw(
     title_text = _canonical_brand_aliases(title_text)
     category_text = _canonical_brand_aliases(category_text)
     description_text = _canonical_brand_aliases(description_text)
+    clean_description_claims = _listing_claims(description_text) if description_text else ""
     if "grok" in category_text:
         title_text = BARE_GRO_ALIAS_RE.sub("grok", title_text)
     identity_text = normalize_title(" ".join([title_text, category_text]))
-    tier_text = normalize_title(" ".join([identity_text, description_text]))
+    tier_text = normalize_title(" ".join([identity_text, clean_description_claims]))
 
     if _is_non_product(title_text, category_text, description_text):
         return None, False
@@ -1156,13 +1288,13 @@ def _classify_identity_raw(
     if brand == "claude":
         if _brand_api_identity(identity_text, title_text):
             return "claude-api-access", True
-        plan = account_plan(brand, title_text, category_text, description_text)
+        plan = account_plan(brand, title_text, category_text, clean_description_claims)
         return plan or "claude-account", bool(plan) and not plan.endswith(("-account", "-subscription"))
 
     if brand == "gemini":
         if _brand_api_identity(identity_text, title_text):
             return "gemini-api-access", True
-        plan = account_plan(brand, title_text, category_text, description_text)
+        plan = account_plan(brand, title_text, category_text, clean_description_claims)
         return plan or "gemini-account", bool(plan) and not plan.endswith(("-account", "-subscription"))
 
     if brand == "grok":
@@ -1170,7 +1302,7 @@ def _classify_identity_raw(
             return "grok-api-access", True
         if _contains(tier_text, ["中转站", "周限", "速刷"]):
             return None, False
-        plan = account_plan(brand, title_text, category_text, description_text)
+        plan = account_plan(brand, title_text, category_text, clean_description_claims)
         return plan or "grok-account", bool(plan) and not plan.endswith(("-account", "-subscription"))
 
     if brand == "x":
@@ -1193,7 +1325,7 @@ def _classify_identity_raw(
         return None, False
 
     if brand == "cursor":
-        plan = account_plan(brand, title_text, category_text, description_text)
+        plan = account_plan(brand, title_text, category_text, clean_description_claims)
         return plan or "cursor-account", bool(plan) and not plan.endswith(("-account", "-subscription"))
 
     if (
@@ -1275,6 +1407,10 @@ def _classify_identity_raw(
 
     title_tier = _chatgpt_tier(title_text)
     if title_tier:
+        # Prevent API-credit categories ("gpt codex 额度") from turning "gpt 100刀" into Pro 100.
+        if title_tier.startswith("chatgpt-pro") and _contains(category_text, ["额度", "余额", "api", "token", "中转"]):
+            if not _contains(title_text, ["pro", "会员", "订阅", "月卡", "年卡"]):
+                return None, False
         return title_tier, True
 
     is_free = (
@@ -1286,7 +1422,7 @@ def _classify_identity_raw(
     if is_free:
         return "chatgpt-account", True
 
-    refined_tier = _chatgpt_tier(f"{clean_identity} {description_text}", allow_variant_split=False)
+    refined_tier = _chatgpt_tier(f"{clean_identity} {clean_description_claims}", allow_variant_split=False)
     if refined_tier:
         return refined_tier, True
 
@@ -1447,6 +1583,7 @@ def _plus_identity(title: str, category: str, description: str) -> str:
     account = _contains(title, [
         "成品", "独享", "账号", "帐号", "账密", "已开通", "已订阅", "带会员",
         "订阅号", "月卡", "日抛", "周抛", "直充", "直冲", "代充", "充值", "卡充", "官充",
+        "gmail", "outlook", "icloud", "邮箱", "2fa", "实卡渠道", "实卡直绑", "直绑",
     ])
     if _is_chatgpt_service(title) and not account:
         return "chatgpt-access-service"
@@ -1459,39 +1596,109 @@ def _plus_identity(title: str, category: str, description: str) -> str:
     return "chatgpt-plus"
 
 
-def classify_product(
-    title: str,
-    category: str = "",
-    description: str = "",
+_PAID_SUBSCRIPTION_SUFFIXES = (
+    "-plus", "-pro", "-100", "-200", "-500", "-go", "-business", "-k12",
+    "-edu", "-enterprise", "-super", "-heavy", "-ultra", "-max", "-5x", "-20x",
+    "-team", "-premium", "-basic", "-advanced",
+)
+
+
+def _evaluate_review_reasons(
     *,
-    source_platform: str = "",
-    price: float | str | None = None,
-) -> Classification:
-    detail_text = normalize_title(" ".join([title, category, description]))
-    tags = _extract(TAG_RULES, detail_text)
-    risks = _extract(RISK_RULES, detail_text)
-    slug, specific_match = _classify_identity(
-        normalize_title(title),
-        normalize_title(category),
-        normalize_title(description),
-        source_platform,
-    )
-    if slug == "chatgpt-plus":
-        slug = _plus_identity(title, category, description)
-        if slug == "chatgpt-plus" and price is not None:
-            try:
-                if 0 < float(price) < 8.00:
-                    risks.append("abnormal_low_price")
-            except (ValueError, TypeError):
-                pass
-    if slug not in {"chatgpt-k12", "chatgpt-business", "chatgpt-edu", "claude-team", "cursor-business"}:
-        tags = [tag for tag in tags if tag not in {"Team", "Business", "K12", "邀请", "母号", "子号"}]
-    confidence = 88 if specific_match else 68 if slug else 0
+    title: str,
+    category: str,
+    plain_description: str,
+    source_platform: str,
+    slug: str | None,
+    delivery_type: str,
+    price: float | str | None,
+    currency: str = "CNY",
+) -> tuple[list[str], bool]:
+    """Identify gray-zone signals for LLM arbitration and hard conflicts that block auto-approval."""
+    if not slug:
+        return [], False
+    reasons: list[str] = []
+    hard_block = False
+
+    norm_title = normalize_title(title)
+    title_only_slug, _ = _classify_identity(norm_title, "", "", source_platform)
+    if title_only_slug == "chatgpt-plus":
+        title_only_slug = _plus_identity(title, "", "")
+
+    title_brands = _explicit_brands(_strip_supported_models_clause(_strip_exclusions(norm_title)))
+    if title_only_slug != slug and slug not in AUXILIARY_DELIVERY_TYPES and not title_brands:
+        if category and _explicit_brands(normalize_title(category)):
+            reasons.append("brand_from_category")
+        elif plain_description and _explicit_brands(normalize_title(_listing_claims(plain_description))):
+            reasons.append("brand_from_description")
+            if not (slug == "chatgpt-account" and _implicit_free_account(norm_title, normalize_title(category), normalize_title(plain_description))):
+                hard_block = True
+
+    if title_only_slug != slug and (category or plain_description):
+        reasons.append("context_decided_slug")
+
+    if len(title_brands) >= 2 and " · " not in title:
+        reasons.append("multi_brand_title")
+
+    # Semantic conflicts between assigned standard product and delivery type.
+    if slug.endswith(_PAID_SUBSCRIPTION_SUFFIXES) and delivery_type in {
+        "api_credit", "verification_service", "virtual_card", "gift_card",
+    }:
+        reasons.append("slug_delivery_conflict")
+        hard_block = True
+    elif slug.endswith("-access-service") and delivery_type in {
+        "finished_account", "semi_finished_account", "subscription_recharge",
+    }:
+        reasons.append("service_delivery_conflict")
+        hard_block = True
+    elif slug.startswith("email-") and delivery_type not in {"finished_account", "unknown"}:
+        reasons.append("email_delivery_conflict")
+        hard_block = True
+
+    # Price sanity boundaries (CNY heuristics; USD approximated at 7x, other currencies skipped).
+    if price is not None:
+        try:
+            numeric_price = float(price)
+        except (ValueError, TypeError):
+            numeric_price = None
+        curr = (currency or "CNY").strip().upper()
+        cny_price: float | None = None
+        if numeric_price is not None and numeric_price > 0:
+            if curr in {"", "CNY", "RMB", "CNH"}:
+                cny_price = numeric_price
+            elif curr == "USD":
+                cny_price = numeric_price * 7.0
+        if cny_price is not None:
+            if slug in {"chatgpt-pro-100", "chatgpt-pro-200", "chatgpt-pro-500", "chatgpt-pro"} and cny_price < 100.0:
+                reasons.append("pro_low_price")
+                hard_block = True
+            elif slug == "chatgpt-business" and cny_price < 5.0:
+                reasons.append("business_low_price")
+            elif slug == "chatgpt-plus" and cny_price < 8.0:
+                reasons.append("plus_low_price")
+            elif (slug == "chatgpt-access-service" or slug.startswith("verification-")) and cny_price > 30.0:
+                reasons.append("service_high_price")
+                hard_block = True
+            elif slug == "virtual-card" and cny_price > 50.0:
+                reasons.append("virtual_card_high_price")
+                hard_block = True
+
+    return reasons, hard_block
+
+
+def _resolve_delivery_period_warranty(
+    title: str,
+    category: str,
+    description: str,
+    plain_description: str,
+    slug: str | None,
+) -> tuple[str, str, str]:
+    detail_text = normalize_title(" ".join([title, category, plain_description]))
     title_delivery_type = _delivery_type(normalize_title(title))
-    description_evidence = normalize_title(_delivery_description(description))
+    description_evidence = normalize_title(_delivery_description(plain_description))
     description_delivery_type = _delivery_type(description_evidence, description=True)
     category_delivery_type = _delivery_type(normalize_title(category))
-    if slug == "chatgpt-account" and _implicit_free_account(normalize_title(title), normalize_title(category), normalize_title(description)):
+    if slug == "chatgpt-account" and _implicit_free_account(normalize_title(title), normalize_title(category), normalize_title(plain_description)):
         if title_delivery_type == "team_seat":
             title_delivery_type = "finished_account"
         if description_delivery_type == "team_seat":
@@ -1529,6 +1736,74 @@ def classify_product(
         warranty = _warranty(detail_text)
     if slug in AUXILIARY_DELIVERY_TYPES and delivery_type not in {"shared_pool", "trial_account", "semi_finished_account"}:
         delivery_type = AUXILIARY_DELIVERY_TYPES[slug]
+    return delivery_type, period, warranty
+
+
+def resolve_offer_metadata_for_slug(
+    title: str,
+    category: str = "",
+    description: str = "",
+    *,
+    slug: str | None,
+    delivery_type_override: str | None = None,
+) -> tuple[str, bool, str, str, str]:
+    """Recompute delivery/period/warranty/fingerprint for an overridden or arbitrated slug."""
+    plain_description = _strip_html_for_classification(description)
+    delivery_type, period, warranty = _resolve_delivery_period_warranty(
+        title, category, description, plain_description, slug,
+    )
+    if delivery_type_override:
+        delivery_type = delivery_type_override
+    is_comparable = bool(slug) and (delivery_type in COMPARABLE_DELIVERY_TYPES)
+    fingerprint = _item_fingerprint(title, plain_description, slug, delivery_type, period, warranty)
+    return delivery_type, is_comparable, period, warranty, fingerprint
+
+
+def classify_product(
+    title: str,
+    category: str = "",
+    description: str = "",
+    *,
+    source_platform: str = "",
+    price: float | str | None = None,
+    currency: str = "CNY",
+) -> Classification:
+    plain_description = _strip_html_for_classification(description)
+    detail_text = normalize_title(" ".join([title, category, plain_description]))
+    tags = _extract(TAG_RULES, detail_text)
+    risks = _extract(RISK_RULES, detail_text)
+    slug, specific_match = _classify_identity(
+        normalize_title(title),
+        normalize_title(category),
+        normalize_title(plain_description),
+        source_platform,
+    )
+    if slug == "chatgpt-plus":
+        slug = _plus_identity(title, category, description)
+        if slug == "chatgpt-plus" and price is not None:
+            try:
+                if 0 < float(price) < 8.00:
+                    risks.append("abnormal_low_price")
+            except (ValueError, TypeError):
+                pass
+    if slug not in {"chatgpt-k12", "chatgpt-business", "chatgpt-edu", "claude-team", "cursor-business"}:
+        tags = [tag for tag in tags if tag not in {"Team", "Business", "K12", "邀请", "母号", "子号"}]
+    confidence = 88 if specific_match else 68 if slug else 0
+    delivery_type, period, warranty = _resolve_delivery_period_warranty(
+        title, category, description, plain_description, slug,
+    )
+    review_reasons, hard_block = _evaluate_review_reasons(
+        title=title,
+        category=category,
+        plain_description=plain_description,
+        source_platform=source_platform,
+        slug=slug,
+        delivery_type=delivery_type,
+        price=price,
+        currency=currency,
+    )
+    if hard_block and confidence >= 80:
+        confidence = 65
     return Classification(
         slug=slug,
         tags=tags,
@@ -1539,18 +1814,25 @@ def classify_product(
         service_period=period,
         warranty=warranty,
         use_scenarios=_use_scenarios(detail_text),
-        item_fingerprint=_item_fingerprint(title, description, slug, delivery_type, period, warranty),
+        item_fingerprint=_item_fingerprint(title, plain_description, slug, delivery_type, period, warranty),
+        review_reasons=review_reasons,
     )
 
 
 def normalize_stock(value: str | None, stock_count: int | None) -> str:
     text = normalize_title(value or "")
-    if any(word in text for word in ["缺货", "售罄", "无货", "没货", "没有货"]) or re.search(r"\b(?:out of stock|not in stock)\b", text):
+    if any(word in text for word in ["缺货", "售罄", "无货", "没货", "没有货", "已售完", "已售罄"]) or re.search(
+        r"\b(?:out of stock|not in stock|sold out|sold_out)\b", text
+    ):
         return "out_of_stock"
-    if any(word in text for word in ["下架", "不可用", "关闭", "暂停"]) or re.search(r"\b(?:unavailable|not available|not purchasable)\b", text):
+    if any(word in text for word in ["下架", "不可用", "关闭", "暂停", "停售", "封禁"]) or re.search(
+        r"\b(?:unavailable|not available|not purchasable|discontinued|disabled|deleted|hidden|offline|closed)\b", text
+    ):
         return "unavailable"
+    if stock_count is not None and stock_count == 0:
+        return "out_of_stock"
     if "有货" in text or re.search(r"\b(?:in stock|low stock|available|unlimited)\b", text):
         return "in_stock"
     if stock_count is not None:
-        return "in_stock" if stock_count > 0 else "out_of_stock"
+        return "in_stock" if stock_count > 0 else "unknown"
     return "unknown"

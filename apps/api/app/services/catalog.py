@@ -440,8 +440,10 @@ def _base_public_offer_query(
         Offer.approved.is_(True),
         _not_hidden(),
         Offer.product_id.is_not(None),
+        or_(Offer.stock_status.is_(None), Offer.stock_status != "unavailable"),
         or_(Offer.price.is_(None), Offer.price > 0),
         Shop.is_visible.is_(True),
+        or_(Shop.status.is_(None), Shop.status != "closed"),
         Offer.observed_at >= (cutoff or (_snapshot_cutoff(db, snapshot) if snapshot is not None else _fresh_cutoff())),
     ]
     if disabled_platforms:

@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, internal, public, publi
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.167"
+VERSION = "3.9.168"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,10 @@ async def lifespan(_: FastAPI):
     publication_task = asyncio.create_task(publication_loop(SessionLocal))
     from .services.indexnow import indexnow_loop
     indexnow_task = asyncio.create_task(indexnow_loop(SessionLocal))
+    from .services.classification_arbiter import classification_arbiter_loop
+    classification_arbiter_task = asyncio.create_task(classification_arbiter_loop(SessionLocal))
+    from .services.offer_probe import hot_probe_scheduler_loop
+    hot_probe_task = asyncio.create_task(hot_probe_scheduler_loop(SessionLocal))
 
     try:
         from extensions.bots.qq_gateway import qq_gateway_service
@@ -99,8 +103,14 @@ async def lifespan(_: FastAPI):
     finally:
         pelican_stop_event.set()
         privacy_cleanup_task.cancel()
+        hot_probe_task.cancel()
+        classification_arbiter_task.cancel()
         indexnow_task.cancel()
         publication_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await hot_probe_task
+        with suppress(asyncio.CancelledError):
+            await classification_arbiter_task
         with suppress(asyncio.CancelledError):
             await indexnow_task
         with suppress(asyncio.CancelledError):
@@ -143,6 +153,7 @@ app.include_router(sites.admin_router)
 app.include_router(internal.router)
 app.include_router(collectors.router)
 app.include_router(internal.detector_router)
+app.include_router(internal.offer_probe_router)
 app.include_router(discovery.router)
 app.include_router(discovery.runs_router)
 _UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/collectors/")

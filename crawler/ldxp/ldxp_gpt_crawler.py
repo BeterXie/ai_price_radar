@@ -174,6 +174,7 @@ def add_scan_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--rescan", action="store_true", help="重新扫描成功过的店铺")
     parser.add_argument("--matched-only", action="store_true", help="只扫描已有命中商品的店铺")
+    parser.add_argument("--tokens", default="", help="仅定向扫描指定店铺 token（逗号分隔，用于热点快刷）")
     parser.add_argument("--no-retry-failed", action="store_true")
     parser.add_argument(
         "--retry-blocked",
@@ -477,11 +478,13 @@ def run_scan(args: argparse.Namespace, db: StateDB, logger: logging.Logger) -> d
                 logger.info("已领取 %s 家人工申请并置于优先扫描队列", len(claims))
         except (IntakeBridgeError, KeyError, TypeError, ValueError) as exc:
             logger.error("收录申请领取失败：%s", str(exc))
+    explicit_tokens = [t.strip() for t in str(getattr(args, "tokens", "") or "").split(",") if t.strip()]
     candidates = db.list_candidates(
         rescan=args.rescan,
         retry_blocked=args.retry_blocked,
         retry_failed=not args.no_retry_failed,
         matched_only=args.matched_only,
+        tokens=explicit_tokens or None,
         limit=limit,
     )
     config = {

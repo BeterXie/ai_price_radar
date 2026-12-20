@@ -36,7 +36,7 @@ from common import (
     upsert_offer,
     utcnow,
 )
-from connectors import acg_faka, dujiao_next, get_connector, kmdian, platform_16688, schema_org
+from connectors import acg_faka, dujiao_next, get_connector, kmdian, ldxp, platform_16688, schema_org
 from connectors.base import SourceFetchError, SourceUnavailableError
 from connectors.ldxp import load_records as load_ldxp_records
 from intake_bridge import IntakeBridge
@@ -123,6 +123,8 @@ class PreparedSource:
     path: Path
     error: SourceUnavailableError | SourceFetchError | None = None
     shop_tokens: set[str] = field(default_factory=set)
+    scanned_shop_tokens: set[str] = field(default_factory=set)
+    closed_shop_tokens: set[str] = field(default_factory=set)
     previous_shop_token: str | None = None
 
     def records(self) -> Iterator[dict[str, Any]]:
@@ -435,7 +437,13 @@ def onboard_validated_ldxp_intakes(
     )
 
 
-def _offer_batches(db: Session, records: Iterable[dict[str, Any]]):
+def _offer_batches(
+    db: Session,
+    records: Iterable[dict[str, Any]],
+    *,
+    decisions: dict[str, Any] | None = None,
+    min_llm_confidence: int = 85,
+):
     # Keep payloads and ORM references bounded, and let SQLAlchemy batch
     # updates between flushes instead of autoflushing on three reads per row.
     stream = iter(records)
@@ -449,7 +457,7 @@ def _offer_batches(db: Session, records: Iterable[dict[str, Any]]):
                 break
         if not chunk:
             return
-        batch = OfferBatch(db, chunk)
+        batch = OfferBatch(db, chunk, decisions=decisions, min_llm_confidence=min_llm_confidence)
         for record in chunk:
             yield record, batch
         db.flush()
@@ -476,9 +484,24 @@ def import_source_into_snapshot(
     shop_tokens: set[str] = set()
     new_shop_tokens: set[str] = set()
     current_record: dict[str, Any] | None = None
+    decision_index: dict[str, Any] | None = None
+    min_llm_confidence = 85
+    try:
+        from app.services.classification_ai_settings import get_min_auto_approve_confidence
+        from app.services.classification_arbiter import load_decision_index
+        decision_index = load_decision_index(db)
+        if decision_index:
+            min_llm_confidence = get_min_auto_approve_confidence(db)
+    except ImportError:
+        decision_index = None
+    except Exception:
+        logging.getLogger(__name__).warning("Failed to preload classification decision index", exc_info=True)
+        decision_index = None
     try:
         stream = loader(source) if loader is not None else records
-        for record, batch in _offer_batches(db, stream):
+        for record, batch in _offer_batches(
+            db, stream, decisions=decision_index, min_llm_confidence=min_llm_confidence,
+        ):
             current_record = record
             result.total += 1
             result.raw_record_count += 1
@@ -589,9 +612,10 @@ def _prune_stale_offers(
     snapshot_id: int,
     valid_offer_ids: set[int],
     source_platform: str | None = None,
+    scanned_shop_tokens: set[str] | None = None,
 ) -> int:
     """Prune missing offers in touched shops, or across an authoritative platform feed."""
-    if not valid_offer_ids and source_platform is None:
+    if not valid_offer_ids and source_platform is None and not scanned_shop_tokens:
         return 0
 
     if source_platform:
@@ -603,7 +627,11 @@ def _prune_stale_offers(
                 .where(Offer.id.in_(valid_offer_ids))
                 .distinct()
             ).all()
-        )
+        ) if valid_offer_ids else set()
+        if scanned_shop_tokens:
+            touched_shop_ids.update(
+                db.scalars(select(Shop.id).where(Shop.token.in_(scanned_shop_tokens))).all()
+            )
     if not touched_shop_ids:
         return 0
 
@@ -1150,12 +1178,26 @@ def _publish_prepared_sources(
                     ))
                     continue
                 all_price_changes.extend(source_price_changes)
-                if carry_forward_current and (imported.offer_ids or spec.connector == "kmdian"):
+                prepared_item = prepared_by_source[(spec.connector, spec.source)]
+                ldxp_scanned_tokens: set[str] = set(prepared_item.scanned_shop_tokens)
+                ldxp_closed_tokens: set[str] = set(prepared_item.closed_shop_tokens)
+                if spec.connector == "ldxp" and not ldxp_scanned_tokens and not ldxp_closed_tokens:
+                    local_scanned, local_closed = ldxp.load_scanned_shop_states(spec.source)
+                    ldxp_scanned_tokens.update(local_scanned)
+                    ldxp_closed_tokens.update(local_closed)
+                if spec.connector == "ldxp" and ldxp_closed_tokens:
+                    db.execute(
+                        update(Shop)
+                        .where(Shop.platform == "ldxp", Shop.token.in_(ldxp_closed_tokens))
+                        .values(status="closed")
+                    )
+                if carry_forward_current and (imported.offer_ids or spec.connector == "kmdian" or ldxp_scanned_tokens):
                     imported.pruned = _prune_stale_offers(
                         db,
                         snapshot_id=snapshot.id,
                         valid_offer_ids=imported.offer_ids,
                         source_platform="kmdian" if spec.connector == "kmdian" else None,
+                        scanned_shop_tokens=ldxp_scanned_tokens or None,
                     )
                 imports.append(imported)
                 intake_finished_at = utcnow()

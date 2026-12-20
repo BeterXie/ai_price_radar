@@ -110,7 +110,10 @@ def _post_json(
         raise ValueError("16688 API response must be an object")
     if document.get("code") != 1:
         message = str(document.get("msg") or document.get("code")).strip()
-        if message in {"该商户已封禁", "店铺已打烊"}:
+        if message in {
+            "该商户已封禁", "店铺已打烊", "店铺不存在", "商户不存在", "该商户不存在",
+            "商户已关闭", "店铺已关闭", "已注销", "商品不存在", "商品已下架",
+        } or any(marker in message for marker in ("已封禁", "已打烊", "已关闭", "已注销", "店铺不存在", "商户不存在", "商品不存在", "商品已下架")):
             raise SourceUnavailableError(f"16688 API error: {message}")
         raise ValueError(f"16688 API error: {message}")
     return document
@@ -134,7 +137,16 @@ def _stock(item: dict[str, Any]) -> tuple[int | None, str]:
     raw_quantity = item.get("stock_available_quantity")
     count = _integer(raw_quantity)
     source_status = str(item.get("stock_available_status") or "").strip().casefold()
-    if source_status in {"out", "unavailable", "offline", "closed"} or count == 0 or raw_quantity in (0, "0"):
+    item_status = item.get("status")
+    if (
+        item_status in (0, "0", "off", "offline", "disabled", "deleted")
+        or item.get("is_sale") in (0, "0", False)
+        or item.get("on_sale") in (0, "0", False)
+        or item.get("is_deleted") in (1, "1", True)
+        or source_status in {"unavailable", "offline", "closed", "off", "disabled", "deleted", "下架", "已下架", "停售"}
+    ):
+        return 0, "unavailable"
+    if source_status in {"out", "sold_out", "empty", "zero", "缺货", "售罄", "已售罄", "无货"} or count == 0 or raw_quantity in (0, "0"):
         return 0, "out_of_stock"
     if count is not None and count > 0:
         return count, "in_stock"

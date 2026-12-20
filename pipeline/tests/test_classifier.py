@@ -339,7 +339,8 @@ def test_explicit_title_plus_exclusion_wins_without_a_low_price(price):
         ("not in stock", 5, "out_of_stock"),
         ("not purchasable", None, "unavailable"),
         ("没有货", 0, "out_of_stock"),
-        ("available", 0, "in_stock"),
+        ("available", 0, "out_of_stock"),
+        ("available", None, "in_stock"),
         ("low stock", 1, "in_stock"),
         ("unlimited", None, "in_stock"),
     ],
@@ -670,5 +671,46 @@ def test_upsert_offer_auto_approves_low_confidence_upgrade_across_platforms():
         assert offer.classification_confidence == 88
         assert offer.approved is False
         assert "manual_unapproved" in (offer.tags or [])
+    finally:
+        db.close()
+
+
+def test_upsert_offer_demotes_approved_offer_when_reclassified_to_none_or_low_confidence():
+    from common import Offer
+
+    db = session_for("sqlite://")
+    try:
+        products = ensure_products(db)
+        record = {
+            "token": "demote-sync-shop",
+            "shop_name": "Demote Sync Shop",
+            "shop_url": "https://shop.example.invalid",
+            "source_platform": "ldxp",
+            "product_key": "sku-demote",
+            "product_name": "ChatGPT Plus 成品号 月卡",
+            "category_name": "GPT",
+            "listed_price": "88.00",
+        }
+        upsert_offer(db, record, products)
+        db.commit()
+
+        offer = db.query(Offer).one()
+        assert offer.product_id == products["chatgpt-plus"].id
+        assert offer.approved is True
+
+        # Merchant edits listing to a non-target product -> must demote approved=False.
+        updated = {**record, "product_name": "Steam 账号直充 100元", "category_name": "其他"}
+        upsert_offer(db, updated, products)
+        db.commit()
+        db.refresh(offer)
+        assert offer.product_id is None
+        assert offer.approved is False
+
+        # Merchant edits listing back to valid ChatGPT Plus -> cleanly recovers approved=True.
+        upsert_offer(db, record, products)
+        db.commit()
+        db.refresh(offer)
+        assert offer.product_id == products["chatgpt-plus"].id
+        assert offer.approved is True
     finally:
         db.close()

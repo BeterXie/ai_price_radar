@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import html
@@ -16,7 +15,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 from fastapi.routing import APIRoute
 from sqlalchemy import JSON, Text, and_, cast, false, func, literal, or_, select, text, tuple_, update
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from ..core.config import get_settings
 from ..database import get_db
@@ -1147,6 +1146,9 @@ def watch_feed(
 
 @router.post("/reports", response_model=ReportOut, status_code=status.HTTP_201_CREATED)
 def create_report(payload: ReportCreate, request: Request, db: Session = Depends(get_db)) -> Report:
+    from ..services import classification_arbiter, offer_probe
+    from ..services.offer_classification import extract_offer_classification_inputs
+
     _enforce_report_rate_limit(request, db)
     if payload.kind == "shop_request":
         raise HTTPException(status_code=422, detail="use /api/v1/shop-requests for shop applications")
@@ -1158,9 +1160,10 @@ def create_report(payload: ReportCreate, request: Request, db: Session = Depends
         if product_slug is None:
             raise HTTPException(status_code=404, detail="product not found")
 
+    public_offer: Offer | None = None
     if payload.offer_id is not None:
         public_offer = db.scalar(
-            _base_public_offer_query(db, include_details=False)
+            _base_public_offer_query(db, include_details=True)
             .join(Product, Offer.product_id == Product.id)
             .where(Offer.id == payload.offer_id, Product.is_visible.is_(True))
         )
@@ -1171,9 +1174,63 @@ def create_report(payload: ReportCreate, request: Request, db: Session = Depends
             raise HTTPException(status_code=422, detail="offer does not belong to product")
         product_slug = offer_product_slug
 
-    report = Report(**payload.model_dump(exclude={"product_slug"}), product_slug=product_slug)
+    client_addr = (_client_address(request) or "").strip()
+    reporter_hash = (
+        _click_ip_hash("offer-report", client_addr)
+        if client_addr and client_addr.casefold() != "unknown"
+        else ""
+    )
+    report = Report(
+        **payload.model_dump(exclude={"product_slug"}),
+        product_slug=product_slug,
+        reporter_hash=reporter_hash,
+    )
     db.add(report)
+    db.flush()
+
+    cache_dirty = False
+    if public_offer is not None:
+        if payload.kind == "unavailable":
+            # Immediately trigger high-priority live probe / hot LDXP rescan.
+            offer_probe.enqueue_offer_probe(db, public_offer, priority=1, cooldown_seconds=30)
+            window_start = datetime.now(timezone.utc) - timedelta(minutes=30)
+            distinct_reporters = int(
+                db.scalar(
+                    select(func.count(func.distinct(Report.reporter_hash))).where(
+                        Report.offer_id == public_offer.id,
+                        Report.kind == "unavailable",
+                        Report.created_at >= window_start,
+                        Report.reporter_hash != "",
+                    )
+                )
+                or 0
+            )
+            if distinct_reporters >= 2 and public_offer.stock_status == "in_stock":
+                public_offer.stock_status = "unknown"
+                public_offer.updated_at = datetime.now(timezone.utc)
+                cache_dirty = True
+        elif payload.kind == "misclassified" and public_offer.raw_product is not None:
+            title, category, description, platform = extract_offer_classification_inputs(public_offer)
+            content_hash = classification_arbiter.compute_classification_hash(
+                title, category, description, public_offer.price, platform,
+            )
+            classification_arbiter.enqueue_gray_zone_decision(
+                db,
+                content_hash=content_hash,
+                title=title,
+                category=category,
+                description=description,
+                price=public_offer.price,
+                source_platform=platform,
+                rule_slug=product_slug,
+                review_reasons=["user_reported_misclassified"],
+                force_requeue=True,
+            )
+
     db.commit()
+    if cache_dirty:
+        from ..services.catalog import clear_public_read_caches
+        clear_public_read_caches()
     db.refresh(report)
     return report
 

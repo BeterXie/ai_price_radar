@@ -491,8 +491,22 @@ class StateDB:
         retry_blocked: bool = False,
         retry_failed: bool = True,
         matched_only: bool = False,
+        tokens: Optional[Sequence[str]] = None,
         limit: Optional[int] = None,
     ) -> list[sqlite3.Row]:
+        cleaned_tokens = [str(t).strip() for t in (tokens or []) if str(t or "").strip()]
+        if cleaned_tokens:
+            marks = ",".join("?" for _ in cleaned_tokens)
+            sql = f"""
+                SELECT * FROM candidates
+                WHERE token IN ({marks})
+                ORDER BY last_attempt_at ASC, source_score DESC
+            """
+            params: list[Any] = list(cleaned_tokens)
+            if limit is not None and limit > 0:
+                sql += " LIMIT ?"
+                params.append(limit)
+            return list(self.conn.execute(sql, params).fetchall())
         if rescan:
             where = "1=1"
         else:
@@ -511,7 +525,7 @@ class StateDB:
                 allowed.extend(["blocked", "challenge_required"])
             marks = ",".join("?" for _ in allowed)
             where = f"status IN ({marks})"
-        params: list[Any] = [] if rescan else allowed
+        params = [] if rescan else allowed
         retry_clause = (
             "(status IN ('blocked', 'challenge_required') "
             "OR next_retry_at IS NULL OR next_retry_at <= ?)"

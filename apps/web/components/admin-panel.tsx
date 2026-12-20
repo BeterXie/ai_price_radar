@@ -32,6 +32,7 @@ import { PromoAdminPanel } from "@/components/promo-admin-panel";
 import { SitePublishingPanel } from "@/components/site-publishing-panel";
 import { UsersAdminPanel } from "@/components/users-admin-panel";
 import { BotAIAdminPanel } from "@/components/bot-ai-admin-panel";
+import { ClassificationAIAdminPanel } from "@/components/classification-ai-admin-panel";
 import { PRODUCT_CATEGORIES, type ProductCategory, PRODUCT_TABS, ALL_PRODUCTS } from "@/lib/catalog";
 
 
@@ -144,6 +145,7 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("current");
   const [offerSearch, setOfferSearch] = useState("");
   const [reclassifyingOfferId, setReclassifyingOfferId] = useState<number | null>(null);
+  const [applyManualToSimilar, setApplyManualToSimilar] = useState<boolean>(true);
   const [reclassifyingAll, setReclassifyingAll] = useState(false);
   const [actionToast, setActionToast] = useState<string>("");
   const [reports, setReports] = useState<Report[]>([]);
@@ -244,11 +246,12 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
     offset = 0,
     append = false,
     stock: StockFilter = stockFilter,
-    scope: ScopeFilter = scopeFilter
+    scope: ScopeFilter = scopeFilter,
+    limit = 100
   ) {
     const requestSeq = ++offerRequestSeqRef.current;
     const params = new URLSearchParams();
-    params.set("limit", "100");
+    params.set("limit", String(Math.min(Math.max(limit, 1), 500)));
     params.set("offset", String(offset));
     params.set("sort", sort);
     params.set("scope", scope);
@@ -683,6 +686,46 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
           const data = await response.json().catch(() => null);
           throw new Error(data?.detail || `报价更新失败 (${response.status})`);
         }
+        const resData = await response.json().catch(() => null);
+        const propagated = resData && typeof resData.propagated === "number" ? resData.propagated : 0;
+        if (propagated > 0) {
+          setActionToast(`已保存分类模式，并同步更新 ${propagated} 条同类商品。`);
+        }
+        if (propagated > 0 || (body && typeof body === "object" && "product_slug" in body)) {
+          const targetCount = Math.max(100, offers.length);
+          if (targetCount <= 500) {
+            await loadOffers(
+              selectedCategory,
+              selectedProductSlug,
+              statusFilter,
+              offerSearch,
+              offerSort,
+              0,
+              false,
+              stockFilter,
+              scopeFilter,
+              targetCount
+            );
+          } else {
+            let loadedOffset = 0;
+            while (loadedOffset < targetCount) {
+              const chunkLimit = Math.min(500, targetCount - loadedOffset);
+              await loadOffers(
+                selectedCategory,
+                selectedProductSlug,
+                statusFilter,
+                offerSearch,
+                offerSort,
+                loadedOffset,
+                loadedOffset > 0,
+                stockFilter,
+                scopeFilter,
+                chunkLimit
+              );
+              loadedOffset += chunkLimit;
+            }
+          }
+        }
         const statsRes = await fetch(`${API}/api/v1/admin/stats`, { headers: verifiedHeaders });
         if (statsRes.ok) setStats(await statsRes.json());
       } catch (cause) {
@@ -1053,6 +1096,7 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
               </div>
             </div>
             {verifiedKey && <BotAIAdminPanel key={verifiedKey} adminKey={verifiedKey} botEnabled={botEnabled} />}
+            {verifiedKey && <ClassificationAIAdminPanel key={`cls-${verifiedKey}`} adminKey={verifiedKey} />}
           </section>
 
           {/* 页面顶部横条公告 (Site Notice) */}
@@ -2078,13 +2122,25 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-black/50">重新分类目标：</label>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-black/50">重新分类目标：</label>
+                      <label className="flex cursor-pointer items-center gap-1 text-[11px] text-black/55" title="勾选后将按内容指纹记住本次分类，并自动同步同类商品">
+                        <input
+                          type="checkbox"
+                          checked={applyManualToSimilar}
+                          onChange={(e) => setApplyManualToSimilar(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-[color:var(--ink)]"
+                        />
+                        同步同类
+                      </label>
+                    </div>
                     <select
                       value={offer.product_slug || ""}
                       onChange={(event) =>
                         patchOffer(offer.id, {
                           product_slug: event.target.value,
                           approved: Boolean(event.target.value),
+                          apply_to_similar: applyManualToSimilar,
                         })
                       }
                       className="w-full rounded-[10px] border hairline bg-[color:var(--panel)] px-3 py-2 text-xs"

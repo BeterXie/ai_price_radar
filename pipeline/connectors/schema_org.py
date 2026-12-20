@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import logging
 import re
 import ssl
 import time
@@ -24,6 +25,11 @@ from .base import SourceFetchError, validate_record
 
 
 name = "schema-org"
+logger = logging.getLogger(__name__)
+
+
+class _PageNotFoundError(SourceFetchError):
+    """Per-product page HTTP 404/410 response."""
 
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_TOTAL_BYTES = 50 * 1024 * 1024
@@ -92,6 +98,8 @@ class _FetchBudget:
         except (OSError, http.client.HTTPException) as exc:
             raise SourceFetchError(f"Schema.org source request failed: {exc}") from exc
         self._check_time()
+        if response.status in (404, 410):
+            raise _PageNotFoundError(f"Schema.org source returned HTTP {response.status}")
         if response.status != 200:
             raise SourceFetchError(f"Schema.org source returned HTTP {response.status}")
         headers = {str(key).casefold(): str(value) for key, value in response.headers.items()}
@@ -672,12 +680,18 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
     pages, preloaded_pages = _entry_pages(_normalized_entry, origin, budget)
     token = "schema-org-" + hashlib.sha256(origin.encode("utf-8")).hexdigest()[:20]
     seen_products: set[str] = set()
+    skipped_missing = 0
 
     for page_url in pages:
-        response = preloaded_pages.get(page_url) or budget.get(
-            page_url,
-            accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-        )
+        try:
+            response = preloaded_pages.get(page_url) or budget.get(
+                page_url,
+                accept="text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+            )
+        except _PageNotFoundError as exc:
+            skipped_missing += 1
+            logger.warning("skipping missing Schema.org product page %s: %s", page_url, exc)
+            continue
         nodes = _jsonld_nodes(response.body)
         references = _reference_map(nodes)
         for product in nodes:
@@ -695,3 +709,5 @@ def load_records(source: str | Path) -> Iterable[dict[str, Any]]:
                     continue
                 seen_products.add(identity)
                 yield record
+    if pages and skipped_missing == len(pages):
+        raise SourceFetchError("Schema.org source returned HTTP 404 for all product pages")
