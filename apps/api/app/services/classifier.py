@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+from html.parser import HTMLParser
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -162,10 +163,42 @@ NEGATED_TIER_RE = re.compile(
     r"(?:team|business|k12|edu|enterprise|pro\s*(?:100|200|500|5\s*[x×倍]|20\s*[x×倍]|50\s*[x×倍])?|(?:100|200|500)\s*(?:刀|美元|美金|\$)\s*pro|max\s*(?:5\s*[x×倍]|20\s*[x×倍])?|ultra(?:\s*(?:(?:5|20)\s*[x×倍]|x\s*(?:5|20)))?|20\s*[x×倍]|5\s*[x×倍]|拼车)",
     re.IGNORECASE,
 )
-STYLE_SCRIPT_HTML_RE = re.compile(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", re.IGNORECASE | re.DOTALL)
-HTML_BREAK_TAG_RE = re.compile(r"<(?:br|/p|/div|/li|/tr|/h[1-6])\b[^>]*>", re.IGNORECASE)
-HTML_TAG_RE = re.compile(r"<[^>]+>")
 URL_TEXT_RE = re.compile(r"https?://[^\s<>\"'）)】\]]+", re.IGNORECASE)
+_HTML_SKIP_TAGS = frozenset({"script", "style"})
+_HTML_BREAK_TAGS = frozenset({"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"})
+
+
+class _ClassificationHTMLTextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lowered = tag.lower()
+        if lowered in _HTML_SKIP_TAGS:
+            self._skip_depth += 1
+        elif lowered == "br" and self._skip_depth == 0:
+            self._parts.append("\n")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in _HTML_BREAK_TAGS and self._skip_depth == 0:
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        lowered = tag.lower()
+        if lowered in _HTML_SKIP_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+        elif lowered in _HTML_BREAK_TAGS and self._skip_depth == 0:
+            self._parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0 and data:
+            self._parts.append(data)
+
+    def text(self) -> str:
+        return " ".join(self._parts)
 
 
 def _strip_html_for_classification(value: str) -> str:
@@ -173,10 +206,13 @@ def _strip_html_for_classification(value: str) -> str:
     text = str(value or "")
     if "<" not in text and "&" not in text and "http" not in text.casefold():
         return text
-    text = STYLE_SCRIPT_HTML_RE.sub(" ", text)
-    text = HTML_BREAK_TAG_RE.sub("\n", text)
-    text = HTML_TAG_RE.sub(" ", text)
-    text = html.unescape(text)
+    if "<" in text:
+        parser = _ClassificationHTMLTextExtractor()
+        parser.feed(text)
+        parser.close()
+        text = parser.text()
+    else:
+        text = html.unescape(text)
     text = URL_TEXT_RE.sub(" ", text)
     return text
 SMS_ACTION_RE = re.compile(
