@@ -217,6 +217,8 @@ export function ShopRiskModalHost({ showPacket = false }: { showPacket?: boolean
           </div>
         )}
 
+        {showPacket && <ShopAlipayPacket />}
+
         <ul className="mt-4 space-y-2 text-sm leading-6 text-[color:var(--muted)]">
           <li>
             • 该商品由<strong className="font-semibold text-[color:var(--ink)]">第三方店铺独立售卖与发货</strong>，并非 AI Price Memory（本站）自营或担保。
@@ -268,8 +270,6 @@ export function ShopRiskModalHost({ showPacket = false }: { showPacket?: boolean
             )}
           </div>
         )}
-
-        {showPacket && <ShopAlipayPacket />}
 
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-[color:var(--muted)] select-none">
           <input

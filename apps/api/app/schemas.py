@@ -441,9 +441,9 @@ class AlipayPacket(BaseModel):
     enabled: bool = False
     title: str = Field(default="支付宝红包", min_length=1, max_length=12)
     badge: str = Field(default="官方立减", max_length=8)
-    headline: str = Field(default="先扫码领红包，再充值更省钱", min_length=1, max_length=32)
+    headline: str = Field(default="先扫码领红包，再购买更省钱", min_length=1, max_length=32)
     description: str = Field(
-        default="支付宝官方消费红包，扫码领取立减金额，随后使用支付宝充值余额即可自动抵扣。",
+        default="支付宝官方消费红包，扫码领取立减金额，随后使用支付宝支付即可自动抵扣。",
         min_length=1, max_length=100,
     )
     model_config = ConfigDict(str_strip_whitespace=True)
