@@ -1040,7 +1040,7 @@ body:has(.floating-above-tabbar:not(.community-prompt)) .community-prompt { disp
   --packet-border: #efddd0;
   --packet-copy: #6c574e;
   min-width: 0;
-  padding: 18px;
+  padding: 14px 18px;
   border: 1px solid var(--packet-border);
   border-radius: 16px;
   background: var(--packet-bg);
@@ -1057,55 +1057,50 @@ body:has(.floating-above-tabbar:not(.community-prompt)) .community-prompt { disp
 }
 .packet-heading, .packet-scan { display: flex; align-items: center; gap: 7px; color: var(--packet-red); }
 .packet-heading strong { font-size: .9375rem; font-weight: 650; }
-.packet-heading button, .packet-scan span + span { display: none; }
-.packet-badge { margin-left: auto; padding: 2px 9px; border: 1px solid var(--packet-border); border-radius: 99px; font-size: .75rem; font-weight: 550; }
+.packet-heading { justify-content: center; flex-wrap: wrap; }
+.packet-scan span + span { display: none; }
+.packet-badge { padding: 1px 8px; border: 1px solid var(--packet-border); border-radius: 99px; font-size: .75rem; font-weight: 550; }
 .packet-envelope {
   position: relative; flex: none; width: 18px; height: 21px; overflow: hidden;
   background: #d9382e; border-radius: 4px; box-shadow: inset 0 0 0 1px #ae221420;
 }
 .packet-envelope::before { content: ""; position: absolute; inset: -6px -6px 9px; border-radius: 50%; background: #ff5f4c; border-bottom: 1px solid #ffc278; }
 .packet-envelope::after { content: "¥"; position: absolute; inset: 7px 4px auto; text-align: center; border-radius: 50%; font: bold 8px/10px system-ui; color: #96231c; background: #ffdd91; }
-.packet-body { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; }
-.packet-copy { width: 100%; margin: 18px 0 15px; }
-.packet-copy strong { display: block; font-size: 1.0625rem; line-height: 1.44; font-weight: 650; letter-spacing: -.025em; }
-.packet-copy p, .packet-note { font-size: .8125rem; line-height: 1.6; color: var(--packet-copy); }
-.packet-copy p { margin-top: 6px; }
+.packet-body { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.packet-headline { margin: 6px 0 10px; font-size: 1.125rem; line-height: 1.38; font-weight: 650; letter-spacing: -.025em; text-wrap: balance; }
+.packet-copy, .packet-note { margin-top: 6px; font-size: .8125rem; line-height: 1.5; color: var(--packet-copy); text-wrap: balance; }
 .packet-body img {
-  width: min(100%, 192px); aspect-ratio: 1; height: auto; border-radius: 12px;
+  width: min(100%, clamp(144px, 23dvh, 192px)); aspect-ratio: 1; height: auto; border-radius: 12px;
   background: #fff; box-shadow: 0 0 0 1px var(--packet-border); -webkit-touch-callout: default;
 }
-.packet-scan { margin-top: 14px; justify-content: center; font-size: .875rem; font-weight: 600; }
-.packet-note { margin-top: 5px; font-size: .75rem; text-align: center; }
-.packet-pending { visibility: hidden; min-height: 50px; }
-@media (min-width: 760px) {
-  .shop-risk-dialog:has(.alipay-packet) { width: min(760px, calc(100vw - 32px)); }
-  .shop-risk-dialog-card:has(.alipay-packet) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 268px;
-    grid-template-rows: repeat(6, auto);
-    column-gap: 22px;
-  }
-  .shop-risk-dialog .alipay-packet { grid-column: 2; grid-row: 1 / -1; }
-}
-@media (max-width: 759px) {
-  .shop-risk-dialog .alipay-packet { margin-top: 12px; padding: 2px 10px; scroll-margin-bottom: 70px; }
-  .shop-risk-dialog .packet-heading { position: relative; flex-wrap: wrap; gap: 6px; }
-  .shop-risk-dialog .packet-badge { margin-left: 0; padding: 1px 6px; font-size: .6875rem; }
-  .shop-risk-dialog .packet-heading button { display: flex; align-items: center; gap: 3px; margin-left: auto; font-size: .8125rem; font-weight: 550; }
-  .shop-risk-dialog .packet-heading button::after { content: ""; position: absolute; inset: 0; }
-  .shop-risk-dialog .packet-heading button[aria-expanded="true"] svg { transform: rotate(180deg); }
-  .shop-risk-dialog .alipay-packet[data-expanded="false"] .packet-body, .shop-risk-dialog .packet-scan span:first-of-type { display: none; }
-  .shop-risk-dialog .packet-scan span + span { display: inline; }
-  .shop-risk-dialog .packet-copy { margin-top: 4px; }
-  .shop-risk-dialog .packet-note { margin-bottom: 12px; }
-  .shop-risk-dialog .alipay-packet ~ label { margin-top: 4px; }
-  .shop-risk-dialog .alipay-packet ~ .shop-risk-actions {
+.packet-scan { margin-top: 8px; justify-content: center; font-size: .875rem; font-weight: 600; }
+.packet-note { margin-top: 2px; font-size: .75rem; }
+.packet-pending { visibility: hidden; min-height: calc(clamp(144px, 23dvh, 192px) + 185px); }
+.shop-risk-dialog:has(.alipay-packet) { width: min(580px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+.shop-risk-dialog-card:has(.alipay-packet) {
+  padding: 16px 20px 10px;
+  > div:nth-child(2), > .alipay-packet, > ul, > .offer-quick-feedback { margin-top: 10px; }
+  > div:nth-child(2) { padding-block: 8px; }
+  > ul { line-height: 1.5; font-size: .8125rem; }
+  > ul > li:not(:last-child) { margin-bottom: 4px; }
+  > .offer-quick-feedback { padding-top: 6px; }
+  > label { margin-top: 0; }
+  > .shop-risk-actions {
     position: sticky;
     bottom: -1px;
-    margin-block: 0 -12px;
+    margin-block: 0 -8px;
     padding-block: 8px;
     background: var(--panel);
   }
+}
+@media (min-width: 540px) {
+  .shop-risk-dialog-card:has(.alipay-packet) > label { float: left; position: relative; z-index: 1; margin-top: 8px; }
+}
+@media (max-width: 759px) {
+  .shop-risk-dialog .alipay-packet { padding: 12px; }
+  .shop-risk-dialog .packet-scan span:first-of-type { display: none; }
+  .shop-risk-dialog .packet-scan span + span { display: inline; }
+  .shop-risk-dialog .packet-headline { font-size: 1.0625rem; }
 }
 [data-brand="pricememo"] .coupon-dialog :is(.text-amber-700,.text-amber-800,.text-amber-900) { color: var(--warning); }
 [data-brand="pricememo"] .coupon-dialog :is(.text-rose-700,.text-rose-800) { color: var(--danger); }
@@ -1118,7 +1113,6 @@ body:has(.floating-above-tabbar:not(.community-prompt)) .community-prompt { disp
   .shop-risk-dialog-card:has(.alipay-packet) .offer-quick-feedback > div > span { flex-basis: 100%; }
 }
 @media (max-width: 370px) {
-  .shop-risk-dialog .alipay-packet[data-expanded="false"] .packet-badge { display: none; }
   .shop-risk-dialog-card:has(.alipay-packet) .shop-risk-icon { display: none; }
 }
 @media (forced-colors: active) {
