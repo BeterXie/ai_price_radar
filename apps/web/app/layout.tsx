@@ -92,7 +92,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           </SiteHeader>
           <BackToTop />
           <SiteFooter advertiseEnabled={advertiseEnabled} />
-          <ShopRiskModalHost />
+          <ShopRiskModalHost showPacket={IS_PRIMARY_SITE && meta?.alipay_packet_enabled} />
           {IS_PRIMARY_SITE && <><CommunityPrompts communityNotice={meta?.community_notice} /><NewFeatureModal /><LuckyCouponDrop /></>}
         </AnalyticsPageBoundary>
       </body>

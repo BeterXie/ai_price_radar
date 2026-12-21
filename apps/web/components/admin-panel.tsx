@@ -29,6 +29,7 @@ import { OfferClassificationReview } from "@/components/offer-classification-rev
 import { SkillsAdminPanel } from "@/components/skills-admin-panel";
 import { CouponsAdminPanel } from "@/components/coupons-admin-panel";
 import { PromoAdminPanel } from "@/components/promo-admin-panel";
+import { AlipayPacketSettings, type PacketSettings } from "@/components/alipay-packet-settings";
 import { SitePublishingPanel } from "@/components/site-publishing-panel";
 import { UsersAdminPanel } from "@/components/users-admin-panel";
 import { BotAIAdminPanel } from "@/components/bot-ai-admin-panel";
@@ -158,6 +159,7 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
   const [advertiseEnabled, setAdvertiseEnabled] = useState<boolean>(false);
   const [updatingAdvertise, setUpdatingAdvertise] = useState<boolean>(false);
   const [adSlotsEnabled, setAdSlotsEnabled] = useState<boolean>(true);
+  const [packetSettings, setPacketSettings] = useState<PacketSettings | null>(null);
   const [relayHubEnabled, setRelayHubEnabled] = useState<boolean>(true);
   const [updatingPromoSetting, setUpdatingPromoSetting] = useState<boolean>(false);
   const [botEnabled, setBotEnabled] = useState<boolean>(true);
@@ -357,6 +359,10 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
           const settingsData = await settingsResponse.json();
           setAdvertiseEnabled(Boolean(settingsData.advertise_enabled));
           setAdSlotsEnabled(settingsData.ad_slots_enabled ?? true);
+          setPacketSettings(settingsData.alipay_packet && typeof settingsData.alipay_packet_png === "string" ? {
+            alipay_packet: settingsData.alipay_packet,
+            alipay_packet_png: settingsData.alipay_packet_png,
+          } : null);
           setRelayHubEnabled(settingsData.relay_hub_enabled ?? true);
           setBotEnabled(settingsData.bot_enabled ?? true);
           setSiteNotice({
@@ -1098,6 +1104,10 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
             {verifiedKey && <BotAIAdminPanel key={verifiedKey} adminKey={verifiedKey} botEnabled={botEnabled} />}
             {verifiedKey && <ClassificationAIAdminPanel key={`cls-${verifiedKey}`} adminKey={verifiedKey} />}
           </section>
+
+          {settingsReady && verifiedKey && packetSettings && (
+            <AlipayPacketSettings initial={packetSettings} adminKey={verifiedKey} adsEnabled={adSlotsEnabled} />
+          )}
 
           {/* 页面顶部横条公告 (Site Notice) */}
           <section className="data-table-frame overflow-hidden border border-[color:var(--line-strong)] bg-[color:var(--panel)]">

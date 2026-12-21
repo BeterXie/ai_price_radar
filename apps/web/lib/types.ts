@@ -243,7 +243,16 @@ export type CommunityNotice = {
   btn_text: string;
 };
 
+export type AlipayPacket = {
+  enabled: boolean;
+  title: string;
+  badge: string;
+  headline: string;
+  description: string;
+};
+
 export type Meta = {
+  alipay_packet_enabled?: boolean;
   platforms: string[];
   brands: string[];
   source_platforms: { id: string; label: string }[];

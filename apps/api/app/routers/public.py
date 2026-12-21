@@ -38,6 +38,7 @@ from ..security import get_current_user, get_token_from_request, require_current
 from sqlalchemy.exc import IntegrityError
 
 from ..schemas import (
+    AlipayPacketContent,
     RelaySubmissionCreate,
     AdSlotListOut,
     CatalogOfferGroupPageResponse,
@@ -87,6 +88,7 @@ from ..services.community_skills import (
 from ..services.promo import (
     AD_SLOTS_ENABLED_KEY,
     RELAY_HUB_ENABLED_KEY,
+    alipay_packet_config,
     count_enabled_relay_stations,
     is_ad_live,
     list_enabled_relay_stations,
@@ -866,7 +868,24 @@ def shop_detail(
     return result
 
 
+@router.get("/alipay-packet")
+def alipay_packet(response: Response, db: Session = Depends(get_db)) -> AlipayPacketContent | None:
+    # Read copy, image and switches together, including for previously opened tabs.
+    response.headers["Cache-Control"] = "no-store"
+    values = dict(db.execute(
+        select(SystemSetting.key, SystemSetting.value).where(
+            SystemSetting.key.in_((AD_SLOTS_ENABLED_KEY, "alipay_packet", "alipay_packet_png"))
+        )
+    ).tuples().all())
+    packet = alipay_packet_config(values.get("alipay_packet"))
+    ads_enabled = values.get(AD_SLOTS_ENABLED_KEY, "true").strip().lower() in ("true", "1", "yes", "on")
+    if not packet.enabled or not ads_enabled or not values.get("alipay_packet_png"):
+        return None
+    return AlipayPacketContent(**packet.model_dump(), png=values["alipay_packet_png"])
+
+
 _META_SETTING_KEYS = (
+    "alipay_packet",
     "advertise_enabled",
     "site_notice_enabled",
     "site_notice_badge",
@@ -996,6 +1015,7 @@ def meta(db: Session = Depends(_catalog_db)) -> MetaResponse:
 
     bot_enabled = _setting_bool("bot_enabled", default=True)
     ad_slots_enabled = _setting_bool(AD_SLOTS_ENABLED_KEY, default=True)
+    packet = alipay_packet_config(settings_map.get("alipay_packet"))
     relay_hub_enabled = _setting_bool(RELAY_HUB_ENABLED_KEY, default=True)
 
     result = MetaResponse(
@@ -1010,6 +1030,7 @@ def meta(db: Session = Depends(_catalog_db)) -> MetaResponse:
         tags=tags,
         advertise_enabled=advertise_enabled,
         ad_slots_enabled=ad_slots_enabled,
+        alipay_packet_enabled=ad_slots_enabled and packet.enabled,
         relay_hub_enabled=relay_hub_enabled,
         relay_station_count=count_enabled_relay_stations(db) if relay_hub_enabled else 0,
         bot_enabled=bot_enabled,
