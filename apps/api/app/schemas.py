@@ -4,6 +4,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Literal
 
+import base64
+import binascii
 import json
 import re
 import urllib.parse
@@ -435,6 +437,22 @@ class CommunityNoticeOut(BaseModel):
     btn_text: str = "一键加入 QQ 群"
 
 
+class AlipayPacket(BaseModel):
+    enabled: bool = False
+    title: str = Field(default="支付宝红包", min_length=1, max_length=12)
+    badge: str = Field(default="官方立减", max_length=8)
+    headline: str = Field(default="先扫码领红包，再充值更省钱", min_length=1, max_length=32)
+    description: str = Field(
+        default="支付宝官方消费红包，扫码领取立减金额，随后使用支付宝充值余额即可自动抵扣。",
+        min_length=1, max_length=100,
+    )
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class AlipayPacketContent(AlipayPacket):
+    png: str
+
+
 class MetaResponse(BaseModel):
     platforms: list[str]
     brands: list[str]
@@ -448,6 +466,7 @@ class MetaResponse(BaseModel):
     bot_enabled: bool = True
     site_notice: SiteNoticeOut | None = None
     community_notice: CommunityNoticeOut | None = None
+    alipay_packet_enabled: bool = False
 
 
 class ReportCreate(BaseModel):
@@ -1018,6 +1037,8 @@ class OfferProbeResultIn(BaseModel):
 
 
 class AdminSettingsOut(BaseModel):
+    alipay_packet: AlipayPacket = Field(default_factory=AlipayPacket)
+    alipay_packet_png: str = ""
     advertise_enabled: bool = False
     ad_slots_enabled: bool = True
     relay_hub_enabled: bool = True
@@ -1037,6 +1058,8 @@ class AdminSettingsOut(BaseModel):
 
 
 class AdminSettingsUpdate(BaseModel):
+    alipay_packet: AlipayPacket | None = None
+    alipay_packet_png: str | None = Field(default=None, min_length=1, max_length=400_000)
     advertise_enabled: bool | None = None
     ad_slots_enabled: bool | None = None
     relay_hub_enabled: bool | None = None
@@ -1053,6 +1076,21 @@ class AdminSettingsUpdate(BaseModel):
     community_qq_group: str | None = None
     community_qq_url: str | None = None
     community_btn_text: str | None = None
+
+    @field_validator("alipay_packet_png")
+    @classmethod
+    def validate_packet_png(cls, value: str | None) -> str | None:
+        if not value:
+            return value
+        try:
+            data = base64.b64decode(value, validate=True)
+        except (ValueError, binascii.Error):
+            raise ValueError("Invalid QR image encoding") from None
+        # The admin cropper always exports a 384 × 384 PNG with a white quiet zone.
+        if (not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x01\x80\x00\x00\x01\x80")
+                or not data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")):
+            raise ValueError("Expected a 384 × 384 PNG")
+        return value
 
     @field_validator("site_notice_link_url", "community_qq_url")
     @classmethod

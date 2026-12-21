@@ -3,6 +3,7 @@
 import type { MouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ArrowSquareOut, Flag, ShieldWarning, X } from "@phosphor-icons/react";
+import { ShopAlipayPacket } from "@/components/alipay-packet";
 import {
   QUICK_FEEDBACK_OPTIONS,
   buildQuickFeedbackPayload,
@@ -75,7 +76,7 @@ export function handleShopOutboundAuxClick(
   handleShopOutboundClick(event, target);
 }
 
-export function ShopRiskModalHost() {
+export function ShopRiskModalHost({ showPacket = false }: { showPacket?: boolean }) {
   const [target, setTarget] = useState<ShopRiskTarget | null>(null);
   const [skipToday, setSkipToday] = useState(false);
   const [submittingFeedback, setSubmittingFeedback] = useState<QuickFeedbackKind | null>(null);
@@ -268,6 +269,8 @@ export function ShopRiskModalHost() {
           </div>
         )}
 
+        {showPacket && <ShopAlipayPacket />}
+
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-[color:var(--muted)] select-none">
           <input
             type="checkbox"
@@ -278,7 +281,7 @@ export function ShopRiskModalHost() {
           <span>今日不再提醒</span>
         </label>
 
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
+        <div className="shop-risk-actions mt-5 flex flex-wrap items-center justify-end gap-2.5">
           <button type="button" onClick={close} className="button-secondary">
             取消
           </button>

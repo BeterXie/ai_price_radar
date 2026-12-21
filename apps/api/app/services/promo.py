@@ -13,11 +13,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import AdSlot, RelayStation, SystemSetting
-from ..schemas import AD_PLACEMENTS, AdSlotPublic, RelayStationPublic
+from ..schemas import AD_PLACEMENTS, AdSlotPublic, AlipayPacket, RelayStationPublic
 from .source_platform import public_https_url_or_empty
 
 AD_SLOTS_ENABLED_KEY = "ad_slots_enabled"
 RELAY_HUB_ENABLED_KEY = "relay_hub_enabled"
+
+
+def alipay_packet_config(raw: str | None) -> AlipayPacket:
+    if raw:
+        try:
+            return AlipayPacket.model_validate_json(raw)
+        except ValueError:
+            pass  # A broken promotion must not affect the rest of the site.
+    return AlipayPacket()
 
 
 def _utcnow() -> datetime:

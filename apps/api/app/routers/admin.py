@@ -105,7 +105,7 @@ from ..security import require_admin
 from ..services.offer_classification import classify_offer, extract_offer_classification_inputs, recompute_offer_metadata_for_slug
 from ..services import bot_ai_settings, classification_ai_settings, classification_arbiter
 from ..services.source_platform import kmdian_identity
-from ..services.promo import AD_SLOTS_ENABLED_KEY, RELAY_HUB_ENABLED_KEY
+from ..services.promo import AD_SLOTS_ENABLED_KEY, RELAY_HUB_ENABLED_KEY, alipay_packet_config
 from ..services.catalog import get_current_snapshot
 from ..services.community_skills import (
     admin_create_community_skill,
@@ -170,6 +170,8 @@ def get_setting_int(db: Session, key: str, default: int = 0) -> int:
 @router.get("/settings", response_model=AdminSettingsOut)
 def get_admin_settings(db: Session = Depends(get_db)) -> AdminSettingsOut:
     return AdminSettingsOut(
+        alipay_packet=alipay_packet_config(get_setting_str(db, "alipay_packet")),
+        alipay_packet_png=get_setting_str(db, "alipay_packet_png"),
         advertise_enabled=get_setting_bool(db, "advertise_enabled", default=False),
         ad_slots_enabled=get_setting_bool(db, AD_SLOTS_ENABLED_KEY, default=True),
         relay_hub_enabled=get_setting_bool(db, RELAY_HUB_ENABLED_KEY, default=True),
@@ -194,6 +196,12 @@ def update_admin_settings(
     payload: AdminSettingsUpdate,
     db: Session = Depends(get_db),
 ) -> AdminSettingsOut:
+    if payload.alipay_packet is not None:
+        if payload.alipay_packet.enabled and not (payload.alipay_packet_png or get_setting_str(db, "alipay_packet_png")):
+            raise HTTPException(status_code=422, detail="请先上传红包二维码")
+        set_setting_str(db, "alipay_packet", payload.alipay_packet.model_dump_json())
+    if payload.alipay_packet_png is not None:
+        set_setting_str(db, "alipay_packet_png", payload.alipay_packet_png)
     if payload.advertise_enabled is not None:
         set_setting_str(db, "advertise_enabled", "true" if payload.advertise_enabled else "false")
     if payload.ad_slots_enabled is not None:
