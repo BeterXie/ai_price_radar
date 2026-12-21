@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { CaretDown, Scan } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AlipayPacket } from "@/lib/types";
 
 export function ShopAlipayPacket() {
@@ -29,6 +29,7 @@ export function AlipayPacketCard({ packet, png, preview, onError }: {
   onError?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const bodyId = useId();
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (expanded) card.current?.scrollIntoView({ block: "nearest" });
@@ -41,12 +42,12 @@ export function AlipayPacketCard({ packet, png, preview, onError }: {
         <strong>{packet.title}</strong>
         {packet.badge && <span className="packet-badge">{packet.badge}</span>}
         {!preview && (
-          <button type="button" aria-expanded={expanded} aria-controls="packet-body" onClick={() => setExpanded(!expanded)}>
+          <button type="button" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded(!expanded)}>
             {expanded ? "收起" : "查看二维码"}<CaretDown size={14} weight="bold" aria-hidden="true" />
           </button>
         )}
       </div>
-      <div id={preview ? undefined : "packet-body"} className="packet-body">
+      <div id={bodyId} className="packet-body">
         <div className="packet-copy">
           <strong>{packet.headline}</strong>
           <p>{packet.description}</p>
