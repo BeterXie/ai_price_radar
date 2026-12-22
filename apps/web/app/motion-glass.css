@@ -1,0 +1,1580 @@
+/* ============================================================================
+ * Bencho Motion Craft + Apple Liquid Glass Optical Chrome
+ * Empirically calibrated for AI Price Memory (ai.pricememo.cn)
+ * - Liquid Glass strictly confined to floating functional chrome & media overlays
+ * - Never applied to content cards, dense quote tables, prose, or form inputs
+ * - Zero mix-blend-mode inside backdrop-filter contexts; zero idle CPU
+ * ============================================================================ */
+
+:root {
+  /* Core Bencho motion tokens */
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-spring: cubic-bezier(0.24, 1.34, 0.38, 1);
+  --motion-bloom: cubic-bezier(0.3, 1.12, 0.4, 1);
+  --motion-bounce: cubic-bezier(0.28, 1.4, 0.36, 1);
+  --motion-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Adaptive Liquid Glass optical surface tokens (Light) */
+  --lg-blur: 32px;
+  --lg-sat: 190%;
+  --lg-scrim-regular: rgb(255 255 255 / 0.72);
+  --lg-scrim-compact: rgb(255 255 255 / 0.74);
+  --lg-scrim-clear: rgb(16 18 24 / 0.48);
+  --lg-border-subtle: rgb(255 255 255 / 0.72);
+  --lg-border-outer: rgb(15 23 42 / 0.09);
+  --lg-inset-top: inset 0 1px 0.5px rgb(255 255 255 / 0.9), inset 0 -1px 0 rgb(15 23 42 / 0.05);
+  --lg-shadow-float: 0 14px 40px rgb(15 23 42 / 0.13), 0 2px 10px rgb(15 23 42 / 0.06);
+  --lg-shadow-pill: 0 10px 30px rgb(15 23 42 / 0.14), 0 2px 8px rgb(15 23 42 / 0.07);
+  --lg-rim-peak: rgb(255 255 255 / 0.96);
+  --lg-rim-mid: rgb(255 255 255 / 0.48);
+  --lg-rim-counter: rgb(120 145 190 / 0.24);
+  --lg-rim-prism-a: rgb(96 185 255 / 0.2);
+  --lg-rim-prism-b: rgb(245 168 232 / 0.16);
+  --lg-bloom-fill: rgb(29 29 31 / 0.085);
+}
+
+:root[data-theme="dark"],
+html[data-brand="aiprice"] {
+  --lg-scrim-regular: rgb(24 26 32 / 0.74);
+  --lg-scrim-compact: rgb(26 28 35 / 0.76);
+  --lg-scrim-clear: rgb(14 16 22 / 0.56);
+  --lg-border-subtle: rgb(255 255 255 / 0.2);
+  --lg-border-outer: rgb(255 255 255 / 0.12);
+  --lg-inset-top: inset 0 1px 0.5px rgb(255 255 255 / 0.24), inset 0 -1px 0 rgb(0 0 0 / 0.38);
+  --lg-shadow-float: 0 18px 48px rgb(0 0 0 / 0.48), 0 2px 10px rgb(0 0 0 / 0.28);
+  --lg-shadow-pill: 0 14px 36px rgb(0 0 0 / 0.52), 0 2px 8px rgb(0 0 0 / 0.32);
+  --lg-rim-peak: rgb(255 255 255 / 0.38);
+  --lg-rim-mid: rgb(255 255 255 / 0.15);
+  --lg-rim-counter: rgb(130 180 255 / 0.16);
+  --lg-rim-prism-a: rgb(125 211 252 / 0.22);
+  --lg-rim-prism-b: rgb(232 155 255 / 0.18);
+  --lg-bloom-fill: rgb(245 245 247 / 0.12);
+}
+
+/* Typed CSS Houdini angle for Conic Luminous Border Beam */
+@property --sweep {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@keyframes conic-beam-sweep {
+  to {
+    --sweep: 360deg;
+  }
+}
+
+/* ============================================================================
+ * 1. Apple Liquid Glass 4-Layer Optical Stack
+ * ============================================================================ */
+.lg-layers {
+  position: absolute !important;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.lg-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.lg-warp {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: transparent;
+  -webkit-backdrop-filter: blur(var(--lg-blur, 32px)) saturate(var(--lg-sat, 190%));
+  backdrop-filter: blur(var(--lg-blur, 32px)) saturate(var(--lg-sat, 190%));
+}
+
+.lg-layers[data-lg-variant="compact"] .lg-warp {
+  --lg-blur: 28px;
+  --lg-sat: 195%;
+}
+
+.lg-layers[data-lg-variant="clear"] .lg-warp {
+  --lg-blur: 18px;
+  --lg-sat: 170%;
+}
+
+.lg-scrim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--lg-scrim-regular);
+  box-shadow: var(--lg-inset-top);
+}
+
+.lg-layers[data-lg-variant="compact"] .lg-scrim {
+  background: var(--lg-scrim-compact);
+}
+
+.lg-layers[data-lg-variant="clear"] .lg-scrim {
+  background: var(--lg-scrim-clear);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -1px 0 rgb(0 0 0 / 0.25);
+}
+
+/* Pointer-reactive 1.5px alpha-composited specular bevel rings (NO mix-blend-mode) */
+.lg-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.lg-rim--primary {
+  background: linear-gradient(
+    var(--lg-angle, 135deg),
+    transparent 0%,
+    var(--lg-rim-mid) 22%,
+    var(--lg-rim-peak) 50%,
+    var(--lg-rim-mid) 78%,
+    transparent 100%
+  );
+}
+
+.lg-rim--counter {
+  background: linear-gradient(
+    calc(var(--lg-angle, 135deg) + 180deg),
+    transparent 0%,
+    var(--lg-rim-counter) 45%,
+    transparent 90%
+  );
+}
+
+/* Subtle perimeter optical dispersion sheen (alpha-composited, never cancels backdrop-filter) */
+.lg-rim--prism {
+  padding: 2px;
+  background: linear-gradient(
+    calc(var(--lg-angle, 135deg) + 52deg),
+    transparent 10%,
+    var(--lg-rim-prism-a) 36%,
+    transparent 52%,
+    var(--lg-rim-prism-b) 70%,
+    transparent 92%
+  );
+}
+
+.lg-layers[data-lg-variant="clear"] .lg-rim--primary {
+  background: linear-gradient(
+    var(--lg-angle, 135deg),
+    rgb(255 255 255 / 0.08) 0%,
+    rgb(255 255 255 / 0.34) 30%,
+    rgb(255 255 255 / 0.72) 52%,
+    rgb(255 255 255 / 0.24) 76%,
+    rgb(255 255 255 / 0.06) 100%
+  );
+}
+
+.lg-surface {
+  position: relative;
+}
+
+.lg-content {
+  position: relative;
+  z-index: 2;
+}
+
+/* Reusable optical glass host utility (never sets isolation: isolate) */
+.lg-chrome {
+  border-color: var(--lg-border-outer) !important;
+  background: transparent !important;
+  box-shadow: var(--lg-shadow-float) !important;
+}
+
+.lg-chrome > :not(.lg-layers) {
+  position: relative;
+  z-index: 2;
+}
+
+/* ============================================================================
+ * 2. Backdrop-Root Decoupling for Sticky Directory Header
+ *    Prevents <header> from cancelling backdrop-filter inside child popovers
+ * ============================================================================ */
+@media (width > 960px) {
+  .directory-header[data-home]:has(> .directory-header-bg) {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom-color: transparent;
+  }
+
+  .directory-header[data-home] > .directory-header-bg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: var(--lg-scrim-regular);
+    -webkit-backdrop-filter: saturate(185%) blur(24px);
+    backdrop-filter: saturate(185%) blur(24px);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.35) inset;
+  }
+
+  :root[data-theme="dark"] .directory-header[data-home] > .directory-header-bg {
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset;
+  }
+
+  .directory-header[data-home] > :not(.directory-header-bg) {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+@media (max-width: 960px) {
+  .directory-header:has(> .directory-header-bg) {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom-color: transparent;
+  }
+
+  .directory-header > .directory-header-bg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: var(--lg-scrim-regular);
+    -webkit-backdrop-filter: saturate(185%) blur(24px);
+    backdrop-filter: saturate(185%) blur(24px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .directory-header > :not(.directory-header-bg):not(.directory-mobile-menu) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Keep .directory-mobile-menu static so its dropdown panel positions against the full header width */
+  .directory-header > .directory-mobile-menu > summary {
+    position: relative;
+    z-index: 1;
+  }
+
+  .directory-header > .directory-mobile-menu > div {
+    z-index: 40;
+  }
+}
+
+.directory-header:not([data-home]) > .directory-header-bg {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .directory-header:not([data-home]) > .directory-header-bg {
+    display: block;
+  }
+}
+
+/* ============================================================================
+ * 3. Mobile Floating Tab Bar — Apple Liquid Glass Capsule + Gliding Lens Pill
+ * ============================================================================ */
+/* Ensure .mobile-tab-bar always forms a containing block at (0,0,0) specificity without overriding position: fixed */
+:where(.mobile-tab-bar) {
+  position: relative;
+}
+
+@media (max-width: 960px) and (min-height: 461px) {
+  html[data-brand="pricememo"] .mobile-tab-bar {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--lg-border-outer);
+    box-shadow: var(--lg-shadow-pill);
+    overflow: visible;
+  }
+
+  /* Soft scroll-edge mist beneath the floating pill */
+  html[data-brand="pricememo"] .mobile-tab-bar::after {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(var(--mobile-tabbar-h) + 22px);
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--paper) 82%, transparent) 0%,
+      color-mix(in srgb, var(--paper) 34%, transparent) 55%,
+      transparent 100%
+    );
+  }
+
+  html[data-brand="pricememo"] .mobile-tab-bar > .mobile-tab-item {
+    position: relative;
+    z-index: 2;
+  }
+
+  html[data-brand="pricememo"] .mobile-tab-bar > .sliding-thumb.mobile-tab-lens {
+    z-index: 1;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 1px 3px rgb(0 0 0 / 0.06);
+  }
+
+  :root[data-theme="dark"] html[data-brand="pricememo"] .mobile-tab-bar > .sliding-thumb.mobile-tab-lens,
+  html[data-brand="pricememo"][data-theme="dark"] .mobile-tab-bar > .sliding-thumb.mobile-tab-lens {
+    background: rgb(255 255 255 / 0.13);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 4px rgb(0 0 0 / 0.25);
+  }
+
+  html[data-brand="pricememo"] .mobile-tab-bar .mobile-tab-icon {
+    transition: transform 240ms var(--motion-spring);
+  }
+
+  html[data-brand="pricememo"] .mobile-tab-item[aria-current="page"] .mobile-tab-icon {
+    transform: translateY(-1px) scale(1.06);
+  }
+
+  html[data-brand="pricememo"] .mobile-tab-item:active .mobile-tab-icon {
+    transition-duration: 90ms;
+    transform: scale(0.88);
+  }
+}
+
+/* ============================================================================
+ * 4. Bencho Gliding Active Thumb (Segmented Controls & View Switchers)
+ * ============================================================================ */
+.sliding-group,
+.segments,
+.offer-delivery-switch,
+.skill-views,
+.relay-pelican-mode-toggle {
+  position: relative;
+}
+
+.sliding-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 8px;
+  background: var(--ink);
+  opacity: 0;
+  will-change: transform, width;
+}
+
+.sliding-thumb[data-visible="true"] {
+  opacity: 1;
+}
+
+.sliding-thumb[data-animate="true"] {
+  transition:
+    transform 240ms var(--motion-ease),
+    width 240ms var(--motion-ease),
+    height 240ms var(--motion-ease),
+    opacity 160ms ease;
+}
+
+/* When client measurement is active, lift items above thumb & let thumb paint the active face.
+ * Always exclude `.lg-layers` so grid hosts like `.mobile-tab-bar` never pull the glass backdrop into flow. */
+[data-sliding-ready="true"] > :not(.sliding-thumb):not(.lg-layers) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Login mode tabs: non-pricememo brands use var(--panel) thumb + var(--ink) text;
+ * pricememo primary brand (directory.css:1031) uses var(--ink) thumb + var(--panel) text. */
+.login-mode-tabs > .sliding-thumb {
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+}
+
+[data-brand="pricememo"] .login-mode-tabs > .sliding-thumb {
+  background: var(--ink);
+  box-shadow: none;
+}
+
+[data-sliding-ready="true"].segments > button[aria-pressed="true"],
+[data-sliding-ready="true"].offer-delivery-switch > a[aria-current],
+[data-sliding-ready="true"].relay-pelican-mode-toggle > button[data-active="true"],
+[data-sliding-ready="true"].login-mode-tabs > [role="tab"][aria-selected="true"],
+[data-sliding-ready="true"].totp-mode-tabs > button[aria-pressed="true"],
+[data-sliding-ready="true"].pelican-arena-views > button[aria-pressed="true"],
+[data-sliding-ready="true"].relay-view-switch > a[aria-current="true"],
+[data-sliding-ready="true"].skill-views > a[aria-current="true"] > span {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 700px) {
+  [data-brand="pricememo"] [data-sliding-ready="true"].offer-delivery-switch > a[aria-current]::before,
+  [data-brand="pricememo"] [data-sliding-ready="true"].segments > button[aria-pressed="true"]::before {
+    background: transparent !important;
+  }
+}
+
+.segments > button:active,
+.offer-delivery-switch > a:active,
+.login-mode-tabs > [role="tab"]:active,
+.totp-mode-tabs > button:active,
+.pelican-arena-views > button:active,
+.relay-view-switch > a:active {
+  transform: scale(0.97);
+  transition: transform 90ms var(--motion-ease);
+}
+
+/* ============================================================================
+ * 5. Bencho Trigger-Anchored Popovers, Floating Cards & Dialogs
+ * ============================================================================ */
+@keyframes bencho-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bencho-menu-up {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bencho-glass-in {
+  from {
+    transform: translateY(-5px) scale(0.968);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bencho-glass-up {
+  from {
+    transform: translateY(5px) scale(0.968);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bencho-bar-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bencho-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.968);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bencho-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bencho-sheet-up {
+  from {
+    opacity: 0.4;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bencho-lock-set {
+  0% {
+    transform: scale(0.92);
+  }
+  42% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Header & page transient popovers (transform-only entrance prevents Chromium opacity < 1 backdrop-root flash) */
+.home-more[open] > .home-more-panel,
+.directory-header[data-home] .theme-toggle[open] > div,
+.directory-mobile-menu[open] > div,
+.ai-more[open] > nav,
+.search-options {
+  transform-origin: top right;
+  animation: bencho-glass-in 200ms var(--motion-ease) backwards;
+}
+
+.search-options {
+  transform-origin: top center;
+}
+
+/* Sidebar bottom theme toggle opens upward */
+.directory-header:not([data-home]) .theme-toggle[open] > div {
+  transform-origin: bottom right;
+  animation: bencho-glass-up 200ms var(--motion-ease) backwards;
+}
+
+@media (max-width: 960px) {
+  .directory-header:not([data-home]) .theme-toggle[open] > div {
+    transform-origin: top right;
+    animation: bencho-glass-in 200ms var(--motion-ease) backwards;
+  }
+}
+
+/* Scrollable Liquid Glass popovers keep .lg-layers fixed on the outer shell while scrolling inner body */
+.search-options.lg-chrome {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.search-options-list {
+  position: relative;
+  z-index: 2;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  margin: 0;
+  list-style: none;
+}
+
+.ai-more > nav.lg-chrome {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.ai-more > nav.lg-chrome > .lg-scroll-body {
+  position: relative;
+  z-index: 2;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+
+.home-more-panel.lg-chrome {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.home-more-panel.lg-chrome > .home-more-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 158px 184px;
+  gap: 8px;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+}
+
+.directory-mobile-menu > div.lg-chrome {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.directory-mobile-menu > div.lg-chrome > .lg-scroll-body {
+  position: relative;
+  z-index: 2;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+}
+
+.community-prompt.lg-chrome {
+  padding: 0;
+  overflow: hidden;
+}
+
+.community-prompt.lg-chrome > .community-prompt-body {
+  position: relative;
+  z-index: 2;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+}
+
+/* Native Popover API (#home-categories) */
+#home-categories:popover-open {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  transform-origin: top right;
+  animation: bencho-glass-in 200ms var(--motion-ease) backwards;
+  border-color: var(--lg-border-outer);
+  background: transparent;
+  box-shadow: var(--lg-shadow-float);
+}
+
+#home-categories > .lg-scroll-body {
+  position: relative;
+  z-index: 2;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+
+#home-categories .lg-scroll-body > a {
+  position: relative;
+  z-index: 2;
+  transition: background-color 140ms ease, transform 160ms var(--motion-ease);
+}
+
+#home-categories .lg-scroll-body > a:active {
+  transform: scale(0.975);
+}
+
+/* Search options arrow lift */
+.search-options li {
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.search-options li > svg {
+  transition: transform 200ms var(--motion-ease), color 140ms ease;
+}
+
+.search-options li:hover > svg,
+.search-options li[aria-selected="true"] > svg {
+  transform: translate(2px, -2px);
+  color: var(--info);
+}
+
+/* Floating BackToTop button (Liquid Glass circle + Bencho bar-rise) */
+.floating-back-to-top {
+  position: fixed;
+  transition:
+    opacity 220ms var(--motion-ease),
+    transform 240ms var(--motion-ease),
+    box-shadow 220ms ease;
+}
+
+.floating-back-to-top[data-visible="false"] {
+  opacity: 0;
+  transform: translateY(12px) scale(0.88);
+  pointer-events: none;
+}
+
+.floating-back-to-top[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.floating-back-to-top > svg {
+  position: relative;
+  z-index: 2;
+  transition: transform 220ms var(--motion-bloom);
+}
+
+@media (hover: hover) {
+  .floating-back-to-top:hover > svg {
+    transform: translateY(-2px) scale(1.06);
+  }
+}
+
+.floating-back-to-top:active {
+  transform: scale(0.93);
+  transition-duration: 90ms;
+}
+
+/* Floating Community Prompt & Lucky Coupon Drop */
+.community-prompt {
+  animation: bencho-bar-rise 280ms var(--motion-ease) both;
+}
+
+.coupon-drop-aside {
+  animation: bencho-bar-rise 300ms var(--motion-ease) both;
+}
+
+/* Conic Luminous Border Beam — reserved strictly for the single Lucky Coupon Drop pill */
+.conic-beam {
+  position: relative;
+  animation: conic-beam-sweep 4.5s linear infinite;
+}
+
+.conic-beam::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--sweep),
+    transparent 0deg 175deg,
+    rgb(245 158 11 / 0.55) 210deg,
+    rgb(251 191 36 / 0.95) 232deg,
+    rgb(249 115 22 / 0.65) 252deg,
+    transparent 285deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+/* Unified Modal / Sheet Entrances (Zero overshoot on large surfaces) */
+.site-dialog,
+.shop-risk-dialog[open],
+.watch-editor[open],
+.relay-pelican-dialog[open] .relay-pelican-modal,
+[aria-labelledby="support-dialog-title"][role="dialog"] {
+  animation: bencho-dialog-in 220ms var(--motion-ease) both;
+}
+
+@media (min-width: 701px) {
+  [data-brand="pricememo"] dialog.quote-dialog[open] {
+    animation: bencho-dialog-in 220ms var(--motion-ease) both;
+  }
+}
+
+@media (max-width: 700px) {
+  .watch-editor[open],
+  .shop-risk-dialog[open] {
+    animation: bencho-sheet-up 300ms var(--motion-sheet) both;
+  }
+}
+
+.bencho-backdrop {
+  animation: bencho-scrim-in 200ms var(--motion-ease) both;
+}
+
+[data-brand="pricememo"] dialog.quote-dialog::backdrop,
+[data-brand="pricememo"] .watch-editor::backdrop,
+[data-brand="pricememo"] .shop-risk-dialog::backdrop {
+  background: rgb(10 12 18 / 0.42);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
+  animation: bencho-scrim-in 200ms var(--motion-ease) backwards;
+}
+
+/* Liquid Glass Sticky Header/Footer inside Quote & Risk Dialogs + Scroll Edge Fade */
+[data-brand="pricememo"] dialog.quote-dialog header {
+  background: var(--lg-scrim-regular);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border-bottom-color: color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+[data-brand="pricememo"] dialog.quote-dialog header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--panel) 55%, transparent), transparent);
+}
+
+[data-brand="pricememo"] .shop-risk-dialog-card:has(.alipay-packet) > .shop-risk-actions {
+  background: var(--lg-scrim-regular);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+/* ============================================================================
+ * 6. Bencho Icon Button Radial Bloom & Tactile Recoil
+ * ============================================================================ */
+/* Keep default position: relative at strict (0,0,0) specificity by placing :not() INSIDE :where(),
+ * so neither CSS rules (like .ai-save { position: absolute }) nor Tailwind fixed/absolute utilities are overridden. */
+:where(
+  .icon-bloom:not(.floating-back-to-top):not(.fixed):not(.absolute):not(.sticky),
+  .theme-toggle > summary,
+  .directory-account > a[aria-label],
+  .directory-mobile-menu > summary,
+  .quote-dialog .quote-close,
+  .watch-close,
+  .community-close,
+  .search-clear,
+  .relay-pelican-paging button,
+  .relay-pelican-icon-btn
+) {
+  position: relative;
+}
+
+.icon-bloom,
+.theme-toggle > summary,
+.directory-account > a[aria-label],
+.directory-mobile-menu > summary,
+.quote-dialog .quote-close,
+.watch-close,
+.community-close,
+.ai-save,
+.search-clear,
+.relay-pelican-paging button,
+.relay-pelican-icon-btn {
+  overflow: visible;
+  transition: color 160ms ease;
+}
+
+.icon-bloom::before,
+.theme-toggle > summary::before,
+.directory-account > a[aria-label]::before,
+.directory-mobile-menu > summary::before,
+.quote-dialog .quote-close::before,
+.watch-close::before,
+.community-close::before,
+.ai-save::before,
+.search-clear::before,
+.relay-pelican-paging button::before,
+.relay-pelican-icon-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--lg-bloom-fill);
+  opacity: 0;
+  transform: scale(0.84);
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    transform 260ms var(--motion-bloom);
+}
+
+.icon-bloom:is(:hover, :focus-visible)::before,
+.theme-toggle > summary:is(:hover, :focus-visible)::before,
+.directory-account > a[aria-label]:is(:hover, :focus-visible)::before,
+.directory-mobile-menu > summary:is(:hover, :focus-visible)::before,
+.quote-dialog .quote-close:is(:hover, :focus-visible)::before,
+.watch-close:is(:hover, :focus-visible)::before,
+.community-close:is(:hover, :focus-visible)::before,
+.ai-save:is(:hover, :focus-visible)::before,
+.search-clear:is(:hover, :focus-visible)::before,
+.relay-pelican-paging button[aria-disabled="false"]:is(:hover, :focus-visible)::before,
+.relay-pelican-icon-btn:is(:hover, :focus-visible)::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.icon-bloom > svg,
+.theme-toggle > summary > svg,
+.directory-account > a[aria-label] > svg,
+.quote-dialog .quote-close > svg,
+.watch-close > svg,
+.community-close > svg,
+.ai-save > svg,
+.search-clear > svg,
+.relay-pelican-paging button > svg,
+.relay-pelican-icon-btn > svg {
+  position: relative;
+  z-index: 1;
+  transition: transform 260ms var(--motion-bloom);
+}
+
+@media (hover: hover) {
+  .icon-bloom:hover > svg,
+  .theme-toggle > summary:hover > svg,
+  .directory-account > a[aria-label]:hover > svg,
+  .quote-dialog .quote-close:hover > svg,
+  .watch-close:hover > svg,
+  .community-close:hover > svg,
+  .ai-save:hover > svg,
+  .search-clear:hover > svg,
+  .relay-pelican-paging button[aria-disabled="false"]:hover > svg,
+  .relay-pelican-icon-btn:hover > svg {
+    transform: scale(1.06);
+  }
+}
+
+.icon-bloom:active > svg,
+.theme-toggle > summary:active > svg,
+.quote-dialog .quote-close:active > svg,
+.watch-close:active > svg,
+.community-close:active > svg,
+.ai-save:active > svg,
+.search-clear:active > svg,
+.relay-pelican-paging button[aria-disabled="false"]:active > svg,
+.relay-pelican-icon-btn:active > svg {
+  transition-duration: 90ms;
+  transform: scale(0.94);
+}
+
+/* Bookmark / Watch confirmation pulse */
+.ai-save[aria-pressed="true"] > svg,
+.watch-trigger[data-watched="true"] > svg:first-child,
+.bencho-pulse-pop {
+  animation: bencho-lock-set 320ms var(--motion-spring);
+}
+
+/* Home brand tiles app-mark bloom */
+@media (hover: hover) {
+  .home-brands-grid a:hover .app-mark {
+    transform: translateY(-2px) scale(1.06);
+    box-shadow: 0 8px 18px rgb(0 0 0 / 0.09);
+  }
+}
+
+.home-brands-grid .app-mark {
+  transition: transform 240ms var(--motion-bloom), box-shadow 220ms ease;
+}
+
+.home-brands-grid a:active .app-mark {
+  transition-duration: 90ms;
+  transform: scale(0.93);
+}
+
+/* ============================================================================
+ * 7. Bencho Copy Color-Wash Pill (`subhanhq-agent-copy`)
+ * ============================================================================ */
+@keyframes copy-wash-sweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.92;
+  }
+  48% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+.copy-wash {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 82px;
+  isolation: isolate;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 160ms var(--motion-ease);
+}
+
+.copy-wash:active {
+  transform: scale(0.96);
+  transition-duration: 90ms;
+}
+
+.copy-wash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: color-mix(in srgb, var(--success) 22%, transparent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.copy-wash[data-copied="true"]::before {
+  animation: copy-wash-sweep 580ms var(--motion-ease) forwards;
+}
+
+.copy-wash[data-copied="true"] {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--line));
+  color: var(--success);
+}
+
+.copy-wash[data-copy-failed="true"] {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  color: var(--danger);
+}
+
+.copy-wash > .copy-wash-icon,
+.copy-wash > .copy-wash-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.copy-wash[data-copied="true"] > .copy-wash-icon {
+  animation: bencho-lock-set 260ms var(--motion-spring);
+}
+
+/* One-click feedback chip color-wash confirmation */
+.offer-feedback-chip {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 160ms var(--motion-ease);
+}
+
+.offer-feedback-chip:active:not(:disabled) {
+  transform: scale(0.94);
+  transition-duration: 90ms;
+}
+
+.offer-feedback-chip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--success) 24%, transparent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.offer-feedback-chip.is-sent::before {
+  animation: copy-wash-sweep 560ms var(--motion-ease) forwards;
+}
+
+/* ============================================================================
+ * 8. Bencho Interruptible CSS Grid Accordion (`0fr -> 1fr`)
+ * ============================================================================ */
+.bencho-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms var(--motion-ease);
+}
+
+.bencho-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.bencho-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.bencho-accordion-item {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 160ms ease,
+    transform 200ms var(--motion-ease);
+}
+
+.bencho-accordion[data-open="true"] .bencho-accordion-item {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: calc(min(var(--i, 0), 6) * 24ms);
+}
+
+.bencho-accordion-trigger {
+  cursor: pointer;
+}
+
+.bencho-accordion-chevron {
+  transition: transform 220ms var(--motion-ease);
+}
+
+[data-open="true"] > .bencho-accordion-trigger .bencho-accordion-chevron {
+  transform: rotate(180deg);
+}
+
+[data-open="true"] > .bencho-accordion-trigger .bencho-accordion-plus {
+  transform: rotate(45deg);
+}
+
+.bencho-accordion-plus {
+  display: inline-block;
+  transition: transform 220ms var(--motion-ease);
+}
+
+/* SiteNotice SmoothAccordion overrides against directory.css `.site-notice button { width: 44px }` */
+.site-notice .site-notice-disclosure {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.site-notice .site-notice-trigger {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  flex-shrink: 1;
+  justify-content: flex-start;
+  padding: 0;
+  text-align: left;
+}
+
+.site-notice .site-notice-trigger > span,
+.site-notice .site-notice-trigger > svg:first-child {
+  color: var(--ink);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.site-notice .site-notice-trigger > strong {
+  min-width: 0;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.site-notice [data-open="true"] > .site-notice-trigger > strong {
+  white-space: normal;
+  padding-block: 8px;
+}
+
+@media (max-width: 700px) {
+  .site-notice .site-notice-trigger > span {
+    display: none;
+  }
+}
+
+/* Override globals.css `.watchlist-feed > div { display: flex; padding-block: 12px 18px }` so SmoothAccordion collapses to 0fr cleanly */
+.watchlist-feed > .bencho-accordion[data-open] {
+  display: grid;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 0;
+  padding-block: 0;
+}
+
+/* Native details progressive smoothness where <details> is kept for no-JS */
+details.offer-filter-disclosure[open] > div,
+details.relay-description[open] > :not(summary),
+details.watchlist-feed[open] > :not(summary) {
+  animation: bencho-menu-in 200ms var(--motion-ease) both;
+}
+
+/* ============================================================================
+ * 9. Overflow-Aware Chip Bar & Tactile Chips
+ * ============================================================================ */
+.scroll-rail {
+  transition: -webkit-mask-image 180ms ease, mask-image 180ms ease;
+}
+
+.scroll-rail[data-fade-right="true"]:not([data-fade-left="true"]) {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+}
+
+.scroll-rail[data-fade-left="true"]:not([data-fade-right="true"]) {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px);
+  mask-image: linear-gradient(90deg, transparent, #000 36px);
+}
+
+.scroll-rail[data-fade-left="true"][data-fade-right="true"] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px calc(100% - 48px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 36px calc(100% - 48px), transparent);
+}
+
+.offer-quick-pill,
+.offer-price-preset,
+.offer-active-chip,
+.filter-chip,
+.catalog-brands a {
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 180ms var(--motion-ease);
+}
+
+@media (hover: hover) {
+  .offer-quick-pill:hover,
+  .offer-price-preset:hover,
+  .offer-active-chip:hover {
+    transform: scale(0.985);
+  }
+}
+
+.offer-quick-pill:active,
+.offer-price-preset:active,
+.offer-active-chip:active,
+.filter-chip:active,
+.catalog-brands a:active {
+  transition-duration: 90ms;
+  transform: scale(0.94);
+}
+
+.offer-quick-pill[data-active="true"] > svg {
+  animation: bencho-lock-set 260ms var(--motion-spring);
+}
+
+/* ============================================================================
+ * 10. TrendChart Spring Scrubber & Floating Liquid Glass Pill Tooltip
+ * ============================================================================ */
+.trend-tooltip {
+  position: absolute;
+  top: -10px;
+  z-index: 6;
+  translate: -50% -100%;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--lg-border-outer);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  box-shadow: var(--lg-shadow-pill);
+  animation: bencho-menu-up 160ms var(--motion-ease) backwards;
+}
+
+.trend-tooltip > span:not(.lg-layers) {
+  position: relative;
+  z-index: 2;
+}
+
+.trend-dot[data-active="true"] {
+  transition: width 160ms var(--motion-spring), height 160ms var(--motion-spring), box-shadow 180ms ease;
+}
+
+/* ============================================================================
+ * 11. Pelican Gallery Clear Liquid Glass Media Controls & Article Video Play
+ * ============================================================================ */
+.relay-pelican-card {
+  transition: border-color 180ms ease, transform 220ms var(--motion-ease), box-shadow 220ms ease;
+}
+
+@media (hover: hover) {
+  .relay-pelican-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 0.08);
+  }
+}
+
+.relay-pelican-zoom-hint {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgb(16 18 24 / 0.62);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translateY(3px) scale(0.95);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 200ms var(--motion-ease);
+}
+
+.relay-pelican-card:hover .relay-pelican-zoom-hint,
+.relay-pelican-card:focus-within .relay-pelican-zoom-hint {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Floating Clear Liquid Glass media control dock inside Pelican Lightbox */
+.relay-pelican-modal {
+  position: relative;
+}
+
+.relay-pelican-modal-head--glass {
+  position: relative;
+  border-bottom: 1px solid var(--lg-border-outer);
+  background: transparent;
+}
+
+.relay-pelican-modal-head--glass > :not(.lg-layers) {
+  position: relative;
+  z-index: 2;
+}
+
+.relay-pelican-float-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  color: #fff;
+  box-shadow: 0 12px 34px rgb(0 0 0 / 0.34);
+  animation: bencho-bar-rise 240ms var(--motion-ease) backwards;
+}
+
+.relay-pelican-float-dock > :not(.lg-layers) {
+  position: relative;
+  z-index: 2;
+}
+
+.relay-pelican-float-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 0.88);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--motion-ease);
+}
+
+.relay-pelican-float-btn:hover {
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+}
+
+.relay-pelican-float-btn[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.92);
+  color: #14161a;
+}
+
+.relay-pelican-float-btn:active {
+  transform: scale(0.93);
+}
+
+.relay-pelican-float-count {
+  padding-inline: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 0.88);
+}
+
+/* Clear Liquid Glass Article Video Play Button */
+.article-video-play {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.34);
+  color: #fff;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.35);
+  transition: transform 240ms var(--motion-bloom), box-shadow 220ms ease;
+}
+
+.article-video-play > svg {
+  position: relative;
+  z-index: 2;
+  margin-left: 3px;
+}
+
+.article-video:hover .article-video-play {
+  transform: scale(1.08);
+  box-shadow: 0 18px 42px rgb(0 0 0 / 0.45);
+}
+
+.article-video:active .article-video-play {
+  transition-duration: 90ms;
+  transform: scale(0.95);
+}
+
+/* ============================================================================
+ * 12. 2FA Compositor-Only scaleX Progress & Cost Calculator Best Bar
+ * ============================================================================ */
+.totp-progress-bar {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  transform-origin: left center;
+  will-change: transform;
+  transition: transform 950ms linear, background-color 260ms ease;
+}
+
+.cost-best-badge {
+  animation: bencho-lock-set 280ms var(--motion-spring);
+}
+
+.cost-mobile-dock {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--mobile-tabbar-h, 0px) + 12px);
+  z-index: 38;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--lg-border-outer);
+  box-shadow: var(--lg-shadow-float);
+  animation: bencho-bar-rise 260ms var(--motion-ease) both;
+}
+
+.cost-mobile-dock > :not(.lg-layers) {
+  position: relative;
+  z-index: 2;
+}
+
+@media (min-width: 1024px) {
+  .cost-mobile-dock {
+    display: none;
+  }
+}
+
+/* Relay 30d history day pills micro-hover */
+.relay-days > button {
+  transition: transform 160ms var(--motion-bloom), box-shadow 160ms ease;
+}
+
+@media (hover: hover) {
+  .relay-days > button:hover {
+    transform: scaleY(1.16);
+  }
+}
+
+/* Watchlist action buttons tactile spring */
+.watchlist-actions button {
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 180ms var(--motion-ease);
+}
+
+.watchlist-actions button:active {
+  transition-duration: 90ms;
+  transform: scale(0.94);
+}
+
+.watchlist-actions button[aria-pressed="true"] > svg {
+  animation: bencho-lock-set 260ms var(--motion-spring);
+}
+
+.watch-remove-confirm {
+  animation: bencho-menu-in 180ms var(--motion-ease) both;
+}
+
+/* ============================================================================
+ * 13. Non-Negotiable Accessibility Fallbacks
+ *     - prefers-reduced-transparency: opaque raised surfaces, no blur/SVG filter
+ *     - prefers-contrast: more: opaque crisp surfaces
+ *     - prefers-reduced-motion: reduce: instant snaps, zero loops
+ * ============================================================================ */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .lg-warp {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    filter: none !important;
+  }
+
+  .lg-scrim {
+    background: var(--panel) !important;
+    box-shadow: none !important;
+  }
+
+  .lg-layers[data-lg-variant="clear"] .lg-scrim {
+    background: #14161a !important;
+  }
+
+  .lg-rim {
+    display: none !important;
+  }
+
+  .lg-chrome,
+  #home-categories:popover-open,
+  .trend-tooltip,
+  .cost-mobile-dock {
+    background: var(--panel) !important;
+    border-color: var(--line-strong) !important;
+  }
+
+  .directory-header > .directory-header-bg,
+  [data-brand="pricememo"] dialog.quote-dialog header,
+  [data-brand="pricememo"] .shop-risk-dialog-card:has(.alipay-packet) > .shop-risk-actions {
+    background: var(--panel) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .bencho-backdrop,
+  [data-brand="pricememo"] dialog.quote-dialog::backdrop,
+  [data-brand="pricememo"] .watch-editor::backdrop,
+  [data-brand="pricememo"] .shop-risk-dialog::backdrop {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  html[data-brand="pricememo"] .mobile-tab-bar {
+    background: var(--panel) !important;
+    border-color: var(--line-strong) !important;
+  }
+
+  html[data-brand="pricememo"] .mobile-tab-bar::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conic-beam,
+  .copy-wash[data-copied="true"]::before,
+  .offer-feedback-chip.is-sent::before,
+  .ai-save[aria-pressed="true"] > svg,
+  .watch-trigger[data-watched="true"] > svg:first-child,
+  .bencho-pulse-pop,
+  .cost-best-badge {
+    animation: none !important;
+  }
+
+  .copy-wash[data-copied="true"]::before,
+  .offer-feedback-chip.is-sent::before {
+    transform: none;
+    opacity: 0.16;
+  }
+
+  .bencho-accordion,
+  .bencho-accordion-item,
+  .sliding-thumb,
+  .floating-back-to-top,
+  .totp-progress-bar {
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+  }
+
+  .bencho-accordion-item {
+    transform: none !important;
+  }
+}

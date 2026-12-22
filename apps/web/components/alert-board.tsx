@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Clock, MagnifyingGlass } from "@phosphor-icons/react";
+import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
 import { ALERT_VIEWS, alertMoney, alertTime, currentAlertRows, nextAlertExpiry, serverAlignedNow, type AlertReport, type AlertView } from "@/lib/alert-report";
 
 export function AlertBoard({ report, view, initialNow }: { report: AlertReport; view: AlertView; initialNow: number }) {
@@ -49,11 +50,11 @@ export function AlertBoard({ report, view, initialNow }: { report: AlertReport; 
   const isTeam = view === "team";
   const stale = effectiveNow - Date.parse(report.published_at) > 2 * 3_600_000;
   return <>
-    <div className="alert-tabs" role="navigation" aria-label="提醒榜单">
+    <CatalogScrollNav as="div" role="navigation" className="alert-tabs" label="提醒榜单" activeKey={view}>
       {ALERT_VIEWS.map(({ key, label }) => <Link key={key} href={`/alerts?view=${key}`} aria-current={view === key ? "page" : undefined}>
         {label}<span>{visibleRows[key].length}</span>
       </Link>)}
-    </div>
+    </CatalogScrollNav>
     <div className="alert-toolbar">
       <p>{isTeam ? "头车 ≤ ¥30 · 其他车 ≤ ¥20 · 价格从低到高" : view === "drops" ? "按降幅排序 · 同名同币种只展示最低价" : "按涨幅排序 · 同名同币种只展示最低价"}</p>
       <label className="alert-search"><MagnifyingGlass size={18} aria-hidden="true" /><span className="sr-only">筛选商品或商家</span>

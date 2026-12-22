@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CaretLeft, CaretRight, X } from "@phosphor-icons/react/ssr";
+import { CaretLeft, CaretRight, MagnifyingGlassPlus, X } from "@phosphor-icons/react/ssr";
 import { PelicanArtworkPreview } from "@/components/pelican-artwork-preview";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
+import { SlidingThumb } from "@/components/motion/sliding-segments";
+import { prefersReducedMotion } from "@/lib/spring";
 import { promoApiPath } from "@/lib/brands";
 import { exactTime, relativeTime } from "@/lib/format";
 import { computeScrollEdgeState } from "@/lib/scroll-rail";
@@ -244,6 +247,9 @@ function PelicanThumbCard({
             {!visible || !body || body.status === "loading" ? "加载作品…" : body.status === "invalid" ? "无有效 HTML" : "加载失败"}
           </div>
         )}
+        <span className="relay-pelican-zoom-hint" aria-hidden="true">
+          <MagnifyingGlassPlus size={11} weight="bold" />放大
+        </span>
       </div>
       <div className="relay-pelican-meta">
         <span title={exactTime(item.checked_at)}>{shortTimestamp(item.checked_at)}</span>
@@ -334,7 +340,7 @@ export function RelayPelicanGallery({
     if (target === first) return;
     strip.scrollTo({
       left: target * stride,
-      behavior: "instant",
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
     });
   };
 
@@ -449,7 +455,8 @@ export function RelayPelicanGallery({
       >
         {activeItem ? (
           <div className="relay-pelican-modal">
-            <header className="relay-pelican-modal-head">
+            <header className="relay-pelican-modal-head relay-pelican-modal-head--glass">
+              <LiquidGlassLayers variant="regular" cornerRadius={0} displacementScale={0} />
               <div className="min-w-0">
                 <h4 className="truncate text-sm font-semibold text-[color:var(--ink)]">
                   {stationName}
@@ -464,6 +471,7 @@ export function RelayPelicanGallery({
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <div role="group" aria-label="缩放方式" className="relay-pelican-mode-toggle">
+                  <SlidingThumb activeKey={mode} className="rounded-[6px]" />
                   {(["fit", "actual"] as const).map((m) => (
                     <button
                       key={m}
@@ -476,26 +484,6 @@ export function RelayPelicanGallery({
                     </button>
                   ))}
                 </div>
-                {artworks.length > 1 ? (
-                  <>
-                    <button
-                      type="button"
-                      className="relay-pelican-icon-btn"
-                      aria-label="上一张作品"
-                      onClick={() => stepArtwork(-1)}
-                    >
-                      <CaretLeft size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="relay-pelican-icon-btn"
-                      aria-label="下一张作品"
-                      onClick={() => stepArtwork(1)}
-                    >
-                      <CaretRight size={16} />
-                    </button>
-                  </>
-                ) : null}
                 <button
                   type="button"
                   className="relay-pelican-icon-btn"
@@ -521,6 +509,29 @@ export function RelayPelicanGallery({
                   {!activeBody || activeBody.status === "loading" ? "正在加载作品…" : activeBody.status === "invalid" ? "该输出未包含有效 HTML/SVG" : "作品加载失败"}
                 </div>
               )}
+
+              {artworks.length > 1 ? (
+                <div className="relay-pelican-float-dock" role="group" aria-label="画作切换控制">
+                  <LiquidGlassLayers variant="clear" cornerRadius={999} displacementScale={22} aberrationIntensity={1.1} />
+                  <button
+                    type="button"
+                    className="relay-pelican-float-btn"
+                    aria-label="上一张作品"
+                    onClick={() => stepArtwork(-1)}
+                  >
+                    <CaretLeft size={16} weight="bold" />
+                  </button>
+                  <span className="relay-pelican-float-count">{openIndex + 1} / {artworks.length}</span>
+                  <button
+                    type="button"
+                    className="relay-pelican-float-btn"
+                    aria-label="下一张作品"
+                    onClick={() => stepArtwork(1)}
+                  >
+                    <CaretRight size={16} weight="bold" />
+                  </button>
+                </div>
+              ) : null}
             </div>
 
             <footer className="relay-pelican-modal-foot">

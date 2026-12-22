@@ -6,6 +6,7 @@ import { CaretDown, CaretRight } from "@phosphor-icons/react";
 import { ProductCard, type HomeProduct } from "./product-card";
 import { ProductHistoryPanel } from "./product-history-panel";
 import { AppMark } from "./platform-icon";
+import { SlidingThumb } from "@/components/motion/sliding-segments";
 import { apiTimestamp, money } from "@/lib/format";
 
 export function PriceSpotlight({ products }: { products: HomeProduct[] }) {
@@ -25,6 +26,7 @@ export function PriceSpotlight({ products }: { products: HomeProduct[] }) {
           </select>
         </label>
         <div className="segments" role="group" aria-label="走势时间范围">
+          <SlidingThumb activeKey={days} />
           {[7, 30, 90].map(n => (
             <button type="button" key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{n} 天</button>
           ))}
@@ -61,6 +63,7 @@ export function CurrentQuotes({ products, now }: { products: HomeProduct[]; now:
       <div className="home-section-heading">
         <h2 id="home-quotes-title">当前报价</h2>
         <div className="segments" role="group" aria-label="报价排序">
+          <SlidingThumb activeKey={sort} />
           {sorts.map(option => (
             <button type="button" key={option} aria-pressed={sort === option} onClick={() => setSort(option)}>{option}</button>
           ))}

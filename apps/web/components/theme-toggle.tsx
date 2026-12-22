@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import { Check, Desktop, Moon, Sun } from "@phosphor-icons/react";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import { THEME_COOKIE, type ThemeMode } from "@/lib/theme";
 
 const options = [
@@ -54,7 +55,8 @@ export function ThemeToggle({ menu }: { menu: RefObject<HTMLDetailsElement | nul
         <Moon className="theme-moon" size={20} aria-hidden />
         <Sun className="theme-sun" size={20} aria-hidden />
       </summary>
-      <div role="group" aria-label="外观">
+      <div role="group" aria-label="外观" className="lg-chrome">
+        <LiquidGlassLayers variant="regular" cornerRadius={16} />
         {options.map(({ mode: value, label, Icon }) => (
           <button key={value} type="button" aria-pressed={mode === value} onClick={() => choose(value)}>
             <Icon size={18} aria-hidden />{label}

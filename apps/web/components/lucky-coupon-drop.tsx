@@ -5,13 +5,9 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowSquareOut,
-  Check,
   CheckCircle,
-  Copy,
   Gift,
   Sparkle,
-  Ticket,
-  User,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
@@ -20,6 +16,8 @@ import type { ShopCoupon } from "@/lib/types";
 import { LoginModal } from "@/components/login-modal";
 import { safeExternalHttpsUrl } from "@/lib/safe-url";
 import { releaseGlobalOverlay, tryAcquireGlobalOverlay } from "@/lib/global-overlay";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
+import { CopyWashButton } from "@/components/motion/copy-wash-button";
 
 const STORAGE_KEY_DISMISSED = "apr:coupon_drop_dismissed_v1";
 const STORAGE_KEY_NON_HOME_CLICKED = "apr:coupon_drop_non_home_click_v1";
@@ -38,11 +36,7 @@ export function LuckyCouponDrop() {
   const [claimMessage, setClaimMessage] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState<boolean | null>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
-  const copiedTimerRef = React.useRef<number | undefined>(undefined);
-  const copyFailedTimerRef = React.useRef<number | undefined>(undefined);
 
   const resetRoundState = React.useCallback(() => {
     setVisible(false);
@@ -53,8 +47,6 @@ export function LuckyCouponDrop() {
     setClaimMessage(null);
     setIsSuccess(null);
     setShowLoginModal(false);
-    setCopied(false);
-    setCopyFailed(false);
     releaseGlobalOverlay(OVERLAY_OWNER);
   }, []);
 
@@ -211,11 +203,8 @@ export function LuckyCouponDrop() {
     resetRoundState();
   };
 
-  // Unmount-time cleanup for the copy feedback timers.
   useEffect(() => {
     return () => {
-      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
-      if (copyFailedTimerRef.current !== undefined) window.clearTimeout(copyFailedTimerRef.current);
       releaseGlobalOverlay(OVERLAY_OWNER);
     };
   }, []);
@@ -290,23 +279,6 @@ export function LuckyCouponDrop() {
     }
   };
 
-  const handleCopy = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setCopyFailed(false);
-      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      // Clipboard permission can be denied; tell the user to copy manually
-      // instead of falsely reporting success.
-      setCopyFailed(true);
-      setCopied(false);
-      if (copyFailedTimerRef.current !== undefined) window.clearTimeout(copyFailedTimerRef.current);
-      copyFailedTimerRef.current = window.setTimeout(() => setCopyFailed(false), 4000);
-    }
-  };
-
   if (!visible) return null;
   const claimedShopUrl = safeExternalHttpsUrl(claimedCoupon?.shop_url);
 
@@ -316,7 +288,7 @@ export function LuckyCouponDrop() {
       {!modalOpen && !showLoginModal && (
         <aside
           aria-label="店铺专享优惠券"
-          className="floating-above-tabbar-high fixed bottom-20 right-4 sm:right-6 z-40 animate-in slide-in-from-bottom-5 fade-in duration-300"
+          className="coupon-drop-aside floating-above-tabbar-high fixed bottom-20 right-4 sm:right-6 z-40"
         >
           <div className="relative group">
             {/* Close small cross */}
@@ -324,22 +296,23 @@ export function LuckyCouponDrop() {
               type="button"
               onClick={handleDismiss}
               aria-label="暂时关闭提示"
-              className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-[color:var(--panel)] border border-[color:var(--line)] shadow-xs flex items-center justify-center text-[color:var(--muted)] hover:text-[color:var(--ink)] transition text-xs z-10"
+              className="icon-bloom absolute -top-2 -right-2 w-6 h-6 rounded-full bg-[color:var(--panel)] border border-[color:var(--line)] shadow-xs flex items-center justify-center text-[color:var(--muted)] hover:text-[color:var(--ink)] transition text-xs z-10"
             >
               <X size={11} />
             </button>
 
-            {/* Clickable Floating Pill */}
+            {/* Clickable Floating Pill — Liquid Glass + Bencho Conic Luminous Border Beam */}
             <button
               type="button"
               onClick={handleOpenClick}
-              className="tactile flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[color:var(--panel)] border border-amber-500/30 shadow-lg shadow-amber-500/10 hover:border-amber-500/60 hover:shadow-xl transition text-left"
+              className="lg-chrome conic-beam tactile flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border border-amber-500/30 text-left"
             >
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-400 text-white flex items-center justify-center shrink-0 shadow-xs animate-bounce">
+              <LiquidGlassLayers variant="compact" cornerRadius={16} displacementScale={22} aberrationIntensity={1.1} />
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-400 text-white flex items-center justify-center shrink-0 shadow-xs">
                 <Gift size={18} weight="fill" />
               </div>
               <div className="pr-1">
-                <div className="flex items-center gap-1 text-[11px] font-bold text-amber-700">
+                <div className="flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
                   <Sparkle size={12} weight="fill" />
                   <span>店铺立减券掉落中</span>
                 </div>
@@ -355,11 +328,11 @@ export function LuckyCouponDrop() {
       {/* Interactive Modal Card */}
       {modalOpen && !showLoginModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
         >
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity"
+            className="bencho-backdrop fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity"
             onClick={handleDismiss}
             aria-hidden="true"
           />
@@ -383,7 +356,7 @@ export function LuckyCouponDrop() {
                 type="button"
                 onClick={handleDismiss}
                 aria-label="关闭弹窗"
-                className="grid h-8 w-8 place-items-center rounded-lg text-[color:var(--muted)] hover:bg-[color:var(--paper)] hover:text-[color:var(--ink)] transition"
+                className="icon-bloom grid h-9 w-9 place-items-center rounded-full text-[color:var(--muted)] hover:text-[color:var(--ink)]"
               >
                 <X size={18} />
               </button>
@@ -431,22 +404,15 @@ export function LuckyCouponDrop() {
                     <code className="px-2 py-1 rounded bg-[color:var(--panel)] border border-[color:var(--line)] font-mono font-bold text-sm tracking-wider text-[color:var(--ink)]">
                       {claimedCoupon.code}
                     </code>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(claimedCoupon.code)}
-                      className="button-secondary tactile p-1.5 rounded-lg text-xs hover:text-amber-700 inline-flex items-center gap-1"
-                    >
-                      {copied ? (
-                        <Check size={14} className="text-emerald-700" weight="bold" />
-                      ) : copyFailed ? (
-                        <WarningCircle size={14} className="text-rose-700" weight="fill" />
-                      ) : (
-                        <Copy size={14} />
-                      )}
-                      <span className="text-[11px]">
-                        {copied ? "已复制" : copyFailed ? "请手动复制" : "复制"}
-                      </span>
-                    </button>
+                    <CopyWashButton
+                      text={claimedCoupon.code}
+                      label="复制"
+                      copiedLabel="已复制"
+                      failedLabel="请手动复制"
+                      iconSize={14}
+                      resetMs={2500}
+                      className="button-secondary !min-h-8 !min-w-[78px] !px-2.5 rounded-lg text-[11px]"
+                    />
                   </div>
                 </div>
 

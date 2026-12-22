@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import { Lexer, type Token } from "marked";
-import { Check, Copy, Play, Sparkle, TerminalWindow, Code as CodeIcon, WarningCircle, Lightbulb, Info } from "@phosphor-icons/react";
+import { Play, Sparkle, TerminalWindow, Code as CodeIcon, WarningCircle, Lightbulb, Info } from "@phosphor-icons/react";
+import { CopyWashButton } from "@/components/motion/copy-wash-button";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 
 function safeLinkHref(value: string): string | null {
   const href = value.trim();
@@ -42,7 +44,8 @@ function ArticleVideo({ src, poster, title }: { src: string; poster: string; tit
     >
       <img src={poster} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
       <span className="absolute inset-0 flex items-center justify-center bg-linear-to-t from-black/85 via-black/10 to-transparent text-white">
-        <span className="rounded-full bg-white p-4 text-black shadow-lg motion-safe:transition-transform motion-safe:group-hover:scale-105 sm:p-5">
+        <span className="article-video-play">
+          <LiquidGlassLayers variant="clear" cornerRadius={34} displacementScale={20} aberrationIntensity={1.0} />
           <Play size={28} weight="fill" aria-hidden />
         </span>
         <span className="absolute bottom-3 left-4 text-sm font-semibold sm:bottom-5 sm:left-6 sm:text-base">{title}</span>
@@ -96,22 +99,7 @@ function getLanguageMeta(rawLang: string) {
 }
 
 function CodeBlock({ code, language }: { code: string; language: string }) {
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
   const meta = getLanguageMeta(language);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopyFailed(false);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-      setCopyFailed(true);
-      setTimeout(() => setCopied(false), 3000);
-    }
-  };
 
   return (
     <div className="relative my-4 overflow-hidden rounded-xl border border-[color:var(--line-strong)] bg-[#171914] text-[#f4f1e8] font-mono text-xs sm:text-sm shadow-sm transition">
@@ -120,20 +108,14 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           {meta.icon}
           <span>{meta.label}</span>
         </div>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-sans font-medium transition ${
-            copied
-              ? "bg-emerald-500/20 text-emerald-300"
-              : copyFailed
-              ? "bg-rose-500/20 text-rose-300"
-              : "bg-white/10 text-neutral-200 hover:bg-white/20 hover:text-white"
-          }`}
-        >
-          {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-          <span>{copied ? "已复制" : copyFailed ? "复制失败" : "一键复制"}</span>
-        </button>
+        <CopyWashButton
+          text={code}
+          label="一键复制"
+          copiedLabel="已复制"
+          failedLabel="复制失败"
+          iconSize={13}
+          className="min-w-[92px] rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-sans font-medium text-neutral-100 hover:bg-white/20 hover:text-white data-[copied=true]:border-emerald-400/40 data-[copied=true]:text-emerald-300"
+        />
       </div>
       <pre className={`overflow-x-auto p-4 leading-relaxed font-mono select-all ${language === "prompt" ? "whitespace-pre-wrap break-words" : ""}`}>
         <code>{code}</code>

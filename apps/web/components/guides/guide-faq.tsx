@@ -1,3 +1,5 @@
+import { SmoothAccordion } from "@/components/motion/smooth-accordion";
+
 export type GuideFaqItem = {
   question: string;
   answer: string;
@@ -7,13 +9,19 @@ export function GuideFaq({ items }: { items: readonly GuideFaqItem[] }) {
   return (
     <div className="space-y-3">
       {items.map((item) => (
-        <details key={item.question} className="group rounded-[9px] border hairline bg-[color:var(--panel)] open:border-black">
-          <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-5 py-3 font-semibold marker:content-none">
-            {item.question}
-            <span className="text-xl font-normal text-black/45 group-open:rotate-45" aria-hidden="true">+</span>
-          </summary>
-          <p className="border-t hairline px-5 py-4 text-sm leading-7 text-black/65">{item.answer}</p>
-        </details>
+        <SmoothAccordion
+          key={item.question}
+          className="rounded-[12px] border hairline bg-[color:var(--panel)] transition-colors data-[open=true]:border-[color:var(--ink)]"
+          summaryClassName="flex min-h-14 w-full items-center justify-between gap-4 px-5 py-3 text-left font-semibold"
+          summary={
+            <>
+              <span>{item.question}</span>
+              <span className="bencho-accordion-plus text-xl font-normal text-[color:var(--muted)]" aria-hidden="true">+</span>
+            </>
+          }
+        >
+          <p className="border-t hairline px-5 py-4 text-sm leading-7 text-[color:var(--muted)]">{item.answer}</p>
+        </SmoothAccordion>
       ))}
     </div>
   );

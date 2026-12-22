@@ -195,7 +195,7 @@ export function ShopRiskModalHost({ showPacket = false }: { showPacket?: boolean
             type="button"
             onClick={close}
             aria-label="关闭提示"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-transparent text-[color:var(--muted)] hover:border-[color:var(--line)] hover:bg-[color:var(--subtle)] hover:text-[color:var(--ink)]"
+            className="icon-bloom grid h-9 w-9 shrink-0 place-items-center rounded-full border border-transparent text-[color:var(--muted)] hover:text-[color:var(--ink)]"
           >
             <X size={17} />
           </button>

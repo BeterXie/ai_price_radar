@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowSquareOut, Check, Copy, Eye, Sparkle, SquaresFour, Monitor } from "@phosphor-icons/react";
+import { ArrowSquareOut, Eye, SquaresFour, Monitor } from "@phosphor-icons/react";
+import { CopyWashButton } from "@/components/motion/copy-wash-button";
+import { SlidingThumb } from "@/components/motion/sliding-segments";
 import { recordSkillCopy } from "@/lib/skill-events";
 import { DemoIframe } from "./demo-iframe";
 
@@ -96,21 +98,12 @@ const ARENA_MODELS: ArenaModel[] = [
 export function PelicanArena({ promptText = "", skillSlug = "" }: { promptText?: string; skillSlug?: string }) {
   const [viewMode, setViewMode] = useState<"gallery" | "single">("gallery");
   const [selectedId, setSelectedId] = useState<string>("gpt6-astra-full");
-  const [copied, setCopied] = useState(false);
 
   const activeModel = ARENA_MODELS.find((m) => m.id === selectedId) || ARENA_MODELS[0];
 
-  const handleCopy = async () => {
-    if (!promptText) return;
-    try {
-      await navigator.clipboard.writeText(promptText);
-      setCopied(true);
-      if (skillSlug) {
-        recordSkillCopy(skillSlug).catch(() => {});
-      }
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // fallback
+  const onPromptCopied = () => {
+    if (skillSlug) {
+      recordSkillCopy(skillSlug).catch(() => {});
     }
   };
 
@@ -138,9 +131,11 @@ export function PelicanArena({ promptText = "", skillSlug = "" }: { promptText?:
 
         <div className="flex flex-wrap items-center gap-2">
           {/* View Mode Switcher */}
-          <div className="inline-flex rounded-xl border border-[color:var(--line)] bg-[color:var(--card)] p-1 text-xs font-medium">
+          <div className="pelican-arena-views sliding-group inline-flex rounded-xl border border-[color:var(--line)] bg-[color:var(--card)] p-1 text-xs font-medium">
+            <SlidingThumb activeKey={viewMode} className="rounded-lg" />
             <button
               type="button"
+              aria-pressed={viewMode === "gallery"}
               onClick={() => setViewMode("gallery")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
                 viewMode === "gallery"
@@ -153,6 +148,7 @@ export function PelicanArena({ promptText = "", skillSlug = "" }: { promptText?:
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === "single"}
               onClick={() => setViewMode("single")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
                 viewMode === "single"
@@ -166,14 +162,14 @@ export function PelicanArena({ promptText = "", skillSlug = "" }: { promptText?:
           </div>
 
           {promptText ? (
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[color:var(--line)] bg-[color:var(--card)] px-3 py-1.5 text-xs font-semibold text-[color:var(--foreground)] shadow-sm transition hover:bg-[color:var(--hover)] active:scale-95"
-            >
-              {copied ? <Check size={14} weight="bold" className="text-emerald-500" /> : <Copy size={14} weight="bold" />}
-              <span>{copied ? "已复制体检词" : "复制测试 Prompt"}</span>
-            </button>
+            <CopyWashButton
+              text={promptText}
+              label="复制测试 Prompt"
+              copiedLabel="已复制体检词"
+              iconSize={14}
+              onCopied={onPromptCopied}
+              className="shrink-0 min-w-[124px] rounded-xl border border-[color:var(--line)] bg-[color:var(--card)] px-3 py-1.5 text-xs font-semibold text-[color:var(--foreground)] shadow-sm hover:bg-[color:var(--hover)]"
+            />
           ) : null}
         </div>
       </div>
@@ -324,14 +320,14 @@ export function PelicanArena({ promptText = "", skillSlug = "" }: { promptText?:
             <span className="font-bold">体检咒语：</span>
             <span className="select-all break-all">{promptText}</span>
           </div>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex shrink-0 items-center gap-1.5 font-bold underline underline-offset-2 hover:opacity-80"
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? "已复制" : "点击复制"}
-          </button>
+          <CopyWashButton
+            text={promptText}
+            label="点击复制"
+            copiedLabel="已复制"
+            iconSize={14}
+            onCopied={onPromptCopied}
+            className="shrink-0 min-w-[92px] rounded-lg border border-[color:var(--line)] bg-[color:var(--panel)] px-3 py-1.5 text-xs font-semibold text-[color:var(--ink)]"
+          />
         </div>
       ) : null}
     </section>

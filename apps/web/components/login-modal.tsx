@@ -4,6 +4,7 @@ import { BRAND } from "@/lib/brands";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
+import { SlidingThumb } from "@/components/motion/sliding-segments";
 import type { AuthSessionState } from "@/lib/types";
 import {
   loginWithPassword,
@@ -318,11 +319,11 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
       data-clarity-mask="true"
       aria-modal="true"
       aria-labelledby="login-dialog-title"
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 overflow-y-auto"
     >
       {/* Editorial Dimmed Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
+        className="bencho-backdrop fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
         onClick={closeModal}
         aria-hidden="true"
       />
@@ -330,13 +331,13 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="site-dialog login-dialog relative w-full max-w-md my-auto rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 sm:p-8 shadow-2xl text-[color:var(--ink)] z-10 transition-all focus:outline-none"
+        className="site-dialog login-dialog relative w-full max-w-md my-auto rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 sm:p-8 shadow-2xl text-[color:var(--ink)] z-10 focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={closeModal}
-          className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-lg text-[color:var(--muted)] hover:bg-[color:var(--subtle)] hover:text-[color:var(--ink)] transition"
+          className="icon-bloom absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full text-[color:var(--muted)] hover:text-[color:var(--ink)]"
           aria-label="关闭"
         >
           <X size={18} weight="bold" />
@@ -437,8 +438,9 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                 if (mode !== next) switchMode(next);
                 event.currentTarget.querySelector<HTMLButtonElement>(`#login-tab-${next}`)?.focus();
               }}
-              className="grid grid-cols-2 gap-1 rounded-xl border border-[color:var(--line-strong)] bg-[color:var(--subtle)] p-1 mb-5"
+              className="login-mode-tabs sliding-group grid grid-cols-2 gap-1 rounded-xl border border-[color:var(--line-strong)] bg-[color:var(--subtle)] p-1 mb-5"
             >
+              <SlidingThumb activeKey={mode} className="rounded-lg" />
               <button
                 type="button"
                 role="tab"

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CaretDown, Check, SlidersHorizontal, X } from "@phosphor-icons/react/ssr";
 import { SearchBox } from "@/components/search-box";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
+import { SlidingGroup } from "@/components/motion/sliding-segments";
 import { FilterDisclosureBehavior, OfferPricePresets, OfferSortControl } from "@/components/offer-filter-enhancer";
 import { buildFilterHref, SORT_OPTIONS } from "@/lib/search";
 
@@ -272,13 +273,15 @@ export function OfferScopeControls({
   const activeChips = buildActiveChips(values, closeComparableValue);
   const scopeKey = JSON.stringify({ action, values, hiddenFields, explicitComparable, scopeExpanded });
 
-  const deliverySwitch = showDeliveryShortcuts && <nav className="offer-delivery-switch" aria-label="交付方式快捷切换">
-        {QUICK_DELIVERY_OPTIONS.map(([value, label]) => (
-          <Link key={value || "all"} prefetch={false} rel="nofollow" href={deliveryHref(value)} scroll={false} aria-current={values.delivery_type === value ? "page" : undefined}>
-            {label}
-          </Link>
-        ))}
-      </nav>;
+  const deliverySwitch = showDeliveryShortcuts && (
+    <SlidingGroup as="nav" className="offer-delivery-switch" ariaLabel="交付方式快捷切换" activeKey={values.delivery_type || "all"}>
+      {QUICK_DELIVERY_OPTIONS.map(([value, label]) => (
+        <Link key={value || "all"} prefetch={false} rel="nofollow" href={deliveryHref(value)} scroll={false} aria-current={values.delivery_type === value ? "page" : undefined}>
+          {label}
+        </Link>
+      ))}
+    </SlidingGroup>
+  );
 
   const quickPills: { key: string; label: string; active: boolean; updates: Record<string, string | null> }[] = [
     { key: "in_stock", label: "仅看有货", active: values.in_stock === "true", updates: { in_stock: values.in_stock === "true" ? null : "true" } },

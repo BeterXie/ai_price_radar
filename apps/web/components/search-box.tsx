@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useId, useRef, useState, useTransition } from "re
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight, CircleNotch, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { AppMark } from "./platform-icon";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import { PRODUCTS_PATH } from "@/lib/catalog";
 import { buildSearchHref, normalizeSearchQuery } from "@/lib/search";
 
@@ -140,14 +141,17 @@ export function SearchBox({
         {submitLabel()}
       </button>
       {open && (
-        <ul key={term} className="search-options" role="listbox" id={id} aria-label="商品建议">
-          {matches.map(({ name, brand, slug }, index) => (
-            <li key={slug} id={`${id}-${index}`} role="option" aria-selected={active === index}
-              onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}>
-              <AppMark platform={brand} /><span>{name}</span><ArrowUpRight size={17} aria-hidden="true" />
-            </li>
-          ))}
-        </ul>
+        <div className="search-options lg-chrome">
+          <LiquidGlassLayers variant="regular" cornerRadius={18} />
+          <ul key={term} className="search-options-list" role="listbox" id={id} aria-label="商品建议">
+            {matches.map(({ name, brand, slug }, index) => (
+              <li key={slug} id={`${id}-${index}`} role="option" aria-selected={active === index}
+                onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}>
+                <AppMark platform={brand} /><span>{name}</span><ArrowUpRight size={17} aria-hidden="true" />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </form>
   );

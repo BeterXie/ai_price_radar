@@ -9,6 +9,7 @@ import { RelayStationCard } from "@/components/relay-station-card";
 import { RelayRefresh } from "@/components/relay-refresh";
 import { RelayRetryFallback } from "@/components/relay-retry-fallback";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
+import { SlidingGroup } from "@/components/motion/sliding-segments";
 import { single, type RawSearchParams } from "@/components/product-workspace";
 import { SITE_ID, IS_PRIMARY_SITE } from "@/lib/brands";
 import { BrandRelayFrame } from "./brand-content";
@@ -85,7 +86,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
               <div className="relay-directory-actions">
                 <RelayRefresh />
                 <Link href="/shops/submit?type=relay" className="button-secondary relay-apply">申请录入中转站</Link>
-                <div role="group" aria-label="中转站展示方式" className="inline-flex items-center gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--panel)] p-1 text-xs">
+                <SlidingGroup role="group" ariaLabel="中转站展示方式" activeKey={view} className="relay-view-switch inline-flex items-center gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--panel)] p-1 text-xs">
                   {(["list", "card"] as const).map((mode) => {
                     const ModeIcon = mode === "card" ? SquaresFour : ListBullets;
                     return (
@@ -95,14 +96,14 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
                         scroll={false}
                         aria-label={mode === "card" ? "卡片展示" : "列表展示"}
                         aria-current={view === mode ? "true" : undefined}
-                        className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] ${view === mode ? "bg-[color:var(--brand-soft)] text-[color:var(--brand-strong)]" : "hover:bg-[color:var(--hover)] hover:text-[color:var(--foreground)]"}`}
+                        className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] ${view === mode ? "bg-[color:var(--ink)] text-[color:var(--panel)]" : "text-[color:var(--muted)] hover:text-[color:var(--foreground)]"}`}
                       >
                         <ModeIcon size={16} aria-hidden />
                         {mode === "card" ? "卡片" : "列表"}
                       </Link>
                     );
                   })}
-                </div>
+                </SlidingGroup>
               </div>
             </div>
             <p className="mt-2 text-xs leading-6 text-[color:var(--muted)]">每小时对各中转站当前配置的模型进行可用性、重复输入缓存率与「鹈鹕测智」SVG 2D 动画实测采样；点击缩略图可在隔离沙箱中全屏查看画作细节。</p>

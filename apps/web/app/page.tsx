@@ -6,6 +6,7 @@ import { SponsorShowcase } from "@/components/sponsor-showcase";
 import { SearchBox } from "@/components/search-box";
 import { CurrentQuotes, PriceSpotlight } from "@/components/home-quotes";
 import { AppMark, PlatformIcon } from "@/components/platform-icon";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import { getProducts } from "@/lib/api";
 import { productDisplayName } from "@/lib/product-identity";
 import { BRAND_TABS, AUXILIARY_CATEGORIES, brandCatalogPath } from "@/lib/catalog";
@@ -70,11 +71,14 @@ export default async function HomePage() {
               更多分类<SquaresFour size={17} aria-hidden="true" />
             </button>
             <div id="home-categories" popover="auto" aria-label="更多分类">
-              {AUXILIARY_CATEGORIES.map(brand => (
-                <Link key={brand} prefetch={false} href={brandCatalogPath(brand)} rel="nofollow">
-                  <PlatformIcon platform={brand} size={20} />{brand}
-                </Link>
-              ))}
+              <LiquidGlassLayers variant="regular" cornerRadius={18} />
+              <div className="lg-scroll-body">
+                {AUXILIARY_CATEGORIES.map(brand => (
+                  <Link key={brand} prefetch={false} href={brandCatalogPath(brand)} rel="nofollow">
+                    <PlatformIcon platform={brand} size={20} />{brand}
+                  </Link>
+                ))}
+              </div>
             </div>
           </div>
           <div className="home-brands-grid">
