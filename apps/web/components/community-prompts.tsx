@@ -13,6 +13,7 @@ import {
 } from "@/lib/community";
 import type { CommunityNotice } from "@/lib/types";
 import { releaseGlobalOverlay, tryAcquireGlobalOverlay } from "@/lib/global-overlay";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 
 type PromptKind = "community" | "github" | "support";
 const OVERLAY_OWNER = "community-prompt";
@@ -267,9 +268,10 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                 ? "开源项目提示"
                 : "支持作者提示"
           }
-          className="community-prompt floating-above-tabbar-high fixed inset-x-4 bottom-20 z-40 md:right-auto md:bottom-8 md:w-[420px]"
+          className="community-prompt lg-chrome floating-above-tabbar-high fixed inset-x-4 bottom-20 z-40 md:right-auto md:bottom-8 md:w-[420px]"
         >
-          <div className="flex items-start gap-4">
+          <LiquidGlassLayers variant="regular" cornerRadius={20} />
+          <div className="lg-scroll-body community-prompt-body flex items-start gap-4">
             <div className="community-icon">
               {prompt === "community" ? (
                 <UsersThree size={23} weight="bold" />
@@ -354,7 +356,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeSupport();
           }}
-          className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4"
+          className="bencho-backdrop fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4 backdrop-blur-[6px]"
         >
           <section
             role="dialog"
@@ -378,7 +380,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
                 type="button"
                 onClick={closeSupport}
                 aria-label="关闭支持作者窗口"
-                className="tactile grid h-10 w-10 shrink-0 place-items-center rounded-[10px] border hairline"
+                className="icon-bloom grid h-10 w-10 shrink-0 place-items-center rounded-full border hairline"
               >
                 <X size={19} />
               </button>

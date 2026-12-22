@@ -6,7 +6,6 @@ import {
   ArrowClockwise,
   BellRinging,
   CheckCircle,
-  Copy,
   Rss,
   Trash,
   Envelope,
@@ -37,6 +36,8 @@ import {
   type UserSubscriptionItem,
 } from "@/lib/auth-client";
 import { LoginModal } from "@/components/login-modal";
+import { CopyWashButton } from "@/components/motion/copy-wash-button";
+import { SmoothAccordion } from "@/components/motion/smooth-accordion";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "";
 
@@ -48,7 +49,6 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
   const [subscriptions, setSubscriptions] = useState<UserSubscriptionItem[]>([]);
   const [localItems, setLocalItems] = useState<WatchItem[]>([]);
   const [products, setProducts] = useState<Record<string, ProductCard>>({});
-  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [siteOrigin, setSiteOrigin] = useState("");
@@ -421,18 +421,6 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
     }
   };
 
-  // Copy Atom feed
-  const copyFeed = async () => {
-    if (!feedUrl) return;
-    try {
-      await navigator.clipboard.writeText(feedUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setActionNotice({ type: "warning", text: "浏览器未允许复制，请手动复制订阅地址。" });
-    }
-  };
-
   // Loading Skeleton
   if (previewState === "loading" || loading) {
     return (
@@ -634,17 +622,32 @@ export function WatchlistClient({ previewState }: { previewState?: "empty" | "lo
         <p className="watchlist-hint">修改目标价后自动保存。留空表示关注任意降价。</p>
       </section>
 
-      <details className="watchlist-feed">
-        <summary><Rss size={18} aria-hidden />用 Atom / RSS 订阅<CaretDown size={16} aria-hidden /></summary>
+      <SmoothAccordion
+        className="watchlist-feed"
+        summaryClassName="flex w-full min-h-[54px] items-center gap-2.5 text-left text-sm font-medium"
+        summary={
+          <>
+            <Rss size={18} aria-hidden />
+            <span>用 Atom / RSS 订阅</span>
+            <CaretDown size={16} className="bencho-accordion-chevron ml-auto" aria-hidden />
+          </>
+        }
+      >
         <p>将地址添加到阅读器，跟踪这些商品的价格和库存。
           {feed.truncated && ` 当前订阅仅包含前 ${feed.count} 项。`}</p>
-        <div>
+        <div className="flex flex-col gap-3 py-3 pb-4 sm:flex-row sm:items-center">
           <input readOnly value={feedUrl} aria-label="Atom Feed 地址" onFocus={event => event.target.select()} className="field" />
-          <button type="button" onClick={copyFeed} className="button-secondary">
-            <Copy size={15} aria-hidden /><span aria-live="polite">{copied ? "已复制" : "复制地址"}</span>
-          </button>
+          <CopyWashButton
+            text={feedUrl}
+            label="复制地址"
+            copiedLabel="已复制"
+            failedLabel="复制失败"
+            iconSize={15}
+            onCopyFailed={() => setActionNotice({ type: "warning", text: "浏览器未允许复制，请手动复制订阅地址。" })}
+            className="button-secondary min-w-[104px] shrink-0"
+          />
         </div>
-      </details>
+      </SmoothAccordion>
 
       {/* Login Modal */}
       <LoginModal

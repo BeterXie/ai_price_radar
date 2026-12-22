@@ -10,6 +10,7 @@ import {
 import { ToolMark } from "./tool-mark";
 import { skillsDirectoryHref, TOOLS_PATH } from "@/lib/mobile-tabbar";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import { AI_TOOLS, matchesTool, normalizeToolScope, TOOL_CATEGORIES, toolDirectoryHref, toolPath, type AiTool, type ToolScope } from "@/lib/ai-tools";
 import { brandCatalogPath } from "@/lib/catalog";
 import { TOOL_SHORTCUTS } from "@/lib/tool-shortcuts";
@@ -145,7 +146,10 @@ export function AiToolDirectory({ children, skillsContent, initialScope = "tools
           }
         }}>
           <summary>行情与指南<CaretDown size={15} aria-hidden /></summary>
-          <nav aria-label="行情与指南" onClick={() => { if (more.current) more.current.open = false; }}>{children}</nav>
+          <nav className="lg-chrome" aria-label="行情与指南" onClick={() => { if (more.current) more.current.open = false; }}>
+            <LiquidGlassLayers variant="regular" cornerRadius={16} />
+            <div className="lg-scroll-body">{children}</div>
+          </nav>
         </details>
       </div>
       <div className="ai-shortcut-list">
@@ -172,7 +176,7 @@ export function AiToolDirectory({ children, skillsContent, initialScope = "tools
           <ArrowsDownUp size={17} aria-hidden />可查报价
         </button>
         <button type="button" aria-pressed={scope === "我的收藏"} onClick={() => selectScope(scope === "我的收藏" ? "全部" : "我的收藏")}>
-          <BookmarkSimple size={17} weight={scope === "我的收藏" ? "fill" : "regular"} aria-hidden />我的收藏{saved.length > 0 && <span>{saved.length}</span>}
+          <BookmarkSimple size={17} weight={scope === "我的收藏" ? "fill" : "regular"} aria-hidden />我的收藏{saved.length > 0 && <span key={saved.length} className="bencho-pulse-pop">{saved.length}</span>}
         </button>
       </div>
     </div>

@@ -20,6 +20,8 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { LoginModal } from "@/components/login-modal";
+import { SlidingThumb } from "@/components/motion/sliding-segments";
+import { copyToClipboard } from "@/lib/spring";
 import {
   AUTH_SWITCH_EVENT,
   AUTH_EPOCH_STORAGE_KEY,
@@ -717,13 +719,13 @@ export function TotpVault({
 
   const handleCopy = async (id: string, text: string) => {
     if (!text || text.includes("-")) return;
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyToClipboard(text);
+    if (ok) {
       setCopiedId(id);
       window.setTimeout(() => {
         setCopiedId((current) => (current === id ? null : current));
       }, 1800);
-    } catch {
+    } else {
       setFormMsg({ type: "error", text: "复制失败，请手动选中验证码复制" });
     }
   };
@@ -1279,35 +1281,40 @@ export function TotpVault({
       {showAddForm && (
         <section className="rounded-[12px] border border-[color:var(--line)] bg-[color:var(--panel)] p-4 sm:p-5">
           {mode === "page" && (
-            <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-[color:var(--line)] pb-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setInputMode("single");
-                  setFormMsg(null);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  inputMode === "single"
-                    ? "bg-[color:var(--ink)] text-[color:var(--paper)]"
-                    : "border border-[color:var(--line)] text-[color:var(--muted)] hover:text-[color:var(--ink)]"
-                }`}
-              >
-                <Plus size={14} /> 单条添加
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setInputMode("batch");
-                  setFormMsg(null);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  inputMode === "batch"
-                    ? "bg-[color:var(--ink)] text-[color:var(--paper)]"
-                    : "border border-[color:var(--line)] text-[color:var(--muted)] hover:text-[color:var(--ink)]"
-                }`}
-              >
-                <UploadSimple size={14} /> 批量导入
-              </button>
+            <div className="mb-4 flex flex-wrap items-center border-b border-[color:var(--line)] pb-3">
+              <div className="totp-mode-tabs sliding-group inline-flex items-center gap-1 rounded-xl bg-[color:var(--subtle)] p-1" role="group" aria-label="添加方式">
+                <SlidingThumb activeKey={inputMode} className="rounded-lg" />
+                <button
+                  type="button"
+                  aria-pressed={inputMode === "single"}
+                  onClick={() => {
+                    setInputMode("single");
+                    setFormMsg(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    inputMode === "single"
+                      ? "bg-[color:var(--ink)] text-[color:var(--paper)]"
+                      : "text-[color:var(--muted)] hover:text-[color:var(--ink)]"
+                  }`}
+                >
+                  <Plus size={14} /> 单条添加
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={inputMode === "batch"}
+                  onClick={() => {
+                    setInputMode("batch");
+                    setFormMsg(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    inputMode === "batch"
+                      ? "bg-[color:var(--ink)] text-[color:var(--paper)]"
+                      : "text-[color:var(--muted)] hover:text-[color:var(--ink)]"
+                  }`}
+                >
+                  <UploadSimple size={14} /> 批量导入
+                </button>
+              </div>
             </div>
           )}
 
@@ -1517,7 +1524,7 @@ export function TotpVault({
                           }
                           title={isRevealed ? "隐藏密钥" : "查看密钥"}
                           aria-label={isRevealed ? "隐藏密钥" : "查看密钥"}
-                          className="grid h-7 w-7 place-items-center rounded-md text-[color:var(--muted)] hover:bg-[color:var(--subtle)] hover:text-[color:var(--ink)]"
+                          className="icon-bloom grid h-8 w-8 place-items-center rounded-full text-[color:var(--muted)] hover:text-[color:var(--ink)]"
                         >
                           {isRevealed ? <EyeSlash size={15} /> : <Eye size={15} />}
                         </button>
@@ -1527,7 +1534,7 @@ export function TotpVault({
                           onClick={() => startEdit(item)}
                           title="编辑名称或密钥"
                           aria-label="编辑名称或密钥"
-                          className="grid h-7 w-7 place-items-center rounded-md text-[color:var(--muted)] hover:bg-[color:var(--subtle)] hover:text-[color:var(--ink)] disabled:opacity-40"
+                          className="icon-bloom grid h-8 w-8 place-items-center rounded-full text-[color:var(--muted)] hover:text-[color:var(--ink)] disabled:opacity-40"
                         >
                           <PencilSimple size={15} />
                         </button>
@@ -1537,7 +1544,7 @@ export function TotpVault({
                           onClick={() => void handleDelete(item)}
                           title="删除"
                           aria-label="删除"
-                          className="grid h-7 w-7 place-items-center rounded-md text-[color:var(--muted)] hover:bg-[color:var(--danger-soft)] hover:text-[color:var(--danger)] disabled:opacity-40"
+                          className="icon-bloom grid h-8 w-8 place-items-center rounded-full text-[color:var(--muted)] hover:text-[color:var(--danger)] disabled:opacity-40"
                         >
                           <Trash size={15} />
                         </button>
@@ -1549,16 +1556,17 @@ export function TotpVault({
                         type="button"
                         onClick={() => void handleCopy(item.localId, rawCode)}
                         title="点击复制验证码"
-                        className="group inline-flex items-center gap-2 rounded-lg px-1 py-0.5 text-left transition hover:bg-[color:var(--subtle)]"
+                        data-copied={copiedId === item.localId ? "true" : undefined}
+                        className="copy-wash !min-w-0 !justify-start group inline-flex items-center gap-2.5 rounded-xl px-2 py-1 text-left hover:bg-[color:var(--subtle)]"
                       >
                         <span
-                          className={`mono text-2xl font-bold tracking-[0.08em] sm:text-[26px] ${
+                          className={`copy-wash-label mono text-2xl font-bold tracking-[0.08em] sm:text-[26px] ${
                             expiringSoon ? "text-[color:var(--danger)]" : "text-[color:var(--ink)]"
                           }`}
                         >
                           {formatTotpCode(rawCode)}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-md border border-[color:var(--line)] bg-[color:var(--paper)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--muted)] group-hover:border-[color:var(--line-strong)] group-hover:text-[color:var(--ink)]">
+                        <span className="copy-wash-icon inline-flex min-w-[66px] items-center justify-center gap-1 rounded-md border border-[color:var(--line)] bg-[color:var(--paper)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--muted)] group-hover:border-[color:var(--line-strong)] group-hover:text-[color:var(--ink)]">
                           {copiedId === item.localId ? (
                             <>
                               <Check size={12} weight="bold" className="text-[color:var(--success)]" /> 已复制
@@ -1582,9 +1590,9 @@ export function TotpVault({
 
                     <div className="h-1 w-full overflow-hidden rounded-full bg-[color:var(--subtle)]">
                       <div
-                        className="h-full rounded-full transition-[width] duration-700 ease-linear"
+                        className="totp-progress-bar"
                         style={{
-                          width: `${progressPct}%`,
+                          transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
                           backgroundColor: expiringSoon ? "var(--danger, #dc2626)" : "var(--ink)",
                         }}
                       />

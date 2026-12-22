@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowDown } from "@phosphor-icons/react";
 import { API_MODEL_PRICES, apiModelById, type ApiProvider } from "@/lib/api-model-prices";
+import { createInterruptibleSpring, type SpringDriver } from "@/lib/spring";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import {
   DEFAULT_GROUP_RATIO, QUOTE_PERIOD, USAGE_PRESETS, apiUsdCost, breakEven, cheapestRoute, computeRoutes, defaultGroup, defaultModelForPlan,
   effectiveRelayHitRate, formatCny, formatTokens, matchPreset, serializeState,
@@ -80,6 +83,37 @@ function SelectField({ label, value, onChange, children }: { label: string; valu
       <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className="field text-sm text-[color:var(--ink)]">{children}</select>
     </label>
   );
+}
+
+function SpringCny({ value }: { value: number | null }) {
+  const [shown, setShown] = useState<number | null>(value);
+  const driverRef = useRef<SpringDriver | null>(null);
+
+  useEffect(() => {
+    if (value === null) {
+      driverRef.current?.destroy();
+      driverRef.current = null;
+      setShown(null);
+      return;
+    }
+    if (!driverRef.current) {
+      setShown(Math.max(0, value));
+      driverRef.current = createInterruptibleSpring(
+        Math.max(0, value),
+        (next) => setShown(Math.max(0, next)),
+        { speed: 68, precision: 0.05 },
+      );
+    } else {
+      driverRef.current.setTarget(Math.max(0, value));
+    }
+  }, [value]);
+
+  useEffect(() => () => {
+    driverRef.current?.destroy();
+    driverRef.current = null;
+  }, []);
+
+  return <>{formatCny(shown)}</>;
 }
 
 function breakEvenText(result: BreakEven, route: string) {
@@ -246,13 +280,13 @@ export function CostCalculator({ plans, relays, initial }: { plans: CalculatorPl
           {routes.map((route) => {
             const best = route.id === cheapest;
             return (
-              <li key={route.id} className={`surface-panel grid gap-1.5 p-4 ${best ? "border-[color:var(--success)] shadow-[inset_0_0_0_1px_var(--success)]" : ""}`}>
+              <li key={route.id} className={`surface-panel grid gap-1.5 p-4 transition-[border-color,box-shadow] duration-200 ${best ? "border-[color:var(--success)] shadow-[inset_0_0_0_1px_var(--success)]" : ""}`}>
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2 text-sm font-semibold">
                     {ROUTE_LABELS[route.id]}
-                    {best ? <span className="status-pill status-success">最低</span> : null}
+                    {best ? <span className="status-pill status-success cost-best-badge">最低</span> : null}
                   </span>
-                  <span className={`tabular-nums text-xl font-bold tracking-tight ${route.cny === null ? "text-[color:var(--muted)]" : ""}`}>{formatCny(route.cny)}</span>
+                  <span className={`tabular-nums text-xl font-bold tracking-tight ${route.cny === null ? "text-[color:var(--muted)]" : ""}`}><SpringCny value={route.cny} /></span>
                 </div>
                 <p className="text-xs leading-5 text-[color:var(--muted)] [overflow-wrap:anywhere]">{routeDetail[route.id]}</p>
               </li>
@@ -268,6 +302,29 @@ export function CostCalculator({ plans, relays, initial }: { plans: CalculatorPl
           <a href={model.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">{model.provider} 官方定价</a> 核对于 {model.checkedAt}；未计缓存写入、长上下文加价与税费。
         </p>
       </section>
+
+      {cheapest ? (() => {
+        const bestRoute = routes.find((r) => r.id === cheapest);
+        if (!bestRoute || bestRoute.cny === null) return null;
+        return (
+          <aside className="cost-mobile-dock lg-chrome" aria-label="当前最优方案摘要">
+            <LiquidGlassLayers variant="compact" cornerRadius={18} displacementScale={20} aberrationIntensity={1.0} />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs text-[color:var(--muted)]">
+                <span>当前最省</span>
+                <span className="status-pill status-success !py-0.5 !text-[10px]">{ROUTE_LABELS[bestRoute.id]}</span>
+              </div>
+              <p className="tabular-nums text-lg font-bold tracking-tight text-[color:var(--ink)]">
+                <SpringCny value={bestRoute.cny} />
+                <span className="ml-1 text-xs font-normal text-[color:var(--muted)]">/ 月</span>
+              </p>
+            </div>
+            <a href="#cost-results" className="button-primary !min-h-9 !px-3.5 text-xs shrink-0">
+              查看对比 <ArrowDown size={13} weight="bold" aria-hidden="true" />
+            </a>
+          </aside>
+        );
+      })() : null}
     </div>
   );
 }

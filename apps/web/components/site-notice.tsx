@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Megaphone, X, ArrowRight, CaretDown } from "@phosphor-icons/react";
+import { SmoothAccordion } from "@/components/motion/smooth-accordion";
 import type { SiteNotice } from "@/lib/types";
 import { safeNoticeLink } from "@/lib/safe-url";
 
@@ -106,15 +107,22 @@ export function SiteNoticePrompt({ notice }: { notice?: SiteNotice | null }) {
   return (
     <aside aria-label="网站重要通知" className="site-notice">
       <div>
-        {notice.content?.trim() ? <details>
-          <summary>
-            <Megaphone size={17} weight="fill" aria-hidden="true" />
-            <span>{notice.badge}</span>
-            <strong>{notice.title}</strong>
-            <CaretDown size={14} aria-hidden="true" />
-          </summary>
-          <p>{notice.content}</p>
-        </details> : (
+        {notice.content?.trim() ? (
+          <SmoothAccordion
+            className="site-notice-disclosure min-w-0"
+            summaryClassName="site-notice-trigger"
+            summary={
+              <>
+                <Megaphone size={17} weight="fill" aria-hidden="true" />
+                <span>{notice.badge}</span>
+                <strong>{notice.title}</strong>
+                <CaretDown size={14} className="bencho-accordion-chevron" aria-hidden="true" />
+              </>
+            }
+          >
+            <p>{notice.content}</p>
+          </SmoothAccordion>
+        ) : (
           <div className="notice-title">
             <Megaphone size={17} weight="fill" aria-hidden="true" />
             <span>{notice.badge}</span>

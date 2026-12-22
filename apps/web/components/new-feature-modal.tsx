@@ -115,11 +115,11 @@ export function NewFeatureModal() {
     <div
       ref={modalRootRef}
       role="presentation"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 sm:p-6 animate-in fade-in duration-300"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 sm:p-6"
     >
       {/* Dimmed backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
+        className="bencho-backdrop fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
         onClick={handleDismiss}
         aria-hidden="true"
       />
@@ -137,7 +137,7 @@ export function NewFeatureModal() {
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-[color:var(--muted)]">
             <Flask size={19} aria-hidden />AI 资讯与教程
           </span>
-          <button type="button" onClick={handleDismiss} aria-label="关闭更新提示">
+          <button type="button" onClick={handleDismiss} aria-label="关闭更新提示" className="icon-bloom">
             <X size={19} aria-hidden />
           </button>
         </div>

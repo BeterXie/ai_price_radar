@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { House, Newspaper, Plugs, Sparkle, Tag, User } from "@phosphor-icons/react";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
+import { SlidingThumb } from "@/components/motion/sliding-segments";
 import { activeMobileTab, getMobileTabs, type MobileTabId } from "@/lib/mobile-tabbar";
 
 type MobileTabBarProps = {
@@ -47,6 +49,8 @@ export function MobileTabBarContent({
 
   return (
     <nav className="mobile-tab-bar" aria-label="底部主导航">
+      <LiquidGlassLayers variant="compact" cornerRadius={36} displacementScale={22} aberrationIntensity={1.1} />
+      <SlidingThumb activeKey={active} className="mobile-tab-lens" insetY={4} />
       {tabs.map((tab) => {
         const Icon = TAB_ICONS[tab.id];
         const isActive = active === tab.id;

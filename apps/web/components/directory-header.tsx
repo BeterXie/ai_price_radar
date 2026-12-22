@@ -13,6 +13,7 @@ import { ARTICLES_PATH, COMPARE_PATH, NEWS_PATH, RELAYS_PATH, SHOP_SUBMIT_PATH, 
 import { PRODUCTS_PATH } from "@/lib/catalog";
 import { REPORTS_PATH } from "@/lib/weekly-report";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 
 type HeaderProps = {
   pathnameOverride?: string;
@@ -115,56 +116,86 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
         }
       }}>
         <summary>更多<CaretDown size={14} aria-hidden="true" /></summary>
-        <div className="home-more-panel" onClick={closeMenu}>
-          <div>
-            <span className="directory-group-title">价格追踪</span>
-            {alertLinks.map(navLink)}
-          </div>
-          <div>
-            <span className="directory-group-title">指南与更多</span>
-            {utilityLinks.map(({ href, label }) => (
-              <Link key={href} href={href} prefetch={false}>{label}</Link>
-            ))}
+        <div className="home-more-panel lg-chrome" onClick={closeMenu}>
+          <LiquidGlassLayers variant="regular" cornerRadius={18} />
+          <div className="lg-scroll-body home-more-grid">
+            <div>
+              <span className="directory-group-title">价格追踪</span>
+              {alertLinks.map(navLink)}
+            </div>
+            <div>
+              <span className="directory-group-title">指南与更多</span>
+              {utilityLinks.map(({ href, label }) => (
+                <Link key={href} href={href} prefetch={false}>{label}</Link>
+              ))}
+            </div>
           </div>
         </div>
       </details>
     </nav>
   );
 
-  const navigation = <>
-    <nav className="directory-main-links" aria-label="主要导航">
-      {mainLinks.map(navLink)}
-    </nav>
-    <nav aria-label="价格追踪">
-      <span className="directory-group-title">价格追踪</span>
-      {navLink(watchlist)}
-      {alertLinks.map(navLink)}
-    </nav>
-    <span className="directory-group-title directory-guide-title">资源</span>
-    <details className="directory-guides" open={guidesOpen}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !guidesOpen) return;
-        event.stopPropagation();
-        setGuidesOpen(false);
-        event.currentTarget.querySelector("summary")?.focus();
-      }}>
-      <summary onClick={(event) => {
-        event.preventDefault();
-        setGuidesOpen((open) => !open);
-      }}><BookOpen size={20} aria-hidden="true" />指南与更多<CaretDown size={14} aria-hidden="true" /></summary>
-      <nav aria-label="指南与更多" onClick={closeMenu}>
-        {utilityLinks.map(({ href, label }) => (
-          <Link key={href} href={href} prefetch={false} aria-current={isCurrent(href) ? "page" : undefined}>{label}</Link>
-        ))}
+  const renderNavigation = (scope: "desktop" | "mobile") => {
+    const guidesPanelId = `directory-guides-panel-${scope}`;
+    return <>
+      <nav className="directory-main-links" aria-label="主要导航">
+        {mainLinks.map(navLink)}
       </nav>
-    </details>
-    {submit}
-  </>;
+      <nav aria-label="价格追踪">
+        <span className="directory-group-title">价格追踪</span>
+        {navLink(watchlist)}
+        {alertLinks.map(navLink)}
+      </nav>
+      <span className="directory-group-title directory-guide-title">资源</span>
+      <div
+        className="directory-guides"
+        data-open={guidesOpen ? "true" : "false"}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !guidesOpen) return;
+          event.stopPropagation();
+          setGuidesOpen(false);
+          event.currentTarget.querySelector("button")?.focus();
+        }}
+      >
+        <button
+          type="button"
+          className="bencho-accordion-trigger flex w-full items-center gap-3 min-h-[42px] px-3 py-2 rounded-[11px] text-[0.9375rem] font-medium hover:bg-[color:var(--subtle)] transition-colors"
+          aria-expanded={guidesOpen}
+          aria-controls={guidesPanelId}
+          onClick={() => setGuidesOpen((open) => !open)}
+        >
+          <BookOpen size={20} className="text-[color:var(--muted)]" aria-hidden="true" />
+          <span>指南与更多</span>
+          <CaretDown size={14} className="bencho-accordion-chevron ml-auto text-[color:var(--muted)]" aria-hidden="true" />
+        </button>
+        <div id={guidesPanelId} className="bencho-accordion" data-open={guidesOpen ? "true" : "false"} inert={!guidesOpen || undefined}>
+          <div className="bencho-accordion-inner">
+            <nav aria-label="指南与更多" onClick={closeMenu}>
+              {utilityLinks.map(({ href, label }, index) => (
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={false}
+                  className="bencho-accordion-item"
+                  style={{ "--i": index } as React.CSSProperties}
+                  aria-current={isCurrent(href) ? "page" : undefined}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          </div>
+        </div>
+      </div>
+      {submit}
+    </>;
+  };
 
   return <>
     <header className="directory-header" data-home={isHome || undefined}>
+      <span className="directory-header-bg" aria-hidden="true" />
       {logo}
-      <div className="directory-desktop-nav">{homeNavigation || navigation}</div>
+      <div className="directory-desktop-nav">{homeNavigation || renderNavigation("desktop")}</div>
       {isHome && submit}
       <Link
         href={SHOP_SUBMIT_PATH}
@@ -190,7 +221,10 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
         }
       }}>
         <summary aria-label="站点导航"><List size={22} /><X size={22} /></summary>
-        <div>{navigation}</div>
+        <div className="lg-chrome">
+          <LiquidGlassLayers variant="regular" cornerRadius={18} />
+          <div className="lg-scroll-body">{renderNavigation("mobile")}</div>
+        </div>
       </details>
     </header>
     {children}

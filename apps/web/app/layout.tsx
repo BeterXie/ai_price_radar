@@ -9,6 +9,7 @@ import "./home.css";
 import "./sponsors.css";
 import "./reading.css";
 import "./management.css";
+import "./motion-glass.css";
 import { BRAND, IS_PRIMARY_SITE, SITE_ID } from "@/lib/brands";
 import { DEFAULT_META_DESCRIPTION, SEO_TITLE_BRAND } from "@/lib/seo-text";
 import { getShellMeta, getShellSettings } from "@/lib/site-shell";

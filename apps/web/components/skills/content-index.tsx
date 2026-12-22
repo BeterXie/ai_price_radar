@@ -4,6 +4,7 @@ import { ListBullets, MagnifyingGlass, SquaresFour } from "@phosphor-icons/react
 import { getSkills } from "@/lib/api";
 import { getTotalPages, PaginationNav, parsePage } from "@/components/pagination-nav";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
+import { SlidingGroup } from "@/components/motion/sliding-segments";
 import { SkillCard } from "@/components/skills/skill-card";
 import { skillKinds } from "@/lib/skill-kinds";
 import { NEWS_PATH, SKILLS_CATEGORY_HREF, TOOLS_PATH } from "@/lib/mobile-tabbar";
@@ -147,7 +148,7 @@ export async function ContentIndex({ params, skills = false, embedded = false }:
             </Link>
           ))}
         </CatalogScrollNav>}
-        <div role="group" aria-label="展示方式" className="skill-views">
+        <SlidingGroup role="group" ariaLabel="展示方式" className="skill-views" activeKey={view}>
           {(["list", "card"] as const).map(mode => {
             const ModeIcon = mode === "card" ? SquaresFour : ListBullets;
             const label = mode === "card" ? "卡片展示" : "列表展示";
@@ -158,7 +159,7 @@ export async function ContentIndex({ params, skills = false, embedded = false }:
               </Link>
             );
           })}
-        </div>
+        </SlidingGroup>
       </div>
       {allTags.length > 0 && (
         <CatalogScrollNav className="skill-tags" label="当前内容标签" activeKey={tag}>
