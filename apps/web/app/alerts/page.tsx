@@ -20,6 +20,14 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     title: `${title} · 最新 AI 商品报价`,
     description: "实时查看最新一轮 AI 订阅商品降价榜、涨价榜与低价 Team 车提醒，同名同币种保留最低价并自动过滤已结束车次，快速核对变动幅度与现货状态。",
     alternates: { canonical: `${SITE_URL}/alerts?view=${view}` },
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: false,
+        follow: true,
+      },
+    },
   };
 }
 

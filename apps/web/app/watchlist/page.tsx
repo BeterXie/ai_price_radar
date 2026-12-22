@@ -6,6 +6,14 @@ export const metadata: Metadata = {
   title: "关注清单与降价提醒",
   description: "云端持久化监控关注的 AI 订阅商品与目标预期价，实时跟踪价格走势与现货库存，达到降价条件时通过已绑定的邮箱或 QQ 机器人即时推送提醒。",
   alternates: { canonical: "/watchlist" },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: false,
+      follow: true,
+    },
+  },
 };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

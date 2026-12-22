@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 from fastapi.routing import APIRoute
-from sqlalchemy import JSON, Text, and_, cast, false, func, literal, or_, select, text, tuple_, update
+from sqlalchemy import JSON, Text, and_, case, cast, false, func, literal, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from ..core.config import get_settings
@@ -397,6 +397,7 @@ def catalog_sitemap(db: Session = Depends(_catalog_db)) -> CatalogSitemap:
         .with_only_columns(
             Product.slug, Product.platform, source, func.count(), func.max(Offer.observed_at),
             func.min(Offer.observed_at), collect(Shop.token.distinct(), type_=JSON),
+            func.coalesce(func.sum(case((Offer.is_comparable.is_(True), 1), else_=0)), 0),
         )
         .group_by(Product.slug, Product.platform, source)
         .order_by(Product.slug)
@@ -404,13 +405,14 @@ def catalog_sitemap(db: Session = Depends(_catalog_db)) -> CatalogSitemap:
     products: dict[str, SitemapProduct] = {}
     oldest = None
     shop_tokens: set[str] = set()
-    for slug, brand, platform, count, latest, first, tokens in db.execute(rows):
+    for slug, brand, platform, count, latest, first, tokens, comparable_count in db.execute(rows):
         shop_tokens.update(tokens)
         oldest = min(oldest or first, first)
         if slug not in products:
             products[slug] = SitemapProduct(slug=slug, brand=brand, last_updated_at=latest)
         product = products[slug]
         product.last_updated_at = max(product.last_updated_at, latest)
+        product.comparable_offer_count += int(comparable_count or 0)
         group = source_platform_group(platform)
         if group not in SOURCE_PLATFORM_GROUP_LABELS or platform not in source_platform_filter_values(group):
             continue
