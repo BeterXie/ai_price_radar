@@ -23,7 +23,14 @@ export async function generateMetadata({
     title: "AI 来源店铺目录",
     description: `查看 ${BRAND.name} 收录的全部公开 AI 商品来源店铺，涵盖 16688、链动小铺、卡密小店与独立站点，直观对比各店报价数、现货库存与最近成功更新时间。`,
     alternates: { canonical },
-    robots: { index: Object.keys(params).length === 0, follow: true },
+    robots: {
+      index: Object.keys(params).length === 0,
+      follow: true,
+      googleBot: {
+        index: false,
+        follow: true,
+      },
+    },
     openGraph: {
       title: "AI 来源店铺目录",
       description: "查看公开 AI 商品店铺的报价数、库存和最近更新时间。",
@@ -43,8 +50,9 @@ export default async function ShopsPage({
   const pageHref = (targetPage: number) => {
     const params = new URLSearchParams();
     if (source_platform) params.set("source_platform", source_platform);
-    params.set("page", String(targetPage));
-    return `/shops?${params.toString()}`;
+    if (targetPage > 1) params.set("page", String(targetPage));
+    const query = params.toString();
+    return query ? `/shops?${query}` : "/shops";
   };
   const queryParams = new URLSearchParams({
     sort: "offer_count",

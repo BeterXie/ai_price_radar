@@ -26,5 +26,6 @@ export async function POST(request: Request) {
   revalidatePath("/tools");
   revalidatePath("/tools/skills");
   revalidatePath("/sitemap.xml");
+  revalidatePath("/sitemap-google.xml");
   return Response.json({ ok: true });
 }

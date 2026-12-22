@@ -22,7 +22,6 @@ export default function robots(): MetadataRoute.Robots {
         "/*?*updated_within_hours=",
         "/*?*q=",
         "/*?*source_platform=",
-        "/*?*page=",
       ],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,

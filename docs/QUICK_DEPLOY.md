@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.173 新增 Google 专用精简站点地图 `/sitemap-google.xml`（收录首页、产品/品牌/对比报价、中转站、AI 工具及下属页、资讯与文章、全部指南页及申请收录页，保留原 `/sitemap.xml` 不变以继续服务 Bing/百度/IndexNow），在 `/api/v1/catalog/sitemap` 增加 `comparable_offer_count` 以过滤无任何可比报价的商品页，对被排除的店铺、来源及功能页下发 Googlebot 专属 `noindex, follow`，并移除 `robots.txt` 中的 `/*?*page=` 以恢复分页内链发现同时完善各分页路由的 `noindex, follow` 与首页 canonical。无数据库迁移、采集或检测器改动。沿用 3.9.172 普通主站发布步骤，保留两份采集叠加配置、原有调度及广州采集版本，重建 `api`、`web` 和 `importer`，按文章手册重建文章缓存；上线后核验 `/sitemap-google.xml`、`/sitemap.xml`、`/robots.txt`、店铺/来源页 `googlebot` 元标签与分页 `noindex, follow`，并在 GSC 切换提交 `https://ai.pricememo.cn/sitemap-google.xml`。
+
 v3.9.172 升级主站与独立 H5 的交互动效（Bencho 弹簧曲线、分段滑块、复制洗色反馈、平滑手风琴、触发锚定弹层与优惠券边缘流光）及悬浮控件 Apple Liquid Glass 光学毛玻璃（严格限定于移动底部胶囊、浮层菜单、回到顶部、弹窗吸顶栏及鹈鹕画廊透明控制坞，配齐 `prefers-reduced-motion` 与 `prefers-reduced-transparency` 无障碍降级）。纯前端交互升级，无数据库迁移、采集或检测器改动。沿用 3.9.171 普通主站发布步骤，保留两份采集叠加配置、原有调度及广州采集版本，重建 `api`、`web` 和 `importer`，按文章手册重建文章缓存；验收桌面/移动/深浅色下的顶部单行公告栏、首页「更多分类」与搜索建议磨砂层、趋势图居中气泡、底部 5 列玻璃胶囊、登录弹窗滑块对比度、横屏折叠菜单宽度及中转站鹈鹕画廊浮坞。
 
 v3.9.171 将支付宝红包二维码放在主站店铺风险弹窗中央，桌面和手机默认可见。沿用 3.9.170 的普通主站发布步骤和已有运营设置，无数据库迁移。保留生产采集版本、原有调度及两份采集叠加配置。重建 api、web 和 importer，重建文章缓存，检查两端从报价页进入弹窗无需展开即可看到完整二维码，且仍能直接跳转或取消。

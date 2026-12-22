@@ -83,10 +83,11 @@ def test_sitemap_tracks_visibility_and_snapshot_without_loading_prices(monkeypat
         shop = Shop(token="store", name="Store", source_url="https://example.com", platform="kmdian")
         db.add_all([snapshot, product, shop])
         db.flush()
-        for key in ("public", "unapproved", "free", "expired", "hidden"):
+        for key in ("public", "non_comparable", "unapproved", "free", "expired", "hidden"):
             _offer(db, snapshot=snapshot, product=product, shop=shop, key=key)
         db.flush()
-        public, unapproved, free, expired, hidden = db.query(Offer).order_by(Offer.id).all()
+        public, non_comparable, unapproved, free, expired, hidden = db.query(Offer).order_by(Offer.id).all()
+        non_comparable.is_comparable = False
         unapproved.approved = False
         free.price = Decimal("0")
         expired.observed_at = now - timedelta(days=40)
@@ -96,7 +97,8 @@ def test_sitemap_tracks_visibility_and_snapshot_without_loading_prices(monkeypat
         statements = []
         event.listen(db.connection(), "before_cursor_execute", lambda _, __, sql, *args: statements.append(sql))
         first = catalog_sitemap(db)
-        assert first.items[0].sources["kmdian"].offer_count == 1
+        assert first.items[0].sources["kmdian"].offer_count == 2
+        assert first.items[0].comparable_offer_count == 1
         assert first.shop_tokens == ["store"]
         assert catalog_sitemap(db) == first
         assert len(statements) == 1 and "raw_products" not in statements[0]

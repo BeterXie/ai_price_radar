@@ -14,7 +14,14 @@ export const metadata: Metadata = {
   title: "来源平台",
   description: `浏览 ${BRAND.name} 已接入的公开 AI 商品来源平台目录，可从此处进入各平台详情页查看对应店铺列表、热门标准产品与最近采集的报价更新时间。`,
   alternates: { canonical: `${SITE_URL}/sources` },
-  robots: { index: true, follow: true },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: false,
+      follow: true,
+    },
+  },
 };
 
 export default async function SourcesPage() {

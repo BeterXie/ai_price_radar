@@ -20,7 +20,7 @@ export async function siteFetch<T>(path: string): Promise<T> {
   return response.json();
 }
 export const getSiteSettings = cache(() => siteFetch<SiteSettings>("/settings"));
-export const getArticles = (page = 1, pageSize = 24) => siteFetch<ArticlePage>(`/articles?page=${page}&page_size=${pageSize}`);
+export const getArticles = cache((page = 1, pageSize = 24) => siteFetch<ArticlePage>(`/articles?page=${page}&page_size=${pageSize}`));
 export const getArticle = cache(async (slug: string): Promise<Article | null> => {
   const response = await fetch(`${base}${siteApiPath(`/articles/${encodeURIComponent(slug)}`)}`, { cache: "no-store", signal: AbortSignal.timeout(6000) });
   if (response.status === 404) return null;

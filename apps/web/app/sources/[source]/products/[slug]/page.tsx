@@ -67,15 +67,21 @@ function getPageMeta(source: string, slug: string, productName: string) {
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ source: string; slug: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<Metadata> {
-  const { source, slug } = await params;
+  const [{ source, slug }, rawParams] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
+  ]);
   if (DISABLED_SOURCES.has(source)) notFound();
   const canonicalSlug = canonicalProductSlug(slug);
   const product = await getProduct(canonicalSlug, `source_platform=${encodeURIComponent(source)}`);
   const pageMeta = getPageMeta(source, canonicalSlug, product?.display_name ?? canonicalSlug);
   const canonical = `${SITE_URL}/sources/${encodeURIComponent(source)}/products/${encodeURIComponent(canonicalSlug)}`;
+  const hasParams = Object.keys(rawParams).length > 0;
   const hasOffers = isIndexableSourceProduct(product?.offer_count);
   const statsClause = product && product.offer_count > 0
     ? `当前收录 ${product.source_count} 家店铺共 ${product.offer_count} 条报价（有货 ${product.in_stock_count} 条），支持按交付方式、期限、质保与更新时间逐项核对。`
@@ -86,7 +92,14 @@ export async function generateMetadata({
     title: formatSeoTitle(pageMeta.title),
     description,
     alternates: { canonical },
-    robots: { index: hasOffers, follow: true },
+    robots: {
+      index: hasOffers && !hasParams,
+      follow: true,
+      googleBot: {
+        index: false,
+        follow: true,
+      },
+    },
     openGraph: {
       title: formatSeoTitleString(pageMeta.title),
       description,

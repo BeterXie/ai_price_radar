@@ -27,7 +27,9 @@ function loadShopPage(token: string, page: number) {
 
 export async function generateMetadata({ params, searchParams }: ShopPageProps): Promise<Metadata> {
   const { token } = await params;
-  const page = parsePage((await searchParams).page, SHOP_OFFER_PAGE_SIZE);
+  const rawPage = (await searchParams).page;
+  const page = parsePage(rawPage, SHOP_OFFER_PAGE_SIZE);
+  const hasPageParam = rawPage !== undefined;
   const shop = await loadShopPage(token, page);
 
   if (!shop) {
@@ -37,8 +39,7 @@ export async function generateMetadata({ params, searchParams }: ShopPageProps):
     };
   }
 
-  const baseCanonical = `${SITE_URL}/shops/${encodeURIComponent(shop.token)}`;
-  const canonical = page > 1 ? `${baseCanonical}?page=${page}` : baseCanonical;
+  const canonical = `${SITE_URL}/shops/${encodeURIComponent(shop.token)}`;
   const maxFeaturedProducts = 3;
   const featuredProducts = shop.products.slice(0, maxFeaturedProducts).map((item) => item.display_name).join("、");
   const productSuffix = shop.products.length > maxFeaturedProducts ? " 等" : "";
@@ -53,8 +54,12 @@ export async function generateMetadata({ params, searchParams }: ShopPageProps):
     description,
     alternates: { canonical },
     robots: {
-      index: shop.offer_count > 0,
+      index: shop.offer_count > 0 && !hasPageParam && page === 1,
       follow: true,
+      googleBot: {
+        index: false,
+        follow: true,
+      },
     },
     openGraph: {
       title: formatSeoTitleString(rawTitle),

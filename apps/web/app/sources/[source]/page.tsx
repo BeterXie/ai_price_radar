@@ -56,7 +56,14 @@ export async function generateMetadata({
     title: formatSeoTitle(meta.title),
     description,
     alternates: { canonical },
-    robots: { index: Object.keys(rawParams).length === 0, follow: true },
+    robots: {
+      index: Object.keys(rawParams).length === 0,
+      follow: true,
+      googleBot: {
+        index: false,
+        follow: true,
+      },
+    },
     openGraph: {
       title: formatSeoTitleString(meta.title),
       description,
@@ -89,7 +96,8 @@ export default async function SourcePage({
 
   const pageMeta = getMeta_for(source);
   const canonical = `${SITE_URL}/sources/${encodeURIComponent(source)}`;
-  const pageHref = (targetPage: number) => `/sources/${encodeURIComponent(source)}?page=${targetPage}`;
+  const basePath = `/sources/${encodeURIComponent(source)}`;
+  const pageHref = (targetPage: number) => (targetPage > 1 ? `${basePath}?page=${targetPage}` : basePath);
   const shopQuery = new URLSearchParams({
     source_platform: source,
     sort: "offer_count",

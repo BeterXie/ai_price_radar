@@ -404,6 +404,7 @@ class SitemapProduct(BaseModel):
     slug: str
     brand: str
     last_updated_at: datetime
+    comparable_offer_count: int = 0
     sources: dict[str, SitemapSource] = Field(default_factory=dict)
 
 
