@@ -65,16 +65,23 @@ test("history panel renders a stable loading strip labelled with the probe model
   assert.match(html, /正在加载/);
 });
 
-test("station card does not load history before details are opened", () => {
+test("station card does not load history or model catalog before details are opened", () => {
   const station = {
     id: 1, name: "Relay", url: "https://relay.example.com", updated_at: null, price_note: "按量", billing_note: "",
     supported_models: [], tags: [], groups: [], description: "", tagline: "",
-    model_catalog: { status: "not_checked", models: [], group_catalog: { status: "not_checked", groups: [] } },
+    model_catalog: {
+      status: "ok",
+      checked_at: "2026-12-09T00:00:00Z",
+      synced_at: "2026-12-09T00:00:00Z",
+      models: [{ id: "gpt-test", name: "GPT Test", description: "", provider: "openai", capabilities: [] }],
+      group_catalog: { status: "not_checked", groups: [] },
+    },
     health: { status: "healthy", probe_model: "gpt-test", probe_protocol: "openai", checked_at: null, recent_samples: [] },
   };
   for (const view of ["card", "list"]) {
     const html = renderToStaticMarkup(createElement(RelayStationCard, { station, view, initialNow: 0 }));
     assert.match(html, /relay-description/);
     assert.doesNotMatch(html, /relay-30d/);
+    assert.doesNotMatch(html, /密钥可见模型目录/);
   }
 });

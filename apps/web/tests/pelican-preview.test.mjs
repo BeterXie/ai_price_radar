@@ -155,3 +155,121 @@ test("readPelicanSizeMessage validates source window, channel, and bounded dimen
   assert.equal(readPelicanSizeMessage({ source: fakeWindow, data: { type: "pelican-preview:size", channel: "wrong", width: 800, height: 600 } }, fakeWindow, "ch1"), null);
   assert.equal(readPelicanSizeMessage({ source: fakeWindow, data: { type: "pelican-preview:size", channel: "ch1", width: 99999, height: 600 } }, fakeWindow, "ch1"), null);
 });
+
+test("pauseWhenIdle injects pause stylesheet, settles before pausing CSS/SMIL/rAF, and resumes on hover play message", () => {
+  const { srcdoc } = createPelicanPreviewDocument("<svg viewBox='0 0 300 200'><rect/></svg>", "pelican-idle", { pauseWhenIdle: true });
+  assert.match(srcdoc, /data-pelican-pause-style/);
+  assert.match(srcdoc, /data-pelican-paused="true"/);
+
+  const timers = new Map();
+  let nextTimer = 0;
+  let messageListener = null;
+  let svgPaused = false;
+  const attrs = new Map();
+  const rafCalls = new Map();
+  let nativeRafId = 0;
+  const style = {
+    length: 0,
+    getPropertyValue(key) { return this[key] || ""; },
+    setProperty(key, value) { this[key] = value; },
+    getPropertyPriority(key) { return this[key] ? "important" : ""; },
+    removeProperty(key) { delete this[key]; },
+  };
+  const root = {
+    style,
+    setAttribute(key, value) { attrs.set(key, value); },
+    removeAttribute(key) { attrs.delete(key); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 300, bottom: 200 }),
+  };
+  const body = {
+    scrollWidth: 300,
+    scrollHeight: 200,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 300, bottom: 200 }),
+  };
+  const parentWin = { postMessage() {} };
+  const target = {
+    parent: parentWin,
+    scrollX: 0,
+    scrollY: 0,
+    document: {
+      readyState: "complete",
+      documentElement: root,
+      body,
+      styleSheets: [],
+      addEventListener() {},
+      removeEventListener() {},
+      querySelectorAll(selector) {
+        if (selector !== "svg") return [];
+        return [{
+          pauseAnimations() { svgPaused = true; },
+          unpauseAnimations() { svgPaused = false; },
+        }];
+      },
+    },
+    getComputedStyle: () => style,
+    addEventListener(type, fn) { if (type === "message") messageListener = fn; },
+    removeEventListener(type, fn) { if (type === "message" && messageListener === fn) messageListener = null; },
+    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    requestAnimationFrame(cb) { const id = ++nativeRafId; rafCalls.set(id, cb); return id; },
+    cancelAnimationFrame(id) { rafCalls.delete(id); },
+  };
+
+  const stop = installPelicanMeasurement(target, "idle-ch", { width: 300, height: 200 }, 8192, true);
+
+  // Before settle timer fires, animations run normally and early playing:false does not cut off initial draw.
+  assert.equal(attrs.get("data-pelican-paused"), undefined);
+  assert.equal(svgPaused, false);
+  messageListener({ source: parentWin, data: { type: "pelican-preview:play", channel: "idle-ch", playing: false } });
+  assert.equal(attrs.get("data-pelican-paused"), undefined);
+
+  let tickCount = 0;
+  target.requestAnimationFrame(() => { tickCount += 1; });
+  assert.equal(rafCalls.size, 1);
+  for (const cb of [...rafCalls.values()]) cb(0);
+  rafCalls.clear();
+  assert.equal(tickCount, 1);
+
+  // Run all scheduled timers including the 520ms auto-pause settle timer.
+  for (const [id, entry] of [...timers]) {
+    timers.delete(id);
+    entry.callback();
+  }
+  assert.equal(attrs.get("data-pelican-paused"), "true");
+  assert.equal(svgPaused, true);
+
+  // While paused, repeated rAF registrations are bounded to MAX_PAUSED_RAFS (8) instead of growing unbounded.
+  const firedLabels = [];
+  let cancelAfterResumeId = 0;
+  for (let i = 0; i < 20; i++) {
+    const id = target.requestAnimationFrame(() => { firedLabels.push(i); });
+    if (i === 18) cancelAfterResumeId = id;
+  }
+  assert.equal(rafCalls.size, 0);
+
+  // Wrong channel or source is ignored.
+  messageListener({ source: {}, data: { type: "pelican-preview:play", channel: "idle-ch", playing: true } });
+  messageListener({ source: parentWin, data: { type: "pelican-preview:play", channel: "wrong", playing: true } });
+  assert.equal(attrs.get("data-pelican-paused"), "true");
+
+  // Hover play message resumes CSS, SMIL, and only the bounded latest 8 rAF callbacks.
+  messageListener({ source: parentWin, data: { type: "pelican-preview:play", channel: "idle-ch", playing: true } });
+  assert.equal(attrs.get("data-pelican-paused"), undefined);
+  assert.equal(svgPaused, false);
+  assert.equal(rafCalls.size, 8);
+
+  // Cancelling a virtual rAF ID after resume (before the native frame executes) cancels the mapped native rAF.
+  target.cancelAnimationFrame(cancelAfterResumeId);
+  assert.equal(rafCalls.size, 7);
+  for (const cb of [...rafCalls.values()]) cb(16);
+  rafCalls.clear();
+  assert.deepEqual(firedLabels, [12, 13, 14, 15, 16, 17, 19]);
+
+  // Leaving hover pauses again immediately after initial settle.
+  messageListener({ source: parentWin, data: { type: "pelican-preview:play", channel: "idle-ch", playing: false } });
+  assert.equal(attrs.get("data-pelican-paused"), "true");
+  assert.equal(svgPaused, true);
+
+  stop();
+  assert.equal(messageListener, null);
+});

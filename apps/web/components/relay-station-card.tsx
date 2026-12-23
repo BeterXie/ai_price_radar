@@ -105,7 +105,7 @@ export function RelayStationCard({ station, view = "card", initialNow }: { stati
             <p>分组倍率为站内计费系数，最终费用以官网为准。{group.source === "公开价格接口" || group.source === "模型广场" ? "公开分组不代表当前密钥均可使用。" : ""}探活数据来自已配置密钥，切换分组仅查看资料。</p>
             {group.source !== "站方填写" && automatic?.synced_at ? <p>分组同步于 <time dateTime={automatic.synced_at} title={exactTime(automatic.synced_at)}>{relativeTime(automatic.synced_at, now)}</time></p> : null}
           </div> : null}
-          <RelayModelCatalog key={group?.id || "all"} catalog={station.model_catalog} group={group} now={now} />
+          {detailsOpened ? <RelayModelCatalog key={group?.id || "all"} catalog={station.model_catalog} group={group} now={now} /> : null}
           {station.tagline ? <p className="relay-card-desc">{station.tagline}</p> : null}
           {station.tags.length > 0 ? <p className="relay-card-desc">特性：{station.tags.join("、")}</p> : null}
           {station.description ? <p className="relay-card-desc">{station.description}</p> : null}

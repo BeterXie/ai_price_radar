@@ -16,8 +16,14 @@ from app.models import RelayPelicanResult, RelayStation, SystemSetting
 from app.security import require_admin
 from app.services.relay_monitor import configure_relay, relay_health
 from app.services.relay_pelican import (
+    PELICAN_CONCURRENCY,
     PELICAN_INTERVAL,
     PELICAN_MAX_KEEP_PER_STATION,
+    PELICAN_MAX_STREAM_BYTES,
+    PELICAN_MAX_TASK_SECONDS,
+    PELICAN_REQUEST_TIMEOUT,
+    PelicanMeasurement,
+    _measure_pelican,
     claim_pelican_probe,
     probe_pelican_relay,
     run_due_pelican_probes,
@@ -347,3 +353,90 @@ def test_run_due_pelican_probes_honors_stop_event(pelican_api, monkeypatch):
     stop.set()
     run_due_pelican_probes(factory, stop_event=stop)
     assert called == []
+
+
+def test_pelican_default_client_uses_extended_stream_limits(pelican_api, monkeypatch):
+    _, factory = pelican_api
+    captured = {}
+
+    class RecordingClient(FakeStreamClient):
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            super().__init__(
+                chunks=[
+                    b"data: " + json.dumps({"choices": [{"delta": {"content": SAMPLE_HTML}}]}).encode() + b"\n\n",
+                    b"data: [DONE]\n\n",
+                ]
+            )
+
+    monkeypatch.setattr("price_radar_http.PinnedHTTPSClient", RecordingClient)
+    with factory() as db:
+        station = _make_station(db, model="gpt-6.3-astra")
+        measured = _measure_pelican(station, KEY)
+
+    assert measured.status == "healthy"
+    assert measured.response_html == SAMPLE_HTML
+    assert captured["max_task_seconds"] == PELICAN_MAX_TASK_SECONDS == 480
+    assert captured["request_timeout"] == PELICAN_REQUEST_TIMEOUT == 120
+    assert captured["max_response_bytes"] == PELICAN_MAX_STREAM_BYTES == 8 * 1024 * 1024
+    assert captured["max_task_bytes"] == PELICAN_MAX_STREAM_BYTES == 8 * 1024 * 1024
+    assert PELICAN_CONCURRENCY == 4
+
+
+def test_run_due_pelican_probes_runs_concurrently_and_isolates_failures(pelican_api, monkeypatch):
+    import threading
+
+    _, factory = pelican_api
+    with factory() as db:
+        s1 = _make_station(db, name="Parallel-1")
+        s2 = _make_station(db, name="Parallel-2")
+        s3 = _make_station(db, name="Parallel-3")
+        s1_id, s2_id, s3_id = s1.id, s2.id, s3.id
+
+    barrier = threading.Barrier(2, timeout=5)
+    lock = threading.Lock()
+    entered = []
+
+    def fake_measure(station, key, *, client=None):
+        with lock:
+            entered.append(station.id)
+            should_wait = len(entered) <= 2
+        if should_wait:
+            # Both workers must arrive concurrently; serial execution would time out.
+            barrier.wait()
+        if station.id == s2_id:
+            raise OSError("simulated unexpected worker failure")
+        return PelicanMeasurement("healthy", 420, 200, 90, SAMPLE_HTML, None)
+
+    monkeypatch.setattr("app.services.relay_pelican._measure_pelican", fake_measure)
+    run_due_pelican_probes(factory, max_workers=2)
+
+    with factory() as db:
+        rows = list(db.scalars(select(RelayPelicanResult).order_by(RelayPelicanResult.station_id)))
+        assert [r.station_id for r in rows] == [s1_id, s3_id]
+        assert all(r.status == "healthy" and r.response_html == SAMPLE_HTML for r in rows)
+
+
+def test_run_due_pelican_probes_parallel_honors_stop_event(pelican_api, monkeypatch):
+    import threading
+
+    _, factory = pelican_api
+    with factory() as db:
+        for i in range(4):
+            _make_station(db, name=f"Stop-{i}")
+
+    stop = threading.Event()
+    started = []
+    lock = threading.Lock()
+
+    def fake_measure(station, key, *, client=None):
+        with lock:
+            started.append(station.id)
+        stop.set()
+        return PelicanMeasurement("healthy", 100, 200, 50, SAMPLE_HTML, None)
+
+    monkeypatch.setattr("app.services.relay_pelican._measure_pelican", fake_measure)
+    run_due_pelican_probes(factory, stop_event=stop, max_workers=2)
+
+    # At most the initial batch of 2 workers could start before stop_event halted remaining claims.
+    assert 1 <= len(started) <= 2

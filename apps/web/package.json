@@ -1,6 +1,6 @@
 {
   "name": "ai-price-radar-web",
-  "version": "3.9.173",
+  "version": "3.9.174",
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",

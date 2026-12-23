@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import threading
@@ -32,7 +33,10 @@ PELICAN_MANUAL_COOLDOWN = timedelta(seconds=60)
 PELICAN_MAX_KEEP_PER_STATION = 12
 PELICAN_MAX_FAILURES_KEEP = 4
 PELICAN_RETENTION = timedelta(days=7)
-PELICAN_MAX_STREAM_BYTES = 4 * 1024 * 1024
+PELICAN_MAX_STREAM_BYTES = 8 * 1024 * 1024
+PELICAN_MAX_TASK_SECONDS = 480
+PELICAN_REQUEST_TIMEOUT = 120
+PELICAN_CONCURRENCY = 4
 
 
 @dataclass(frozen=True)
@@ -112,8 +116,8 @@ def _measure_pelican(station: RelayStation | PelicanTarget, key: str, *, client=
             client = client or PinnedHTTPSClient(
                 max_response_bytes=PELICAN_MAX_STREAM_BYTES,
                 max_task_bytes=PELICAN_MAX_STREAM_BYTES,
-                max_task_seconds=180,
-                request_timeout=90,
+                max_task_seconds=PELICAN_MAX_TASK_SECONDS,
+                request_timeout=PELICAN_REQUEST_TIMEOUT,
             )
             stream = ProbeStream(station.probe_protocol, time.monotonic(), max_answer_chars=PELICAN_MAX_HTML_BYTES)
             response = client.post_json(url, payload, headers=headers, accept="text/event-stream", on_chunk=stream.feed)
@@ -380,18 +384,25 @@ def get_visible_pelican_artwork(db: Session, station: RelayStation, artwork_id: 
     return db.get(RelayPelicanResult, artwork_id)
 
 
-def run_due_pelican_probes(session_factory, stop_event: threading.Event | None = None) -> None:
+def run_due_pelican_probes(
+    session_factory,
+    stop_event: threading.Event | None = None,
+    *,
+    max_workers: int | None = None,
+) -> None:
+    if stop_event is not None and stop_event.is_set():
+        return
     now = datetime.now(timezone.utc)
     with session_factory() as db:
+        dialect = db.bind.dialect.name if db.bind is not None else ""
         ids = list(db.scalars(select(RelayStation.id).where(
             RelayStation.is_enabled.is_(True),
             RelayStation.review_status == "approved",
             RelayStation.monitor_enabled.is_(True),
             or_(RelayStation.next_pelican_at.is_(None), RelayStation.next_pelican_at <= now),
         ).order_by(nulls_first(RelayStation.next_pelican_at.asc()), RelayStation.id.asc()).limit(100)))
-    for station_id in ids:
-        if stop_event is not None and stop_event.is_set():
-            return
+
+    def _run_station(station_id: int) -> None:
         try:
             with session_factory() as db:
                 target = claim_pelican_probe(db, station_id)
@@ -400,6 +411,40 @@ def run_due_pelican_probes(session_factory, stop_event: threading.Event | None =
         except Exception as exc:
             # Isolate per-station failures and never log upstream bodies or credentials.
             logger.error("Relay Pelican probe failed for station_id=%s (%s)", station_id, type(exc).__name__)
+
+    if len(ids) <= 1:
+        workers = 1
+    elif max_workers is not None:
+        workers = max(1, min(max_workers, len(ids)))
+    elif dialect == "sqlite":
+        workers = 1
+    else:
+        workers = min(PELICAN_CONCURRENCY, len(ids))
+
+    if workers <= 1:
+        for station_id in ids:
+            if stop_event is not None and stop_event.is_set():
+                return
+            _run_station(station_id)
+    else:
+        pending = iter(ids)
+        pending_lock = threading.Lock()
+
+        def _worker() -> None:
+            while True:
+                if stop_event is not None and stop_event.is_set():
+                    return
+                with pending_lock:
+                    station_id = next(pending, None)
+                if station_id is None:
+                    return
+                _run_station(station_id)
+
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="relay-pelican") as pool:
+            futures = [pool.submit(_worker) for _ in range(workers)]
+            for future in futures:
+                future.result()
+
     if stop_event is not None and stop_event.is_set():
         return
     with session_factory() as db:

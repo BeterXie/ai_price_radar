@@ -119,7 +119,7 @@ function scheduleReleaseIfUnused(key: string) {
 }
 
 function useArtworkBody(stationId: number, artworkId: number | null, enabled: boolean): BodyState | undefined {
-  const key = artworkId !== null ? `${stationId}:${artworkId}` : "";
+  const key = enabled && artworkId !== null ? `${stationId}:${artworkId}` : "";
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
@@ -192,6 +192,127 @@ const errorLabels: Record<string, string> = {
   connection_error: "连接失败",
 };
 
+// Shared viewport observer + scroll-idle staggered mount scheduler:
+// - 1 IntersectionObserver for all 300+ thumbnail cards instead of 1 per card
+// - Vertical-only buffer ("320px 0px") prevents mounting off-screen horizontal strip cards
+// - Defers iframe mounting while actively scrolling and drains at most 2 per frame when idle
+const SCROLL_IDLE_MS = 140;
+const MOUNTS_PER_FRAME = 2;
+const thumbCallbacks = new WeakMap<Element, (intersecting: boolean) => void>();
+let sharedThumbObserver: IntersectionObserver | null = null;
+let observedThumbCount = 0;
+
+let pageScrolling = false;
+let scrollIdleTimer: ReturnType<typeof setTimeout> | undefined;
+const scrollIdleListeners = new Set<() => void>();
+const pendingMounts = new Set<() => void>();
+let mountDrainRaf = 0;
+
+function drainPendingMounts() {
+  mountDrainRaf = 0;
+  if (pageScrolling || pendingMounts.size === 0) return;
+  let mounted = 0;
+  for (const task of pendingMounts) {
+    pendingMounts.delete(task);
+    task();
+    mounted += 1;
+    if (mounted >= MOUNTS_PER_FRAME) break;
+  }
+  if (pendingMounts.size > 0 && typeof requestAnimationFrame !== "undefined") {
+    mountDrainRaf = requestAnimationFrame(drainPendingMounts);
+  }
+}
+
+function scheduleDrainMounts() {
+  if (pageScrolling || pendingMounts.size === 0 || mountDrainRaf) return;
+  if (typeof requestAnimationFrame !== "undefined") {
+    mountDrainRaf = requestAnimationFrame(drainPendingMounts);
+  } else {
+    drainPendingMounts();
+  }
+}
+
+function onPageScroll() {
+  pageScrolling = true;
+  if (mountDrainRaf && typeof cancelAnimationFrame !== "undefined") {
+    cancelAnimationFrame(mountDrainRaf);
+    mountDrainRaf = 0;
+  }
+  clearTimeout(scrollIdleTimer);
+  scrollIdleTimer = setTimeout(() => {
+    pageScrolling = false;
+    for (const notifyIdle of Array.from(scrollIdleListeners)) notifyIdle();
+    scheduleDrainMounts();
+  }, SCROLL_IDLE_MS);
+}
+
+function observeThumbElement(el: Element, cb: (intersecting: boolean) => void): () => void {
+  if (typeof IntersectionObserver === "undefined") {
+    cb(true);
+    return () => {};
+  }
+  if (!sharedThumbObserver) {
+    sharedThumbObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          thumbCallbacks.get(entry.target)?.(entry.isIntersecting);
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+  }
+  if (observedThumbCount === 0 && typeof window !== "undefined") {
+    // Capture phase intercepts both window vertical scroll and horizontal .relay-pelican-strip scroll.
+    window.addEventListener("scroll", onPageScroll, { passive: true, capture: true });
+  }
+  thumbCallbacks.set(el, cb);
+  sharedThumbObserver.observe(el);
+  observedThumbCount += 1;
+  return () => {
+    thumbCallbacks.delete(el);
+    sharedThumbObserver?.unobserve(el);
+    observedThumbCount = Math.max(0, observedThumbCount - 1);
+    if (observedThumbCount === 0) {
+      sharedThumbObserver?.disconnect();
+      sharedThumbObserver = null;
+      if (typeof window !== "undefined") {
+        window.removeEventListener("scroll", onPageScroll, { capture: true });
+      }
+      clearTimeout(scrollIdleTimer);
+      scrollIdleTimer = undefined;
+      pageScrolling = false;
+      scrollIdleListeners.clear();
+      if (mountDrainRaf && typeof cancelAnimationFrame !== "undefined") {
+        cancelAnimationFrame(mountDrainRaf);
+        mountDrainRaf = 0;
+      }
+    }
+  };
+}
+
+function subscribeScrollIdle(onIdle: () => void): () => void {
+  if (!pageScrolling) {
+    onIdle();
+    return () => {};
+  }
+  scrollIdleListeners.add(onIdle);
+  return () => {
+    scrollIdleListeners.delete(onIdle);
+  };
+}
+
+function subscribeScrollMount(task: () => void): () => void {
+  if (typeof window === "undefined") {
+    task();
+    return () => {};
+  }
+  pendingMounts.add(task);
+  scheduleDrainMounts();
+  return () => {
+    pendingMounts.delete(task);
+  };
+}
+
 function PelicanThumbCard({
   stationId,
   stationName,
@@ -206,45 +327,61 @@ function PelicanThumbCard({
   onOpen: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(false);
+  const [inRange, setInRange] = useState(false);
+  const [fetchReady, setFetchReady] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      setVisible(true);
-      return;
-    }
-    let dwell: ReturnType<typeof setTimeout> | undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        clearTimeout(dwell);
-        const intersecting = Boolean(entries[entries.length - 1]?.isIntersecting);
-        if (intersecting) {
-          dwell = setTimeout(() => setVisible(true), 120);
-        } else {
-          setVisible(false);
-        }
-      },
-      { rootMargin: "200px" },
-    );
-    observer.observe(el);
-    return () => {
-      clearTimeout(dwell);
-      observer.disconnect();
-    };
+    if (!el) return;
+    return observeThumbElement(el, (intersecting) => {
+      setInRange(intersecting);
+      if (!intersecting) {
+        setFetchReady(false);
+        setMounted(false);
+        setHovered(false);
+        setFocused(false);
+      }
+    });
   }, []);
 
-  const body = useArtworkBody(stationId, item.id, visible);
+  useEffect(() => {
+    if (!inRange || fetchReady) return;
+    return subscribeScrollIdle(() => setFetchReady(true));
+  }, [inRange, fetchReady]);
+
+  const fetchEnabled = inRange && fetchReady;
+  const body = useArtworkBody(stationId, item.id, fetchEnabled);
+  const bodyReady = body?.status === "ready";
+
+  useEffect(() => {
+    if (!inRange || !bodyReady) {
+      setMounted(false);
+      return;
+    }
+    if (mounted) return;
+    return subscribeScrollMount(() => setMounted(true));
+  }, [inRange, bodyReady, mounted]);
+
   const label = `${stationName} · ${item.probe_model || "鹈鹕测智"}`;
 
   return (
-    <div ref={ref} className="relay-pelican-card">
+    <div
+      ref={ref}
+      className="relay-pelican-card"
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
       <div className="relay-pelican-stage">
-        {visible && body?.status === "ready" ? (
-          <PelicanArtworkPreview html={body.rawHtml} title={label} interactive={false} />
+        {mounted && bodyReady ? (
+          <PelicanArtworkPreview html={body.rawHtml} title={label} interactive={false} playing={hovered || focused} />
         ) : (
           <div className="relay-pelican-placeholder">
-            {!visible || !body || body.status === "loading" ? "加载作品…" : body.status === "invalid" ? "无有效 HTML" : "加载失败"}
+            {!fetchEnabled || !body || body.status === "loading" || (bodyReady && !mounted) ? "加载作品…" : body.status === "invalid" ? "无有效 HTML" : "加载失败"}
           </div>
         )}
         <span className="relay-pelican-zoom-hint" aria-hidden="true">
@@ -319,16 +456,25 @@ export function RelayPelicanGallery({
       setEdges(prev => prev.fadeLeft === next.fadeLeft && prev.fadeRight === next.fadeRight
         && prev.first === first && prev.columns === columns ? prev : { ...next, first, columns });
     };
+    let scrollRaf = 0;
+    const onStripScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        update();
+      });
+    };
     update();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
     observer?.observe(strip);
     if (strip.firstElementChild) observer?.observe(strip.firstElementChild);
-    strip.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    strip.addEventListener("scroll", onStripScroll, { passive: true });
+    if (!observer) window.addEventListener("resize", update);
     return () => {
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       observer?.disconnect();
-      strip.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      strip.removeEventListener("scroll", onStripScroll);
+      if (!observer) window.removeEventListener("resize", update);
     };
   }, [artworks.length, artworks[0]?.id]);
 

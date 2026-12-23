@@ -8,6 +8,27 @@ export type PelicanPreviewMode = "fit" | "actual";
 
 const DEFAULT_VIEWPORT: PelicanArtworkSize = { width: 1024, height: 768 };
 const MAX_DIMENSION = 8192;
+const MAX_PREPARED_CACHE = 64;
+
+const preparedCache = new Map<string, { extractedHtml: string; viewport: PelicanArtworkSize }>();
+
+function getPreparedBase(rawHtml: string): { extractedHtml: string; viewport: PelicanArtworkSize } | null {
+  const cached = preparedCache.get(rawHtml);
+  if (cached) {
+    preparedCache.delete(rawHtml);
+    preparedCache.set(rawHtml, cached);
+    return cached;
+  }
+  const extractedHtml = extractPelicanHtml(rawHtml);
+  if (!extractedHtml) return null;
+  const entry = { extractedHtml, viewport: getPelicanViewport(extractedHtml) };
+  preparedCache.set(rawHtml, entry);
+  if (preparedCache.size > MAX_PREPARED_CACHE) {
+    const oldest = preparedCache.keys().next().value;
+    if (oldest !== undefined) preparedCache.delete(oldest);
+  }
+  return entry;
+}
 
 function validDimension(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= MAX_DIMENSION;
@@ -74,7 +95,13 @@ export function readPelicanSizeMessage(event: MessageEvent, source: Window | nul
 }
 
 // Serialized into srcdoc: must remain completely self-contained.
-export function installPelicanMeasurement(target: Window & typeof globalThis, channel: string, viewport: PelicanArtworkSize, limit: number) {
+export function installPelicanMeasurement(
+  target: Window & typeof globalThis,
+  channel: string,
+  viewport: PelicanArtworkSize,
+  limit: number,
+  pauseWhenIdle = false,
+) {
   const doc = target.document;
   let disposed = false;
   let timer = 0;
@@ -89,6 +116,80 @@ export function installPelicanMeasurement(target: Window & typeof globalThis, ch
   const observed = new WeakSet<Element>();
   const MAX_MEASURES = 24;
   const MAX_ELEMENTS = 2000;
+  const MAX_PAUSED_RAFS = 8;
+  let paused = false;
+  let initialSettled = false;
+  let externalPlaying: boolean | null = null;
+  const nativeRaf = typeof target.requestAnimationFrame === "function" ? target.requestAnimationFrame.bind(target) : null;
+  const nativeCancelRaf = typeof target.cancelAnimationFrame === "function" ? target.cancelAnimationFrame.bind(target) : null;
+  const pendingRafs = new Map<number, FrameRequestCallback>();
+  const resumedRafIds = new Map<number, number>();
+  let nextPausedRafId = 1_000_000;
+
+  function setPaused(nextPaused: boolean) {
+    if (disposed || paused === nextPaused) return;
+    paused = nextPaused;
+    const root = doc.documentElement;
+    if (root) {
+      if (paused && typeof root.setAttribute === "function") root.setAttribute("data-pelican-paused", "true");
+      else if (!paused && typeof root.removeAttribute === "function") root.removeAttribute("data-pelican-paused");
+    }
+    if (typeof doc.querySelectorAll === "function") {
+      try {
+        for (const svg of Array.from(doc.querySelectorAll("svg"))) {
+          const anim = svg as SVGSVGElement;
+          if (paused) anim.pauseAnimations?.();
+          else anim.unpauseAnimations?.();
+        }
+      } catch { /* ignore SVG SMIL errors */ }
+    }
+    if (!paused && nativeRaf && pendingRafs.size > 0) {
+      const entries = Array.from(pendingRafs.entries());
+      pendingRafs.clear();
+      for (const [virtualId, callback] of entries) {
+        const nativeId = nativeRaf((timestamp) => {
+          resumedRafIds.delete(virtualId);
+          callback(timestamp);
+        });
+        resumedRafIds.set(virtualId, nativeId);
+      }
+    }
+  }
+
+  if (pauseWhenIdle && nativeRaf) {
+    target.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      if (disposed) return 0;
+      if (!paused) return nativeRaf(callback);
+      if (pendingRafs.size >= MAX_PAUSED_RAFS) {
+        const oldest = pendingRafs.keys().next().value;
+        if (oldest !== undefined) pendingRafs.delete(oldest);
+      }
+      const id = ++nextPausedRafId;
+      pendingRafs.set(id, callback);
+      return id;
+    }) as typeof target.requestAnimationFrame;
+    if (nativeCancelRaf) {
+      target.cancelAnimationFrame = ((id: number) => {
+        if (pendingRafs.delete(id)) return;
+        const mapped = resumedRafIds.get(id);
+        if (mapped !== undefined) {
+          resumedRafIds.delete(id);
+          nativeCancelRaf(mapped);
+          return;
+        }
+        nativeCancelRaf(id);
+      }) as typeof target.cancelAnimationFrame;
+    }
+  }
+
+  function onControlMessage(event: MessageEvent) {
+    if (disposed || event.source !== target.parent || !event.data || typeof event.data !== "object") return;
+    const data = event.data as Record<string, unknown>;
+    if (data.type !== "pelican-preview:play" || data.channel !== channel || typeof data.playing !== "boolean") return;
+    externalPlaying = data.playing;
+    if (data.playing) setPaused(false);
+    else if (initialSettled) setPaused(true);
+  }
 
   function pinDeclaration(style: CSSStyleDeclaration) {
     for (let i = 0; i < style.length; i++) {
@@ -242,35 +343,54 @@ export function installPelicanMeasurement(target: Window & typeof globalThis, ch
     doc.addEventListener("load", schedule, true);
     doc.fonts?.ready.then(schedule).catch(() => {});
     measure();
-    for (const delay of [100, 500, 1500]) timers.push(target.setTimeout(schedule, delay));
+    const delays = pauseWhenIdle ? [100, 420] : [100, 500, 1500];
+    for (const delay of delays) timers.push(target.setTimeout(schedule, delay));
+    if (pauseWhenIdle) {
+      timers.push(target.setTimeout(() => {
+        initialSettled = true;
+        if (!disposed && externalPlaying !== true) setPaused(true);
+      }, 520));
+    }
   }
 
   function stop() {
     disposed = true;
     target.clearTimeout(timer);
     timers.forEach((id) => target.clearTimeout(id));
+    pendingRafs.clear();
+    resumedRafIds.clear();
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
     doc.removeEventListener("load", schedule, true);
     doc.removeEventListener("DOMContentLoaded", start);
+    if (pauseWhenIdle) target.removeEventListener("message", onControlMessage);
     target.removeEventListener("pagehide", stop);
   }
 
+  if (pauseWhenIdle) target.addEventListener("message", onControlMessage);
   target.addEventListener("pagehide", stop, { once: true });
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start, { once: true });
   else start();
   return stop;
 }
 
-export function createPelicanPreviewDocument(rawHtml: string, channel: string): { srcdoc: string; viewport: PelicanArtworkSize } {
-  const extractedHtml = extractPelicanHtml(rawHtml);
-  if (!extractedHtml) return { srcdoc: "", viewport: { ...DEFAULT_VIEWPORT } };
-  const viewport = getPelicanViewport(extractedHtml);
+const PAUSE_STYLE = `<style data-pelican-pause-style>html[data-pelican-paused="true"] *,html[data-pelican-paused="true"] *::before,html[data-pelican-paused="true"] *::after{animation-play-state:paused!important;transition:none!important}</style>`;
+
+export function createPelicanPreviewDocument(
+  rawHtml: string,
+  channel: string,
+  options?: { pauseWhenIdle?: boolean },
+): { srcdoc: string; viewport: PelicanArtworkSize } {
+  const base = getPreparedBase(rawHtml);
+  if (!base) return { srcdoc: "", viewport: { ...DEFAULT_VIEWPORT } };
+  const { extractedHtml, viewport } = base;
+  const pauseWhenIdle = Boolean(options?.pauseWhenIdle);
   const safeChannel = channel.replace(/[^a-zA-Z0-9_-]/g, "");
-  const script = `<script data-pelican-preview="${safeChannel}">(${installPelicanMeasurement.toString()})(window,${JSON.stringify(safeChannel)},${JSON.stringify(viewport)},${MAX_DIMENSION});<\/script>`;
+  const pauseTag = pauseWhenIdle ? PAUSE_STYLE : "";
+  const script = `<script data-pelican-preview="${safeChannel}">(${installPelicanMeasurement.toString()})(window,${JSON.stringify(safeChannel)},${JSON.stringify(viewport)},${MAX_DIMENSION},${pauseWhenIdle ? "true" : "false"});<\/script>`;
   const endOfCsp = extractedHtml.indexOf(">", extractedHtml.indexOf("<meta")) + 1;
   return {
-    srcdoc: extractedHtml.slice(0, endOfCsp) + script + extractedHtml.slice(endOfCsp),
+    srcdoc: extractedHtml.slice(0, endOfCsp) + pauseTag + script + extractedHtml.slice(endOfCsp),
     viewport,
   };
 }
