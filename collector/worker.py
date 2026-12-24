@@ -353,10 +353,15 @@ def collect(job, lost):
             except OSError:
                 logger.warning('16688 source cache unavailable; complete source result remains valid')
         status_doc = {"status": status, "count": count, "error": error, 'bytes': size}
-        if scanned_tokens_meta:
+        if spec["connector"] == "ldxp":
             status_doc["scanned_tokens"] = scanned_tokens_meta
-        if closed_tokens_meta:
-            status_doc["closed_tokens"] = closed_tokens_meta
+            if closed_tokens_meta:
+                status_doc["closed_tokens"] = closed_tokens_meta
+        else:
+            if scanned_tokens_meta:
+                status_doc["scanned_tokens"] = scanned_tokens_meta
+            if closed_tokens_meta:
+                status_doc["closed_tokens"] = closed_tokens_meta
         atomic_json(status_path, status_doc)
         logger.info("source %d/%d connector=%s status=%s records=%d cached=%s", index + 1, total_sources, spec["connector"], status, count, cached_records is not None)
 

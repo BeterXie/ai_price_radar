@@ -124,6 +124,7 @@ class PreparedSource:
     error: SourceUnavailableError | SourceFetchError | None = None
     shop_tokens: set[str] = field(default_factory=set)
     scanned_shop_tokens: set[str] = field(default_factory=set)
+    scanned_shop_tokens_authoritative: bool = False
     closed_shop_tokens: set[str] = field(default_factory=set)
     previous_shop_token: str | None = None
 
@@ -613,13 +614,23 @@ def _prune_stale_offers(
     valid_offer_ids: set[int],
     source_platform: str | None = None,
     scanned_shop_tokens: set[str] | None = None,
+    authoritative_shop_tokens_only: bool = False,
+    authoritative_platform: str | None = None,
 ) -> int:
     """Prune missing offers in touched shops, or across an authoritative platform feed."""
-    if not valid_offer_ids and source_platform is None and not scanned_shop_tokens:
+    if authoritative_shop_tokens_only:
+        if not scanned_shop_tokens:
+            return 0
+    elif not valid_offer_ids and source_platform is None and not scanned_shop_tokens:
         return 0
 
     if source_platform:
         touched_shop_ids = set(db.scalars(select(Shop.id).where(Shop.platform == source_platform)))
+    elif authoritative_shop_tokens_only:
+        shop_query = select(Shop.id).where(Shop.token.in_(scanned_shop_tokens))
+        if authoritative_platform:
+            shop_query = shop_query.where(Shop.platform == authoritative_platform)
+        touched_shop_ids = set(db.scalars(shop_query).all())
     else:
         touched_shop_ids = set(
             db.scalars(
@@ -1181,10 +1192,17 @@ def _publish_prepared_sources(
                 prepared_item = prepared_by_source[(spec.connector, spec.source)]
                 ldxp_scanned_tokens: set[str] = set(prepared_item.scanned_shop_tokens)
                 ldxp_closed_tokens: set[str] = set(prepared_item.closed_shop_tokens)
-                if spec.connector == "ldxp" and not ldxp_scanned_tokens and not ldxp_closed_tokens:
-                    local_scanned, local_closed = ldxp.load_scanned_shop_states(spec.source)
-                    ldxp_scanned_tokens.update(local_scanned)
-                    ldxp_closed_tokens.update(local_closed)
+                ldxp_authoritative_prune = bool(
+                    spec.connector == "ldxp" and prepared_item.scanned_shop_tokens_authoritative
+                )
+                if spec.connector == "ldxp" and not ldxp_authoritative_prune and not ldxp_scanned_tokens and not ldxp_closed_tokens:
+                    if ldxp.has_candidate_states(spec.source):
+                        ldxp_authoritative_prune = True
+                        local_scanned, local_closed = ldxp.load_scanned_shop_states(spec.source)
+                        ldxp_scanned_tokens.update(local_scanned)
+                        ldxp_closed_tokens.update(local_closed)
+                elif spec.connector == "ldxp" and ldxp_scanned_tokens:
+                    ldxp_authoritative_prune = True
                 if spec.connector == "ldxp" and ldxp_closed_tokens:
                     db.execute(
                         update(Shop)
@@ -1198,6 +1216,8 @@ def _publish_prepared_sources(
                         valid_offer_ids=imported.offer_ids,
                         source_platform="kmdian" if spec.connector == "kmdian" else None,
                         scanned_shop_tokens=ldxp_scanned_tokens or None,
+                        authoritative_shop_tokens_only=ldxp_authoritative_prune,
+                        authoritative_platform="ldxp" if ldxp_authoritative_prune else None,
                     )
                 imports.append(imported)
                 intake_finished_at = utcnow()

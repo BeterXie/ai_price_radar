@@ -513,6 +513,7 @@ class StateDB:
             allowed = ["pending"]
             if retry_failed:
                 allowed.extend([
+                    "partial_success",
                     "network_error",
                     "parse_error",
                     "api_changed",
@@ -679,6 +680,7 @@ class StateDB:
         from datetime import datetime, timedelta, timezone
 
         delay = {
+            "partial_success": timedelta(minutes=10),
             "network_error": timedelta(minutes=10),
             "rate_limited": timedelta(hours=1),
             "parse_error": timedelta(hours=6),

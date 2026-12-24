@@ -205,6 +205,7 @@ def parse_bundle(path: Path, job_id: str, sources: list[dict], output_dir: Path)
                         "count": source_count,
                         "error": str(row.get("error", ""))[:500],
                         "scanned_tokens": scanned_tokens,
+                        "scanned_tokens_authoritative": row.get("scanned_tokens") is not None,
                         "closed_tokens": closed_tokens,
                     })
                     source_index += 1

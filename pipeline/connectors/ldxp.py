@@ -70,3 +70,20 @@ def load_scanned_shop_states(source: str | Path) -> tuple[set[str], set[str]]:
         return authoritative, closed
     finally:
         conn.close()
+
+
+def has_candidate_states(source: str | Path) -> bool:
+    """Return True when the LDXP SQLite DB tracks candidate scan statuses."""
+    path = Path(source)
+    if not path.is_file():
+        return False
+    source_uri = f"{path.resolve().as_uri()}?mode=ro"
+    conn = sqlite3.connect(source_uri, uri=True)
+    try:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "candidates" not in tables:
+            return False
+        row = conn.execute("SELECT 1 FROM candidates LIMIT 1").fetchone()
+        return row is not None
+    finally:
+        conn.close()

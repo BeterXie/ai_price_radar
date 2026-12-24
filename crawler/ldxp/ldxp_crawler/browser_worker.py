@@ -13,6 +13,13 @@ from .models import ShopScanResult
 
 
 PROFILE_SINGLETONS = ("SingletonLock", "SingletonSocket", "SingletonCookie")
+CRASH_ERROR_MARKERS = (
+    "targetclosederror",
+    "page crashed",
+    "target page, context or browser has been closed",
+    "browser has been closed",
+    "failed to fetch",
+)
 WorkerTarget = Callable[[dict[str, Any], Connection, bool], None]
 
 
@@ -73,12 +80,14 @@ class BrowserScanSupervisor:
         proxy_server: str = "",
         startup_timeout: float = 45.0,
         shutdown_timeout: float = 5.0,
+        max_shops_per_worker: int = 50,
         _worker_target: WorkerTarget = _browser_worker_main,
     ):
         self.profile_dir = profile_dir
         self.shop_timeout = max(0.05, float(shop_timeout))
         self.startup_timeout = max(0.05, float(startup_timeout))
         self.shutdown_timeout = max(0.05, float(shutdown_timeout))
+        self.max_shops_per_worker = max(0, int(max_shops_per_worker))
         self.logger = logger
         self.verbose = verbose
         self.worker_target = _worker_target
@@ -100,6 +109,7 @@ class BrowserScanSupervisor:
         self.process: Any = None
         self.connection: Optional[Connection] = None
         self.job_id = 0
+        self._worker_scans = 0
 
     def __enter__(self) -> "BrowserScanSupervisor":
         return self
@@ -107,13 +117,24 @@ class BrowserScanSupervisor:
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         self.close()
 
+    @staticmethod
+    def _indicates_browser_crash(result: ShopScanResult) -> bool:
+        if result.status not in {"partial_success", "network_error", "failed"}:
+            return False
+        error_text = (result.error or "").casefold()
+        return any(marker in error_text for marker in CRASH_ERROR_MARKERS)
+
     def scan_shop(self, candidate: Any, keywords: Sequence[str]) -> ShopScanResult:
         token = str(candidate["token"])
         try:
+            if self.max_shops_per_worker > 0 and self._worker_scans >= self.max_shops_per_worker:
+                self.logger.info("浏览器 Worker 已扫描 %s 家店铺，主动轮换释放内存。", self._worker_scans)
+                self._stop_worker(force=False)
             self._ensure_worker()
             assert self.connection is not None
             self.job_id += 1
             job_id = self.job_id
+            self._worker_scans += 1
             self.connection.send(("scan", job_id, dict(candidate), list(keywords)))
             if not self.connection.poll(self.shop_timeout):
                 self.logger.error(
@@ -132,6 +153,13 @@ class BrowserScanSupervisor:
             message_type, result_job_id, payload = self.connection.recv()
             if message_type != "result" or result_job_id != job_id or not isinstance(payload, ShopScanResult):
                 raise RuntimeError(f"浏览器 Worker 返回异常：{message_type}: {payload}")
+            if self._indicates_browser_crash(payload):
+                self.logger.warning(
+                    "店铺 %s 出现浏览器异常（%s），立即重启浏览器 Worker 避免波及后续店铺。",
+                    token,
+                    payload.status,
+                )
+                self._stop_worker(force=True)
             return payload
         except (EOFError, BrokenPipeError, OSError, RuntimeError) as exc:
             self._stop_worker(force=True)
@@ -161,6 +189,7 @@ class BrowserScanSupervisor:
         child_connection.close()
         self.process = process
         self.connection = parent_connection
+        self._worker_scans = 0
         if not parent_connection.poll(self.startup_timeout):
             self._stop_worker(force=True)
             raise RuntimeError(f"浏览器 Worker 启动超过 {self.startup_timeout:.0f} 秒")
@@ -190,6 +219,7 @@ class BrowserScanSupervisor:
             connection.close()
         self.process = None
         self.connection = None
+        self._worker_scans = 0
         try:
             self._cleanup_profile_singletons()
         except RuntimeError as exc:
