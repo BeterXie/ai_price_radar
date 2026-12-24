@@ -304,6 +304,7 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                     Path(item["path"]),
                     error=error,
                     scanned_shop_tokens=set(item.get("scanned_tokens") or []),
+                    scanned_shop_tokens_authoritative=bool(item.get("scanned_tokens_authoritative")),
                     closed_shop_tokens=set(item.get("closed_tokens") or []),
                 )
                 if error is None:
@@ -335,7 +336,7 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                     continue
                 if item.scanned_shop_tokens:
                     done_tokens.update(item.scanned_shop_tokens)
-                else:
+                elif not item.scanned_shop_tokens_authoritative:
                     done_tokens.update(item.shop_tokens)
             if done_tokens:
                 mark_ldxp_probes_done(db, done_tokens)

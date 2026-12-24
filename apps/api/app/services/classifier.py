@@ -1253,6 +1253,10 @@ def _classify_identity_raw(
     category_text = _canonical_brand_aliases(category_text)
     description_text = _canonical_brand_aliases(description_text)
     clean_description_claims = _listing_claims(description_text) if description_text else ""
+    if BARE_GRO_ALIAS_RE.search(category_text):
+        category_text = BARE_GRO_ALIAS_RE.sub("grok", category_text)
+    elif BARE_GRO_ALIAS_RE.search(title_text) and re.search(r"(?<![a-z0-9])gro(?![a-z])", category_text):
+        category_text = re.sub(r"(?<![a-z0-9])gro(?![a-z])", "grok", category_text)
     if "grok" in category_text:
         title_text = BARE_GRO_ALIAS_RE.sub("grok", title_text)
     identity_text = normalize_title(" ".join([title_text, category_text]))

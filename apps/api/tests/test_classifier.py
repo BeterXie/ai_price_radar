@@ -57,6 +57,21 @@ def test_16688_aliases_are_platform_specific(title: str, slug: str):
 @pytest.mark.parametrize(
     ("title", "category", "expected"),
     [
+        ("【自营】gro Premium 4x 30刀正价年卡", "🕳️Gro Plus/Premium 充值", "grok-premium"),
+        ("【自营】gro Premium 4x 30刀正价月卡", "🕳️Gro Plus/Premium 充值", "grok-premium"),
+        ("【自营】gro Plus 充值月卡", "🕳️Gro Plus/Premium 充值", "grok-plus"),
+        ("gro Premium 4x 月卡", "Gro", "grok-premium"),
+        ("gro Plus 月卡", "Gro 充值", "grok-plus"),
+        ("gro Premium 套餐", "游戏点卡", None),
+    ],
+)
+def test_gro_shorthand_requires_gro_or_grok_category_outside_16688(title: str, category: str, expected: str | None):
+    assert classify_product(title, category=category).slug == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "category", "expected"),
+    [
         ("GP.T Plus 使用指南", "", None),
         ("G Plus 镜像站", "", None),
         ("G Plus API额度", "", "openai-api-credit"),

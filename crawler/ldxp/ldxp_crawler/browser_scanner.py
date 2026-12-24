@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import shutil
 import time
 import urllib.parse
 from dataclasses import dataclass, field
@@ -63,6 +65,25 @@ NON_TARGET_PLUS_MARKERS = ("百度", "网盘", "小红书", "加速器", "梯子
 GENERIC_EMAIL_MARKERS = ("gmail", "谷歌邮箱", "谷歌邮件", "谷歌账号", "outlook", "hotmail", "icloud", "ic邮箱", "微软邮箱")
 NON_TARGET_MEMBERSHIP_MARKERS = ("tgpremium", "telegrampremium", "电报会员")
 CATEGORY_COMMERCE_MARKERS = ("plus", "pro", "team", "business", "max", "advanced", "ultra", "super", "heavy", "会员", "订阅", "代充", "直充", "充值", "接码", "接马", "api", "key", "token", "额度", "成品", "账号", "首登")
+GRO_PLAN_SHORTHAND_RE = re.compile(
+    r"(?<![a-z0-9])gro(?:\s+|[/-])(?:plus|premium|super|ultra|heavy)(?![a-z])",
+    re.IGNORECASE,
+)
+GRO_CATEGORY_RE = re.compile(r"(?<![a-z0-9])gro(?![a-z])", re.IGNORECASE)
+BLOCKED_HEAVY_RESOURCE_TYPES = frozenset({"image", "media", "font"})
+BLOCKED_DECORATIVE_PATHS = ("/plugin/ldshopfx/", "/plugin/ldmusicplayer/")
+CHALLENGE_ASSET_HINTS = (
+    "captcha", "geetest", "turnstile", "challenge", "verify",
+    "waf", "cloudflare", "hcaptcha", "recaptcha", "tencent", "aliyun",
+)
+VOLATILE_PROFILE_SUBDIRS = (
+    "Crashpad",
+    "GrShaderCache",
+    "ShaderCache",
+    "Default/Cache",
+    "Default/Code Cache",
+    "Default/GPUCache",
+)
 
 
 def normalize_identity(value: str) -> str:
@@ -83,6 +104,10 @@ def has_target_brand(title: str, category: str = "") -> bool:
         return True
     if any(marker in title_identity + category_identity for marker in NON_TARGET_PLUS_MARKERS):
         return False
+    if GRO_PLAN_SHORTHAND_RE.search(title) and (
+        GRO_CATEGORY_RE.search(category) or "grok" in category_identity
+    ):
+        return True
     implicit_chatgpt = (
         "plus" in title_identity
         and (
@@ -188,23 +213,47 @@ class BrowserShopScanner:
         self._pw: Optional[Playwright] = None
         self.context: Optional[BrowserContext] = None
 
+    @staticmethod
+    def _cleanup_volatile_profile_dirs(profile_dir: Path) -> None:
+        for rel in VOLATILE_PROFILE_SUBDIRS:
+            target = profile_dir / rel
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=True)
+
+    @staticmethod
+    def _should_abort_request(resource_type: str, url: str) -> bool:
+        lower_url = url.casefold()
+        if any(path in lower_url for path in BLOCKED_DECORATIVE_PATHS):
+            return True
+        if resource_type not in BLOCKED_HEAVY_RESOURCE_TYPES:
+            return False
+        return not any(hint in lower_url for hint in CHALLENGE_ASSET_HINTS)
+
     def __enter__(self) -> "BrowserShopScanner":
         profile_was_empty = not self.profile_dir.exists() or not any(self.profile_dir.iterdir())
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self.storage_state_path.parent.mkdir(parents=True, exist_ok=True)
+        self._cleanup_volatile_profile_dirs(self.profile_dir)
         self._pw = sync_playwright().start()
-        self.context = self._pw.chromium.launch_persistent_context(
-            user_data_dir=str(self.profile_dir),
-            executable_path=str(self.executable_path) if self.executable_path else None,
-            headless=self.headless,
-            locale="zh-CN",
-            timezone_id="Asia/Shanghai",
-            viewport={"width": 1365, "height": 900},
-            java_script_enabled=True,
-            accept_downloads=False,
+        launch_kwargs: dict[str, Any] = {
+            "user_data_dir": str(self.profile_dir),
+            "executable_path": str(self.executable_path) if self.executable_path else None,
+            "headless": self.headless,
+            "locale": "zh-CN",
+            "timezone_id": "Asia/Shanghai",
+            "viewport": {"width": 1365, "height": 900},
+            "java_script_enabled": True,
+            "accept_downloads": False,
+            # Prevent Crashpad dumps from exhausting container /tmp and avoid GPU fallback overhead.
+            "args": ["--disable-crash-reporter", "--disable-breakpad", "--disable-gpu"],
             # Only the configured egress lane changes; TLS is still verified end to end.
-            proxy={"server": self.proxy_server} if self.proxy_server else None,
-        )
+            "proxy": {"server": self.proxy_server} if self.proxy_server else None,
+        }
+        # Playwright adds --disable-dev-shm-usage by default on Linux, forcing Blink temp
+        # memory into /tmp even when /dev/shm is mounted with dedicated space.
+        if os.name != "nt" and Path("/dev/shm").is_dir():
+            launch_kwargs["ignore_default_args"] = ["--disable-dev-shm-usage"]
+        self.context = self._pw.chromium.launch_persistent_context(**launch_kwargs)
         self.context.set_default_timeout(self.timeout_ms)
         self.context.set_default_navigation_timeout(self.timeout_ms)
         if profile_was_empty:
@@ -306,6 +355,19 @@ class BrowserShopScanner:
                 return
             if isinstance(payload, dict):
                 capture.add_response(endpoint, payload)
+
+        if self.headless:
+            def on_route(route) -> None:
+                try:
+                    req = route.request
+                    if self._should_abort_request(req.resource_type, req.url):
+                        route.abort()
+                    else:
+                        route.continue_()
+                except Exception:
+                    pass
+
+            page.route("**/*", on_route)
 
         page.on("request", on_request)
         page.on("response", on_response)
@@ -457,7 +519,10 @@ class BrowserShopScanner:
                 engine="browser",
             )
         finally:
-            page.close()
+            try:
+                page.close()
+            except Exception:
+                pass
 
     def _wait_for_manual_challenge(self, page: Page, shop_url: str) -> bool:
         if self.headless or self.manual_challenge_seconds <= 0:
@@ -785,9 +850,14 @@ class BrowserShopScanner:
                 if matched_brands:
                     hit = matched_brands
                 else:
-                    # has_target_brand already established an implicit plan or
-                    # Twitter membership. Do not drop it at a second keyword gate.
-                    hit = ["X Premium" if "twitter" in normalized_identity or "推特" in normalized_identity else "ChatGPT"]
+                    # has_target_brand already established an implicit plan, Grok
+                    # shorthand, or Twitter membership. Do not drop it at a second gate.
+                    if "twitter" in normalized_identity or "推特" in normalized_identity:
+                        hit = ["X Premium"]
+                    elif GRO_PLAN_SHORTHAND_RE.search(identity):
+                        hit = ["Grok"]
+                    else:
+                        hit = ["ChatGPT"]
 
             extend = item.get("extend") if isinstance(item.get("extend"), dict) else {}
             listed_price = safe_float(

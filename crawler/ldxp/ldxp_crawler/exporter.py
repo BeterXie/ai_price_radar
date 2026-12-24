@@ -165,7 +165,7 @@ def export_results(db: StateDB, output_dir: Path, prefix: str = "ldxp_gpt_result
 
     ws4 = wb.create_sheet("失败记录")
     ws4.append(SHOP_HEADERS)
-    success_statuses = {"success", "partial_success", "no_match", "empty_shop", "closed", "pending"}
+    success_statuses = {"success", "no_match", "empty_shop", "closed", "pending"}
     for row in candidates:
         if row["status"] in success_statuses:
             continue

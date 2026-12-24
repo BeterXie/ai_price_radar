@@ -47,10 +47,10 @@ services:
     read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 1800m
+    mem_limit: 2560m
     cpus: 1.5
-    shm_size: 256m
-    tmpfs: ["/tmp:size=256m,mode=1777"]
+    shm_size: 512m
+    tmpfs: ["/tmp:size=512m,mode=1777"]
     environment:
       COLLECTOR_API_URL: http://172.30.93.1:18081
       INTAKE_API_URL: http://172.30.93.1:18081

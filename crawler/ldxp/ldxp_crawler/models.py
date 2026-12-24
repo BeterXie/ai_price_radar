@@ -37,4 +37,4 @@ class ShopScanResult:
 
     @property
     def is_successful_scan(self) -> bool:
-        return self.status in {"success", "partial_success", "no_match", "empty_shop", "closed"}
+        return self.status in {"success", "no_match", "empty_shop", "closed"}
