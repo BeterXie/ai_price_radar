@@ -1,0 +1,38 @@
+{
+  "name": "ai-price-memory-mcp",
+  "version": "0.1.0",
+  "description": "Read-only MCP server for AI Price Memory (ai.pricememo.cn): query live AI subscription quotes, 90-day price history, API relay health, Prompt Cache hit rates, and immutable agent snapshots.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "ai-price-memory-mcp": "./src/index.mjs"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node ./src/index.mjs",
+    "test": "node --test test"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-pricing",
+    "chatgpt",
+    "claude",
+    "gemini",
+    "api-relay",
+    "price-comparison"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BeterXie/ai_price_radar.git",
+    "directory": "packages/mcp-server"
+  },
+  "homepage": "https://ai.pricememo.cn/developers"
+}
