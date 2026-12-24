@@ -1242,6 +1242,7 @@ table { font-variant-numeric: tabular-nums; }
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
+  contain: layout style;
 }
 .relay-card[data-sponsored="true"] { border-color: var(--warning); }
 .relay-card-summary { grid-column: 1 / -1; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -1486,6 +1487,7 @@ table { font-variant-numeric: tabular-nums; }
   position: relative;
   aspect-ratio: 4 / 3;
   overflow: hidden;
+  contain: layout style paint;
   border-bottom: 1px solid var(--line);
   background: var(--subtle);
 }
