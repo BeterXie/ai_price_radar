@@ -58,7 +58,9 @@
   <img src="docs/screenshots/03-relay-pelican-monitor.png" alt="AI Price Memory API relay uptime, prompt cache hit rate, and Pelican SVG probes" width="100%" />
 </p>
 
-## Quick Start (Self-Hosting)
+## Quick Start (Standalone Self-Hosting)
+
+AI Price Memory is designed to run **completely independently of the official `ai.pricememo.cn` instance** — no external account, API key, telemetry service, or upstream SaaS dependency is required. The Docker Compose stack runs its own PostgreSQL 16 database, FastAPI backend, Next.js 15 web frontend, admin console, and open-source collectors/importers locally on your own server.
 
 ```bash
 git clone https://github.com/BeterXie/ai_price_radar.git
@@ -74,7 +76,11 @@ Default local endpoints:
 - OpenAPI docs: `http://localhost:8000/docs`
 - Health check: `http://localhost:8000/health`
 
-Set `SEED_DEMO_DATA=true` in `.env` if you want local demo records without running collectors.
+Standalone operation notes:
+
+- **Demo bootstrap without collectors**: set `SEED_DEMO_DATA=true` in `.env` to populate local demo data immediately without connecting to any remote service.
+- **Own data collection**: configure your own storefronts and API relays in the self-hosted Admin UI and run the included collectors/importers against your own PostgreSQL instance (see [docs/COLLECTOR_DEPLOY.md](./docs/COLLECTOR_DEPLOY.md) and [docs/QUICK_DEPLOY.md](./docs/QUICK_DEPLOY.md)).
+- **Self-hosted MCP endpoint**: point the built-in MCP server at your own instance by setting `AI_PRICE_MEMORY_BASE_URL=http://localhost:8000` (or your own domain) instead of `https://ai.pricememo.cn`.
 
 ## Built-in Read-Only MCP Server
 

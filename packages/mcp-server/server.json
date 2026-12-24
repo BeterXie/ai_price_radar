@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.BeterXie/ai-price-memory",
+  "title": "AI Price Memory",
+  "description": "Read-only AI subscription price quotes, 90-day history, and API relay uptime/cache monitor.",
+  "version": "0.1.0",
+  "websiteUrl": "https://ai.pricememo.cn/developers",
+  "repository": {
+    "url": "https://github.com/BeterXie/ai_price_radar",
+    "source": "github",
+    "id": "1312280929",
+    "subfolder": "packages/mcp-server"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "ai-price-memory-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "AI_PRICE_MEMORY_BASE_URL",
+          "description": "Base URL of the AI Price Memory instance (override when self-hosting).",
+          "default": "https://ai.pricememo.cn",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AI_PRICE_MEMORY_TIMEOUT_MS",
+          "description": "Upstream HTTP request timeout in milliseconds (1000-60000).",
+          "default": "15000",
+          "format": "number",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

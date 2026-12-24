@@ -1,5 +1,6 @@
 {
   "name": "ai-price-memory-mcp",
+  "mcpName": "io.github.BeterXie/ai-price-memory",
   "version": "0.1.0",
   "description": "Read-only MCP server for AI Price Memory (ai.pricememo.cn): query live AI subscription quotes, 90-day price history, API relay health, Prompt Cache hit rates, and immutable agent snapshots.",
   "type": "module",
@@ -12,6 +13,7 @@
   },
   "files": [
     "src/",
+    "server.json",
     "README.md"
   ],
   "scripts": {

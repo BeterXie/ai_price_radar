@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -223,4 +224,22 @@ test("End-to-end stdio subprocess test against local HTTP stub", async () => {
   } finally {
     server.close();
   }
+});
+
+test("Registry manifests (server.json, package.json, glama.json) stay valid and aligned", () => {
+  const pkgRoot = join(__dirname, "..");
+  const repoRoot = join(pkgRoot, "..", "..");
+  const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
+  const serverManifest = JSON.parse(readFileSync(join(pkgRoot, "server.json"), "utf8"));
+  const glama = JSON.parse(readFileSync(join(repoRoot, "glama.json"), "utf8"));
+
+  assert.equal(pkg.mcpName, serverManifest.name);
+  assert.match(serverManifest.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
+  assert.equal(serverManifest.version, pkg.version);
+  assert.ok(serverManifest.description.length >= 1 && serverManifest.description.length <= 100);
+  assert.equal(serverManifest.packages[0].identifier, pkg.name);
+  assert.equal(serverManifest.packages[0].version, pkg.version);
+  assert.equal(serverManifest.packages[0].transport.type, "stdio");
+  assert.equal(serverManifest.repository.subfolder, "packages/mcp-server");
+  assert.ok(Array.isArray(glama.maintainers) && glama.maintainers.includes("BeterXie"));
 });

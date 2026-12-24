@@ -51,6 +51,7 @@ npm --prefix packages/mcp-server test
 
 ## Ecosystem Directory Checklist (Medium/Long-Term Distribution)
 
-1. Publish `packages/mcp-server` to npm (e.g. `npx -y ai-price-memory-mcp`) if you want one-line `npx` installation.
-2. Register the repository on [Glama MCP Servers](https://glama.ai/mcp/servers) and add the Glama badge/link to this README (required by `punkpeye/awesome-mcp-servers` `CONTRIBUTING.md`).
-3. Submit a PR to [punkpeye/awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers) under the **Search / Finance / Aggregators** category in alphabetical order.
+1. Publish `packages/mcp-server` to npm (`npm --prefix packages/mcp-server publish --access public`) so clients can run `npx -y ai-price-memory-mcp`; `package.json` already declares `"mcpName": "io.github.BeterXie/ai-price-memory"` matching [`server.json`](./server.json).
+2. Publish to the official MCP Registry from `packages/mcp-server` via `mcp-publisher login github && mcp-publisher publish`.
+3. Register the repository on [Glama MCP Servers](https://glama.ai/mcp/servers) (repo root already includes [`glama.json`](../../glama.json)) and add the Glama badge/link to README (required by `punkpeye/awesome-mcp-servers` `CONTRIBUTING.md`).
+4. Submit a PR to [punkpeye/awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers) under the **Search / Finance / Aggregators** category in alphabetical order.
