@@ -630,10 +630,15 @@ export type QQBotBindingStartResponse = {
   instruction: string;
 };
 
+export type RewardType = "coupon" | "account";
+
 export type ShopCoupon = {
   id: number;
+  reward_type?: RewardType;
   name: string;
   code: string;
+  usage_note?: string;
+  allow_lucky_drop?: boolean;
   discount_amount: number | string;
   min_spend: number | string;
   shop_id?: number | null;
@@ -664,18 +669,29 @@ export type CouponDropStatus = {
   probability: number;
   has_stock: boolean;
   remaining_stock: number;
+  has_coupon_stock?: boolean;
+  has_account_stock?: boolean;
+  eligible_for_account?: boolean;
+  account_min_age_minutes?: number;
 };
 
 export type AdminCouponStats = {
   total_coupons: number;
   assigned_coupons: number;
   unassigned_coupons: number;
+  unassigned_coupon_rewards?: number;
+  unassigned_account_rewards?: number;
   used_coupons: number;
   total_campaigns: number;
   drop_enabled: boolean;
   drop_probability: number;
   dynamic_drop: boolean;
   daily_drop_limit: number;
+  account_drop_share?: number;
+  account_daily_drop_limit?: number;
+  account_cooldown_days?: number;
+  max_account_cooldown_days?: number;
+  account_min_register_minutes?: number;
   drop_trigger_count: number;
   expired_unassigned_coupons?: number;
 };
@@ -685,9 +701,14 @@ export type AdminCouponSettingsUpdate = {
   drop_probability?: number;
   dynamic_drop?: boolean;
   daily_drop_limit?: number;
+  account_drop_share?: number;
+  account_daily_drop_limit?: number;
+  account_cooldown_days?: number;
+  account_min_register_minutes?: number;
 };
 
 export type AdminCouponImportRequest = {
+  reward_type?: RewardType;
   name: string;
   discount_amount: number;
   min_spend: number;
@@ -695,6 +716,8 @@ export type AdminCouponImportRequest = {
   shop_id?: number | null;
   shop_name: string;
   shop_url: string;
+  usage_note?: string;
+  allow_lucky_drop?: boolean;
   coupon_batch_id: number;
   codes_text: string;
 };
@@ -717,6 +740,7 @@ export type CampaignRead = {
   id: number;
   campaign_code: string;
   title: string;
+  reward_type?: RewardType;
   coupon_batch_id: number;
   shop_id?: number | null;
   shop_url?: string | null;
@@ -732,6 +756,7 @@ export type CampaignRead = {
 export type AdminCampaignCreate = {
   campaign_code: string;
   title: string;
+  reward_type?: RewardType;
   coupon_batch_id: number;
   shop_id?: number | null;
   shop_url?: string | null;

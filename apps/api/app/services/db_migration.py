@@ -101,7 +101,50 @@ def ensure_db_schema(engine: Engine) -> None:
         ensure_relay_pelican(conn)
         ensure_classification_decisions(conn)
         ensure_offer_probes_and_feedback(conn)
+        ensure_coupon_account_rewards(conn)
         _hide_retired_products(conn)
+
+
+def ensure_coupon_account_rewards(conn) -> None:
+    """Widen shop_coupons.code to TEXT and add account-reward columns (v35)."""
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    tables = set(inspector.get_table_names())
+    is_pg = conn.dialect.name in ("postgresql", "postgres")
+
+    if "shop_coupons" in tables:
+        cols = {row["name"]: row for row in inspector.get_columns("shop_coupons")}
+        if is_pg:
+            code_col = cols.get("code")
+            if code_col is not None and getattr(code_col["type"], "length", None) is not None:
+                conn.execute(text("ALTER TABLE shop_coupons ALTER COLUMN code TYPE TEXT"))
+        if "reward_type" not in cols:
+            conn.execute(
+                text("ALTER TABLE shop_coupons ADD COLUMN reward_type VARCHAR(20) NOT NULL DEFAULT 'coupon'")
+            )
+        if "usage_note" not in cols:
+            conn.execute(
+                text("ALTER TABLE shop_coupons ADD COLUMN usage_note TEXT NOT NULL DEFAULT ''")
+            )
+        if "allow_lucky_drop" not in cols:
+            bool_default = "TRUE" if is_pg else "1"
+            conn.execute(
+                text(f"ALTER TABLE shop_coupons ADD COLUMN allow_lucky_drop BOOLEAN NOT NULL DEFAULT {bool_default}")
+            )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_shop_coupons_reward_drop "
+                "ON shop_coupons (reward_type, allow_lucky_drop, is_assigned, expires_at)"
+            )
+        )
+
+    if "coupon_campaigns" in tables:
+        camp_cols = {row["name"] for row in inspector.get_columns("coupon_campaigns")}
+        if "reward_type" not in camp_cols:
+            conn.execute(
+                text("ALTER TABLE coupon_campaigns ADD COLUMN reward_type VARCHAR(20) NOT NULL DEFAULT 'coupon'")
+            )
 
 
 def ensure_classification_decisions(conn) -> None:

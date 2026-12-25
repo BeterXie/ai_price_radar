@@ -599,15 +599,19 @@ class ShopCoupon(Base):
     __tablename__ = "shop_coupons"
     __table_args__ = (
         Index("ix_shop_coupons_unassigned", "is_assigned", "expires_at"),
+        Index("ix_shop_coupons_reward_drop", "reward_type", "allow_lucky_drop", "is_assigned", "expires_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     coupon_batch_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
     campaign_id: Mapped[int | None] = mapped_column(ForeignKey("coupon_campaigns.id", ondelete="SET NULL"), nullable=True, index=True)
     shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id", ondelete="SET NULL"), nullable=True, index=True)
+    reward_type: Mapped[str] = mapped_column(String(20), default="coupon", server_default="coupon", index=True)
     name: Mapped[str] = mapped_column(String(120))
-    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    discount_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    code: Mapped[str] = mapped_column(Text, unique=True, index=True)
+    usage_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    allow_lucky_drop: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), index=True)
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0.00"))
     min_spend: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0.00"))
     shop_name: Mapped[str] = mapped_column(String(100), default="")
     shop_url: Mapped[str] = mapped_column(Text, default="")
@@ -629,6 +633,7 @@ class CouponCampaign(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     campaign_code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     title: Mapped[str] = mapped_column(String(120))
+    reward_type: Mapped[str] = mapped_column(String(20), default="coupon", server_default="coupon")
     coupon_batch_id: Mapped[int] = mapped_column(Integer, default=0)
     shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id", ondelete="SET NULL"), nullable=True, index=True)
     shop_url: Mapped[str | None] = mapped_column(Text, nullable=True)

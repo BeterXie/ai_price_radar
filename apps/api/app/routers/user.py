@@ -9,7 +9,7 @@ import threading
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -95,14 +95,35 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/user", tags=["user"])
 
 # Serializes lucky-drop claims within this process so per-user and global daily
-# limits cannot be raced by concurrent requests (single-instance deployment).
+# limits cannot be raced by concurrent requests; on PostgreSQL a transaction-scoped
+# advisory lock additionally serializes claims across workers.
 _CLAIM_DROP_LOCK = threading.Lock()
-_DROP_TOKEN_TTL_SECONDS = 15 * 60
+_DROP_CLAIM_PG_ADVISORY_KEY = 8831042191
+_DROP_TOKEN_TTL_SECONDS = 5 * 60
+_DROP_IP_DAILY_LIMIT = 2
 
 
 def _escape_like(value: str) -> str:
     """Escape LIKE/ILIKE wildcard characters so codes match literally."""
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _client_ip_hash(request: Request) -> str:
+    from .public import _client_address
+
+    addr = _client_address(request)
+    return hmac.new(
+        get_settings().session_secret_key.encode("utf-8"),
+        f"coupon-drop-ip:{addr}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:32]
+
+
+def _mask_reward_code(code: str) -> str:
+    cleaned = code.strip()
+    if len(cleaned) <= 8:
+        return "***"
+    return f"{cleaned[:4]}***{cleaned[-4:]}"
 
 
 def _drop_probability(db: Session, remaining_stock: int) -> int:
@@ -115,11 +136,22 @@ def _drop_probability(db: Session, remaining_stock: int) -> int:
     return max(0, min(100, base_prob))
 
 
-def _encode_drop_claim_token(*, issued_at: datetime) -> str:
-    payload = {
+def _encode_drop_claim_token(
+    *,
+    issued_at: datetime,
+    user_id: int | None = None,
+    ip_hash: str = "",
+    allow_account: bool = False,
+) -> str:
+    payload: dict[str, Any] = {
         "exp": int(issued_at.timestamp()) + _DROP_TOKEN_TTL_SECONDS,
         "nonce": secrets.token_urlsafe(24),
+        "act": bool(allow_account),
     }
+    if user_id is not None:
+        payload["uid"] = int(user_id)
+    if ip_hash:
+        payload["iph"] = ip_hash
     encoded = base64.urlsafe_b64encode(
         json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     ).decode("ascii").rstrip("=")
@@ -131,7 +163,7 @@ def _encode_drop_claim_token(*, issued_at: datetime) -> str:
     return f"{encoded}.{signature}"
 
 
-def _validate_drop_claim_token(token: str, *, now: datetime) -> str | None:
+def _validate_drop_claim_token(token: str, *, now: datetime) -> dict[str, Any] | None:
     try:
         encoded, signature = token.split(".", 1)
         expected = hmac.new(
@@ -148,7 +180,14 @@ def _validate_drop_claim_token(token: str, *, now: datetime) -> str | None:
         nonce = str(payload.get("nonce") or "")
         if len(nonce) < 20:
             return None
-        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+        uid_raw = payload.get("uid")
+        uid = int(uid_raw) if isinstance(uid_raw, int) and not isinstance(uid_raw, bool) else None
+        return {
+            "token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            "user_id": uid,
+            "ip_hash": str(payload.get("iph") or ""),
+            "allow_account": bool(payload.get("act", False)),
+        }
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
 
@@ -579,8 +618,11 @@ def _ensure_utc(dt: datetime | None) -> datetime:
 def _coupon_to_read(c: ShopCoupon) -> CouponRead:
     return CouponRead(
         id=c.id,
+        reward_type=getattr(c, "reward_type", "coupon") or "coupon",
         name=c.name,
         code=c.code,
+        usage_note=getattr(c, "usage_note", "") or "",
+        allow_lucky_drop=bool(getattr(c, "allow_lucky_drop", True)),
         discount_amount=c.discount_amount,
         min_spend=c.min_spend,
         shop_id=getattr(c, "shop_id", None),
@@ -684,10 +726,12 @@ def redeem_coupon(
                 coupon=None,
             )
 
-        # Find an unassigned coupon from the pool strictly for this shop
+        # Find an unassigned reward strictly scoped to the campaign's reward type and shop.
+        campaign_reward_type = getattr(campaign, "reward_type", "coupon") or "coupon"
         query = select(ShopCoupon).where(
             ShopCoupon.is_assigned.is_(False),
             ShopCoupon.is_used.is_(False),
+            ShopCoupon.reward_type == campaign_reward_type,
             ShopCoupon.expires_at > now,
         )
         if campaign.shop_id:
@@ -696,6 +740,13 @@ def redeem_coupon(
             normalized_shop_url = campaign.shop_url.strip().rstrip("/").casefold()
             query = query.where(
                 func.lower(func.rtrim(ShopCoupon.shop_url, "/")) == normalized_shop_url
+            )
+        elif campaign_reward_type == "account":
+            # Standalone account campaigns (no shop binding) must only draw from
+            # standalone unbound account rewards, never another storefront's pool.
+            query = query.where(
+                ShopCoupon.shop_id.is_(None),
+                or_(ShopCoupon.shop_url == "", ShopCoupon.shop_url.is_(None)),
             )
 
         coupon = None
@@ -706,14 +757,21 @@ def redeem_coupon(
                 .with_for_update(skip_locked=True)
                 .limit(1)
             )
-        # If no specific batch coupon found, fallback to unassigned coupons of the same shop
-        if not coupon:
+        # For shop coupons, fallback to other batches of the same shop and reward type;
+        # for account rewards with an explicit batch id, enforce strict batch isolation.
+        if not coupon and (campaign_reward_type == "coupon" or campaign.coupon_batch_id <= 0):
             coupon = db.scalar(
                 query.order_by(ShopCoupon.id.asc())
                 .with_for_update(skip_locked=True)
                 .limit(1)
             )
         if not coupon:
+            if campaign_reward_type == "account":
+                return CouponClaimResponse(
+                    success=False,
+                    message="该活动福利已被领完或库存不足",
+                    coupon=None,
+                )
             shop_label = campaign.shop_name or "该店铺"
             return CouponClaimResponse(
                 success=False,
@@ -808,55 +866,258 @@ def _get_setting_int(db: Session, key: str, default: int = 0) -> int:
         return default
 
 
-@router.get("/coupons/drop-status", response_model=CouponDropStatus)
-def get_coupon_drop_status(db: Session = Depends(get_db)) -> CouponDropStatus:
-    """Check if lucky drop is enabled, its current dynamic probability, and remaining stock."""
-    drop_enabled = _get_setting_bool(db, "coupon_drop_enabled", default=True)
-    if not drop_enabled:
-        return CouponDropStatus(enabled=False, probability=0, has_stock=False, remaining_stock=0)
+def _evaluate_account_drop_eligibility(
+    db: Session,
+    *,
+    current_user: User | None,
+    ip_hash: str,
+    now: datetime,
+) -> tuple[bool, str, dict[str, int]]:
+    share = max(0, min(100, _get_setting_int(db, "coupon_account_drop_share", default=15)))
+    daily_limit = max(0, min(1000, _get_setting_int(db, "coupon_account_daily_drop_limit", default=3)))
+    max_cooldown_days = max(1, min(90, get_settings().privacy_log_retention_days))
+    cooldown_days = max(1, min(max_cooldown_days, _get_setting_int(db, "coupon_account_cooldown_days", default=7)))
+    min_age_minutes = max(0, min(10080, _get_setting_int(db, "coupon_account_min_register_minutes", default=5)))
+    cfg = {
+        "share": share,
+        "daily_limit": daily_limit,
+        "cooldown_days": cooldown_days,
+        "min_age_minutes": min_age_minutes,
+    }
+    if share <= 0 or daily_limit <= 0:
+        return False, "成品号彩蛋掉落暂未开启", cfg
+    if current_user is None:
+        return False, "请先登录后再领取成品号福利", cfg
+    if min_age_minutes > 0:
+        age_cutoff = now - timedelta(minutes=min_age_minutes)
+        if _ensure_utc(current_user.created_at) > age_cutoff:
+            return False, f"账号需注册满 {min_age_minutes} 分钟才可领取成品号福利", cfg
 
-    now = datetime.now(timezone.utc)
-    remaining_stock = (
+    day_cutoff = now - timedelta(hours=24)
+    today_account_claims = (
+        db.scalar(
+            select(func.count(UserActionLog.id)).where(
+                UserActionLog.action_type == "coupon_drop_account_claim",
+                UserActionLog.created_at >= day_cutoff,
+            )
+        )
+        or 0
+    )
+    if today_account_claims >= daily_limit:
+        return False, "今日成品号福利名额已领完，明天再来试试吧~", cfg
+
+    acct_cutoff = now - timedelta(days=cooldown_days)
+    # Cooldown is bounded to <= privacy_log_retention_days so UserActionLog
+    # authoritatively tracks lucky-drop account claims (without falsely counting
+    # direct code redemptions) for both user and IP dimensions.
+    recent_user_log = db.scalar(
+        select(UserActionLog.id).where(
+            UserActionLog.user_id == current_user.id,
+            UserActionLog.action_type == "coupon_drop_account_claim",
+            UserActionLog.created_at >= acct_cutoff,
+        )
+    )
+    if recent_user_log is not None:
+        return False, f"您在近 {cooldown_days} 天内已领取过成品号福利", cfg
+
+    if ip_hash:
+        recent_ip_account = db.scalar(
+            select(UserActionLog.id).where(
+                UserActionLog.action_type == "coupon_drop_account_claim",
+                UserActionLog.ip_address == ip_hash,
+                UserActionLog.created_at >= acct_cutoff,
+            )
+        )
+        if recent_ip_account is not None:
+            return False, f"当前网络环境近 {cooldown_days} 天内已领取过成品号福利", cfg
+
+    return True, "", cfg
+
+
+def _drop_pool_snapshot(
+    db: Session,
+    *,
+    current_user: User | None,
+    ip_hash: str,
+    now: datetime,
+) -> dict[str, Any]:
+    enabled = _get_setting_bool(db, "coupon_drop_enabled", default=True)
+    min_age_minutes = max(0, min(10080, _get_setting_int(db, "coupon_account_min_register_minutes", default=5)))
+    if not enabled:
+        return {
+            "enabled": False,
+            "probability": 0,
+            "has_stock": False,
+            "remaining_stock": 0,
+            "has_coupon_stock": False,
+            "has_account_stock": False,
+            "can_drop_coupon": False,
+            "can_drop_account": False,
+            "eligible_for_account": False,
+            "account_min_age_minutes": min_age_minutes,
+        }
+
+    cooldown_cutoff = now - timedelta(hours=24)
+    daily_limit = _get_setting_int(db, "coupon_daily_drop_limit", default=100)
+    daily_ok = True
+    if daily_limit > 0:
+        today_claimed = (
+            db.scalar(
+                select(func.count(UserActionLog.id)).where(
+                    UserActionLog.action_type == "coupon_drop_claim_token",
+                    UserActionLog.created_at >= cooldown_cutoff,
+                )
+            )
+            or 0
+        )
+        daily_ok = today_claimed < daily_limit
+
+    ip_daily_ok = True
+    if ip_hash:
+        ip_claimed_today = (
+            db.scalar(
+                select(func.count(UserActionLog.id)).where(
+                    UserActionLog.action_type == "coupon_drop_claim_token",
+                    UserActionLog.ip_address == ip_hash,
+                    UserActionLog.created_at >= cooldown_cutoff,
+                )
+            )
+            or 0
+        )
+        ip_daily_ok = ip_claimed_today < _DROP_IP_DAILY_LIMIT
+
+    user_on_24h_cooldown = False
+    if current_user is not None:
+        user_on_24h_cooldown = (
+            db.scalar(
+                select(UserActionLog.id).where(
+                    UserActionLog.user_id == current_user.id,
+                    UserActionLog.action_type == "coupon_drop_claim_token",
+                    UserActionLog.created_at >= cooldown_cutoff,
+                )
+            )
+            is not None
+        )
+
+    coupon_stock = (
         db.scalar(
             select(func.count(ShopCoupon.id)).where(
                 ShopCoupon.is_assigned.is_(False),
                 ShopCoupon.is_used.is_(False),
+                ShopCoupon.allow_lucky_drop.is_(True),
+                ShopCoupon.reward_type == "coupon",
+                ShopCoupon.expires_at > now,
+            )
+        )
+        or 0
+    )
+    account_stock = (
+        db.scalar(
+            select(func.count(ShopCoupon.id)).where(
+                ShopCoupon.is_assigned.is_(False),
+                ShopCoupon.is_used.is_(False),
+                ShopCoupon.allow_lucky_drop.is_(True),
+                ShopCoupon.reward_type == "account",
                 ShopCoupon.expires_at > now,
             )
         )
         or 0
     )
 
-    if remaining_stock <= 0:
-        return CouponDropStatus(enabled=True, probability=0, has_stock=False, remaining_stock=0)
+    account_eligible, _, acct_cfg = _evaluate_account_drop_eligibility(
+        db,
+        current_user=current_user,
+        ip_hash=ip_hash,
+        now=now,
+    )
 
+    base_ok = daily_ok and ip_daily_ok and not user_on_24h_cooldown
+    can_drop_coupon = base_ok and coupon_stock > 0
+    can_drop_account = base_ok and account_stock > 0 and account_eligible
+    effective_stock = (coupon_stock if can_drop_coupon else 0) + (account_stock if can_drop_account else 0)
+    probability = _drop_probability(db, effective_stock) if effective_stock > 0 else 0
+
+    return {
+        "enabled": True,
+        "probability": probability,
+        "has_stock": effective_stock > 0,
+        "remaining_stock": effective_stock,
+        "has_coupon_stock": coupon_stock > 0,
+        "has_account_stock": account_stock > 0,
+        "can_drop_coupon": can_drop_coupon,
+        "can_drop_account": can_drop_account,
+        "eligible_for_account": can_drop_account,
+        "account_min_age_minutes": acct_cfg["min_age_minutes"],
+    }
+
+
+@router.get("/coupons/drop-status", response_model=CouponDropStatus)
+def get_coupon_drop_status(
+    request: Request,
+    current_user: User | None = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CouponDropStatus:
+    """Check if lucky drop is enabled, its current dynamic probability, and eligible stock."""
+    now = datetime.now(timezone.utc)
+    ip_hash = _client_ip_hash(request)
+    snap = _drop_pool_snapshot(db, current_user=current_user, ip_hash=ip_hash, now=now)
     return CouponDropStatus(
-        enabled=True,
-        probability=_drop_probability(db, remaining_stock),
-        has_stock=True,
-        remaining_stock=remaining_stock,
+        enabled=snap["enabled"],
+        probability=snap["probability"],
+        has_stock=snap["has_stock"],
+        remaining_stock=snap["remaining_stock"],
+        has_coupon_stock=snap["has_coupon_stock"],
+        has_account_stock=snap["has_account_stock"],
+        eligible_for_account=snap["eligible_for_account"],
+        account_min_age_minutes=snap["account_min_age_minutes"],
+    )
+
+
+def _pick_droppable_reward(db: Session, *, reward_type: str, now: datetime) -> ShopCoupon | None:
+    return db.scalar(
+        select(ShopCoupon)
+        .where(
+            ShopCoupon.is_assigned.is_(False),
+            ShopCoupon.is_used.is_(False),
+            ShopCoupon.allow_lucky_drop.is_(True),
+            ShopCoupon.reward_type == reward_type,
+            ShopCoupon.expires_at > now,
+        )
+        .order_by(ShopCoupon.id.asc())
+        .with_for_update(skip_locked=True)
+        .limit(1)
     )
 
 
 @router.post("/coupons/claim-drop", response_model=CouponClaimResponse)
 def claim_lucky_drop(
     payload: CouponDropClaimRequest,
+    request: Request,
     current_user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ) -> CouponClaimResponse:
-    """Claim a lucky easter egg drop coupon (rate-limited to 1 per user per 24 hours)."""
+    """Claim a lucky easter egg drop reward (supports coupons and account rewards)."""
     if not _get_setting_bool(db, "coupon_drop_enabled", default=True):
-        return CouponClaimResponse(success=False, message="优惠券掉落活动已暂时关闭", coupon=None)
+        return CouponClaimResponse(success=False, message="彩蛋福利活动已暂时关闭", coupon=None)
+
+    ip_hash = _client_ip_hash(request)
 
     with _CLAIM_DROP_LOCK:
         now = datetime.now(timezone.utc)
-        token_hash = _validate_drop_claim_token(payload.claim_token, now=now)
-        if token_hash is None:
+        token_claims = _validate_drop_claim_token(payload.claim_token, now=now)
+        if token_claims is None:
             return CouponClaimResponse(success=False, message="掉落资格无效或已过期，请重新参与活动", coupon=None)
+        if token_claims["user_id"] is not None and token_claims["user_id"] != current_user.id:
+            return CouponClaimResponse(success=False, message="掉落资格与当前账号不匹配，请重新参与活动", coupon=None)
+        if token_claims["ip_hash"] and token_claims["ip_hash"] != ip_hash:
+            return CouponClaimResponse(success=False, message="掉落资格已失效，请在原网络环境下重新参与", coupon=None)
+
+        token_hash = token_claims["token_hash"]
         cooldown_cutoff = now - timedelta(hours=24)
 
-        # Serialize per-user claims (Postgres row lock on the user) so the 24h
-        # frequency check cannot be raced by concurrent requests of the same user.
+        # Serialize claims across processes on PostgreSQL so daily/IP quotas cannot race.
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _DROP_CLAIM_PG_ADVISORY_KEY})
         db.execute(select(User.id).where(User.id == current_user.id).with_for_update())
 
         token_used = db.scalar(
@@ -883,7 +1144,7 @@ def claim_lucky_drop(
             if today_claimed >= daily_limit:
                 return CouponClaimResponse(
                     success=False,
-                    message="今日专享优惠券发放已达上限，感谢支持，明天继续掉落哦~",
+                    message="今日福利发放已达上限，感谢支持，明天继续掉落哦~",
                     coupon=None,
                 )
 
@@ -913,29 +1174,99 @@ def claim_lucky_drop(
                 )
             return CouponClaimResponse(
                 success=False,
-                message="您在 24 小时内已领取过专属立减券啦，已在您的卡包中生效！",
+                message="您在 24 小时内已领取过彩蛋福利啦，已在您的卡包中生效！",
                 coupon=_coupon_to_read(recent_coupon) if recent_coupon else None,
             )
 
-        # Find an available unassigned valid coupon with row-level lock
-        coupon = db.scalar(
-            select(ShopCoupon)
-            .where(
-                ShopCoupon.is_assigned.is_(False),
-                ShopCoupon.is_used.is_(False),
-                ShopCoupon.expires_at > now,
+        # Per-IP 24h drop cap to deter multi-account farming
+        ip_claimed_today = (
+            db.scalar(
+                select(func.count(UserActionLog.id)).where(
+                    UserActionLog.action_type == "coupon_drop_claim_token",
+                    UserActionLog.ip_address == ip_hash,
+                    UserActionLog.created_at >= cooldown_cutoff,
+                )
             )
-            .order_by(ShopCoupon.id.asc())
-            .with_for_update(skip_locked=True)
-            .limit(1)
+            or 0
         )
-        if not coupon:
+        if ip_claimed_today >= _DROP_IP_DAILY_LIMIT:
             return CouponClaimResponse(
                 success=False,
-                message="今日专享优惠券已被抢光啦，感谢支持，明天继续掉落哦~",
+                message="当前网络环境今日领取次数已达上限，请明天再来参与~",
                 coupon=None,
             )
 
+        # Evaluate eligible reward types inside the critical section.
+        account_eligible, account_reason, acct_cfg = _evaluate_account_drop_eligibility(
+            db,
+            current_user=current_user,
+            ip_hash=ip_hash,
+            now=now,
+        )
+        # Only tokens issued to an already-eligible logged-in session may claim account rewards.
+        can_claim_account = account_eligible and token_claims["allow_account"]
+
+        coupon_available = (
+            db.scalar(
+                select(ShopCoupon.id).where(
+                    ShopCoupon.is_assigned.is_(False),
+                    ShopCoupon.is_used.is_(False),
+                    ShopCoupon.allow_lucky_drop.is_(True),
+                    ShopCoupon.reward_type == "coupon",
+                    ShopCoupon.expires_at > now,
+                ).limit(1)
+            )
+            is not None
+        )
+        account_available = (
+            can_claim_account
+            and db.scalar(
+                select(ShopCoupon.id).where(
+                    ShopCoupon.is_assigned.is_(False),
+                    ShopCoupon.is_used.is_(False),
+                    ShopCoupon.allow_lucky_drop.is_(True),
+                    ShopCoupon.reward_type == "account",
+                    ShopCoupon.expires_at > now,
+                ).limit(1)
+            )
+            is not None
+        )
+
+        coupon: ShopCoupon | None = None
+        if coupon_available and account_available:
+            prefer_account = secrets.randbelow(100) < acct_cfg["share"]
+            first_type, second_type = ("account", "coupon") if prefer_account else ("coupon", "account")
+            coupon = _pick_droppable_reward(db, reward_type=first_type, now=now)
+            if coupon is None:
+                coupon = _pick_droppable_reward(db, reward_type=second_type, now=now)
+        elif account_available:
+            coupon = _pick_droppable_reward(db, reward_type="account", now=now)
+        elif coupon_available:
+            coupon = _pick_droppable_reward(db, reward_type="coupon", now=now)
+
+        if not coupon:
+            if not coupon_available and not account_eligible and account_reason:
+                has_any_account_stock = (
+                    db.scalar(
+                        select(ShopCoupon.id).where(
+                            ShopCoupon.is_assigned.is_(False),
+                            ShopCoupon.is_used.is_(False),
+                            ShopCoupon.allow_lucky_drop.is_(True),
+                            ShopCoupon.reward_type == "account",
+                            ShopCoupon.expires_at > now,
+                        ).limit(1)
+                    )
+                    is not None
+                )
+                if has_any_account_stock:
+                    return CouponClaimResponse(success=False, message=account_reason, coupon=None)
+            return CouponClaimResponse(
+                success=False,
+                message="今日专享福利已被抢光啦，感谢支持，明天继续掉落哦~",
+                coupon=None,
+            )
+
+        is_account_reward = (getattr(coupon, "reward_type", "coupon") or "coupon") == "account"
         coupon.is_assigned = True
         coupon.assigned_user_id = current_user.id
         coupon.assigned_at = now
@@ -943,27 +1274,54 @@ def claim_lucky_drop(
             UserActionLog(
                 user_id=current_user.id,
                 action_type="coupon_drop_claim_token",
-                action_name="消费优惠券掉落资格",
+                action_name="消费彩蛋掉落资格",
                 target_id=token_hash,
-                extra_data={"coupon_id": coupon.id},
+                ip_address=ip_hash,
+                extra_data={"coupon_id": coupon.id, "reward_type": coupon.reward_type},
                 created_at=now,
             )
+        )
+        if is_account_reward:
+            db.add(
+                UserActionLog(
+                    user_id=current_user.id,
+                    action_type="coupon_drop_account_claim",
+                    action_name=f"领取成品号福利: {coupon.name}",
+                    target_id=str(coupon.id),
+                    ip_address=ip_hash,
+                    extra_data={"coupon_id": coupon.id, "code_preview": _mask_reward_code(coupon.code)},
+                    created_at=now,
+                )
+            )
+        claim_extra = (
+            {"reward_type": "account", "code_preview": _mask_reward_code(coupon.code), "name": coupon.name}
+            if is_account_reward
+            else {
+                "reward_type": "coupon",
+                "code": coupon.code,
+                "shop_name": coupon.shop_name,
+                "discount": str(coupon.discount_amount),
+            }
         )
         db.add(
             UserActionLog(
                 user_id=current_user.id,
                 action_type="coupon_claim",
-                action_name=f"领取优惠券: {coupon.name}",
+                action_name=f"领取{'成品号福利' if is_account_reward else '优惠券'}: {coupon.name}",
                 target_id=str(coupon.id),
-                extra_data={"code": coupon.code, "shop_name": coupon.shop_name, "discount": str(coupon.discount_amount)},
+                extra_data=claim_extra,
                 created_at=now,
             )
         )
         db.commit()
         db.refresh(coupon)
+    if (getattr(coupon, "reward_type", "coupon") or "coupon") == "account":
+        success_msg = f"🎉 恭喜获得隐藏福利【{coupon.name}】！已自动存入个人卡包。"
+    else:
+        success_msg = f"🎉 恭喜获得{coupon.shop_name or '店铺'}【{coupon.name}】！已自动存入个人卡包。"
     return CouponClaimResponse(
         success=True,
-        message=f"🎉 恭喜获得{coupon.shop_name or '店铺'}【{coupon.name}】！已自动存入个人卡包。",
+        message=success_msg,
         coupon=_coupon_to_read(coupon),
     )
 
@@ -975,7 +1333,7 @@ def record_coupon_drop_trigger(
     current_user: User | None = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CouponDropQualificationResponse:
-    """Perform the server-side drop draw and return a signed claim capability."""
+    """Perform the server-side drop draw and return a bound, single-use claim capability."""
     from .public import _client_address, _enforce_client_rate_limit
 
     _enforce_client_rate_limit(
@@ -987,65 +1345,47 @@ def record_coupon_drop_trigger(
         detail="掉落抽签过于频繁，请稍后再试",
     )
     client_ip = _client_address(request)
+    ip_hash = _client_ip_hash(request)
     ua = request.headers.get("user-agent", "")
     now = datetime.now(timezone.utc)
-
     user_id = current_user.id if current_user else None
 
-    # Authenticated user 24h frequency check: prevent popping eggs when user is on cooldown
-    cooldown_cutoff = now - timedelta(hours=24)
-    already_claimed_recent = False
-    if current_user:
-        already_claimed_recent = (
-            db.scalar(
-                select(UserActionLog.id).where(
-                    UserActionLog.user_id == current_user.id,
-                    UserActionLog.action_type == "coupon_drop_claim_token",
-                    UserActionLog.created_at >= cooldown_cutoff,
-                )
-            )
-            is not None
-        )
+    snap = _drop_pool_snapshot(db, current_user=current_user, ip_hash=ip_hash, now=now)
+    probability = snap["probability"]
+    if probability <= 0:
+        return CouponDropQualificationResponse(success=True, eligible=False, claim_token="")
 
-    remaining_stock = (
-        db.scalar(
-            select(func.count(ShopCoupon.id)).where(
-                ShopCoupon.is_assigned.is_(False),
-                ShopCoupon.is_used.is_(False),
-                ShopCoupon.expires_at > now,
-            )
-        )
-        or 0
-    )
-    enabled = _get_setting_bool(db, "coupon_drop_enabled", default=True)
-    probability = (
-        _drop_probability(db, remaining_stock)
-        if enabled and remaining_stock > 0 and not already_claimed_recent
-        else 0
-    )
-    eligible = probability > 0 and secrets.randbelow(10_000) < probability * 100
+    eligible = secrets.randbelow(10_000) < probability * 100
+    if not eligible:
+        return CouponDropQualificationResponse(success=True, eligible=False, claim_token="")
 
     log = UserActionLog(
         user_id=user_id,
         action_type="coupon_drop_trigger",
-        action_name="前台优惠券彩蛋触发",
+        action_name="前台彩蛋福利触发",
         target_id="lucky_coupon_drop",
         page=payload.page or "",
         ip_address=client_ip,
         user_agent=ua,
-        extra_data={**(payload.extra_data or {}), "eligible": eligible, "probability": probability},
+        extra_data={
+            **(payload.extra_data or {}),
+            "eligible": True,
+            "probability": probability,
+            "allow_account": snap["can_drop_account"],
+        },
         created_at=now,
     )
     db.add(log)
-
-    # UserActionLog is the canonical, concurrency-safe trigger counter. The
-    # admin stats endpoint counts these rows and only reads the legacy setting
-    # as a migration floor.
     db.commit()
     return CouponDropQualificationResponse(
         success=True,
-        eligible=eligible,
-        claim_token=_encode_drop_claim_token(issued_at=now) if eligible else "",
+        eligible=True,
+        claim_token=_encode_drop_claim_token(
+            issued_at=now,
+            user_id=user_id,
+            ip_hash=ip_hash,
+            allow_account=snap["can_drop_account"],
+        ),
     )
 
 
