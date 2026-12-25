@@ -1730,8 +1730,11 @@ def _fetch_ldxp_codes(token: str, coupon_id: int) -> list[dict]:
 def _admin_coupon_to_read(c: ShopCoupon) -> CouponRead:
     return CouponRead(
         id=c.id,
+        reward_type=getattr(c, "reward_type", "coupon") or "coupon",
         name=c.name,
         code=c.code,
+        usage_note=getattr(c, "usage_note", "") or "",
+        allow_lucky_drop=bool(getattr(c, "allow_lucky_drop", True)),
         discount_amount=c.discount_amount,
         min_spend=c.min_spend,
         shop_id=getattr(c, "shop_id", None),
@@ -1752,6 +1755,7 @@ def _admin_campaign_to_read(c: CouponCampaign) -> CampaignRead:
         id=c.id,
         campaign_code=c.campaign_code,
         title=c.title,
+        reward_type=getattr(c, "reward_type", "coupon") or "coupon",
         coupon_batch_id=c.coupon_batch_id,
         shop_id=getattr(c, "shop_id", None),
         shop_url=public_https_url_or_empty(getattr(c, "shop_url", None)) or None,
@@ -1774,6 +1778,30 @@ def _get_coupon_stats(db: Session) -> AdminCouponStats:
             select(func.count(ShopCoupon.id)).where(
                 ShopCoupon.is_assigned.is_(False),
                 ShopCoupon.is_used.is_(False),
+                ShopCoupon.expires_at > now,
+            )
+        )
+        or 0
+    )
+    unassigned_coupon_rewards = (
+        db.scalar(
+            select(func.count(ShopCoupon.id)).where(
+                ShopCoupon.is_assigned.is_(False),
+                ShopCoupon.is_used.is_(False),
+                ShopCoupon.allow_lucky_drop.is_(True),
+                ShopCoupon.reward_type == "coupon",
+                ShopCoupon.expires_at > now,
+            )
+        )
+        or 0
+    )
+    unassigned_account_rewards = (
+        db.scalar(
+            select(func.count(ShopCoupon.id)).where(
+                ShopCoupon.is_assigned.is_(False),
+                ShopCoupon.is_used.is_(False),
+                ShopCoupon.allow_lucky_drop.is_(True),
+                ShopCoupon.reward_type == "account",
                 ShopCoupon.expires_at > now,
             )
         )
@@ -1802,16 +1830,28 @@ def _get_coupon_stats(db: Session) -> AdminCouponStats:
     )
     drop_trigger_count = max(trigger_setting_count, log_count)
 
+    from ..core.config import get_settings
+
+    max_cooldown_days = max(1, min(90, get_settings().privacy_log_retention_days))
+    stored_cooldown_days = get_setting_int(db, "coupon_account_cooldown_days", default=7)
+
     return AdminCouponStats(
         total_coupons=total,
         assigned_coupons=assigned,
         unassigned_coupons=unassigned,
+        unassigned_coupon_rewards=unassigned_coupon_rewards,
+        unassigned_account_rewards=unassigned_account_rewards,
         used_coupons=used,
         total_campaigns=campaigns,
         drop_enabled=get_setting_bool(db, "coupon_drop_enabled", default=True),
         drop_probability=get_setting_int(db, "coupon_drop_probability", default=20),
         dynamic_drop=get_setting_bool(db, "coupon_dynamic_drop", default=True),
         daily_drop_limit=get_setting_int(db, "coupon_daily_drop_limit", default=100),
+        account_drop_share=get_setting_int(db, "coupon_account_drop_share", default=15),
+        account_daily_drop_limit=get_setting_int(db, "coupon_account_daily_drop_limit", default=3),
+        account_cooldown_days=max(1, min(max_cooldown_days, stored_cooldown_days)),
+        max_account_cooldown_days=max_cooldown_days,
+        account_min_register_minutes=get_setting_int(db, "coupon_account_min_register_minutes", default=5),
         drop_trigger_count=drop_trigger_count,
         expired_unassigned_coupons=expired_unassigned,
     )
@@ -1827,6 +1867,14 @@ def admin_update_coupon_settings(
     payload: AdminCouponSettingsUpdate,
     db: Session = Depends(get_db),
 ) -> AdminCouponStats:
+    from ..core.config import get_settings
+
+    max_cooldown_days = max(1, min(90, get_settings().privacy_log_retention_days))
+    if payload.account_cooldown_days is not None and payload.account_cooldown_days > max_cooldown_days:
+        raise HTTPException(
+            status_code=400,
+            detail=f"成品号冷却天数不能超过系统日志保留期上限（{max_cooldown_days} 天）",
+        )
     if payload.drop_enabled is not None:
         set_setting_str(db, "coupon_drop_enabled", "true" if payload.drop_enabled else "false")
     if payload.drop_probability is not None:
@@ -1836,6 +1884,18 @@ def admin_update_coupon_settings(
         set_setting_str(db, "coupon_dynamic_drop", "true" if payload.dynamic_drop else "false")
     if payload.daily_drop_limit is not None:
         set_setting_str(db, "coupon_daily_drop_limit", str(payload.daily_drop_limit))
+    if payload.account_drop_share is not None:
+        set_setting_str(db, "coupon_account_drop_share", str(max(0, min(100, payload.account_drop_share))))
+    if payload.account_daily_drop_limit is not None:
+        set_setting_str(db, "coupon_account_daily_drop_limit", str(max(0, min(1000, payload.account_daily_drop_limit))))
+    if payload.account_cooldown_days is not None:
+        set_setting_str(db, "coupon_account_cooldown_days", str(max(1, min(max_cooldown_days, payload.account_cooldown_days))))
+    if payload.account_min_register_minutes is not None:
+        set_setting_str(
+            db,
+            "coupon_account_min_register_minutes",
+            str(max(0, min(10080, payload.account_min_register_minutes))),
+        )
     db.commit()
     return _get_coupon_stats(db)
 
@@ -1864,6 +1924,7 @@ def admin_list_coupons(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     status: str = Query(default="all"),
+    reward_type: str = Query(default="all"),
     shop_id: int | None = Query(default=None),
     search: str = Query(default=""),
     db: Session = Depends(get_db),
@@ -1872,6 +1933,7 @@ def admin_list_coupons(
     page_val = page if isinstance(page, int) else 1
     page_size_val = page_size if isinstance(page_size, int) else 50
     status_val = status if isinstance(status, str) else "all"
+    reward_type_val = reward_type if isinstance(reward_type, str) else "all"
     shop_id_val = shop_id if isinstance(shop_id, int) else None
     search_val = search.strip() if isinstance(search, str) else ""
 
@@ -1892,12 +1954,22 @@ def admin_list_coupons(
     elif status_val == "used":
         stmt = stmt.where(ShopCoupon.is_used.is_(True))
 
+    if reward_type_val in ("coupon", "account"):
+        stmt = stmt.where(ShopCoupon.reward_type == reward_type_val)
+
     if shop_id_val is not None:
         stmt = stmt.where(ShopCoupon.shop_id == shop_id_val)
 
     if search_val:
         term = f"%{search_val}%"
-        stmt = stmt.where(or_(ShopCoupon.code.ilike(term), ShopCoupon.name.ilike(term), ShopCoupon.shop_name.ilike(term)))
+        stmt = stmt.where(
+            or_(
+                ShopCoupon.code.ilike(term),
+                ShopCoupon.name.ilike(term),
+                ShopCoupon.shop_name.ilike(term),
+                ShopCoupon.usage_note.ilike(term),
+            )
+        )
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     items = db.scalars(
@@ -1949,25 +2021,45 @@ def admin_import_coupons(
     payload: AdminCouponImportRequest,
     db: Session = Depends(get_db),
 ) -> AdminCouponImportResponse:
-    raw_lines = payload.codes_text.replace(",", "\n").replace(";", "\n").splitlines()
+    reward_type = payload.reward_type
+    if reward_type == "account":
+        # Preserve commas and semicolons inside account passwords/tokens.
+        raw_lines = payload.codes_text.splitlines()
+    else:
+        raw_lines = payload.codes_text.replace(",", "\n").replace(";", "\n").splitlines()
     codes = [line.strip() for line in raw_lines if line.strip()]
     if not codes:
-        raise HTTPException(status_code=400, detail="未检测到有效券码")
+        raise HTTPException(status_code=400, detail="未检测到有效券码或账号内容")
+    # Cap both character length and UTF-8 byte length so values always stay well
+    # below PostgreSQL's ~2704-byte B-tree unique index tuple limit.
+    if any(len(code) > 1000 or len(code.encode("utf-8")) > 1500 for code in codes):
+        raise HTTPException(
+            status_code=400,
+            detail="单条兑换码或账号内容过长（最多 1000 字符且 UTF-8 编码不超过 1500 字节）",
+        )
 
     now = datetime.now(timezone.utc)
     expires_at = payload.expires_at or (now + timedelta(days=30))
 
-    resolved_shop_id, resolved_shop_name, resolved_shop_url = _resolve_shop(
-        db,
-        shop_id=payload.shop_id,
-        shop_url=payload.shop_url,
-        shop_name=payload.shop_name,
-    )
-    # Unbound coupons would fall into the site-wide pool; require a resolvable shop.
-    if resolved_shop_id is None and not resolved_shop_url:
+    resolved_shop_id: int | None = None
+    resolved_shop_name = ""
+    resolved_shop_url = ""
+    shop_requested = bool(payload.shop_id or payload.shop_url.strip() or payload.shop_name.strip())
+    if shop_requested:
+        resolved_shop_id, resolved_shop_name, resolved_shop_url = _resolve_shop(
+            db,
+            shop_id=payload.shop_id,
+            shop_url=payload.shop_url,
+            shop_name=payload.shop_name,
+        )
+    # Shop coupons always require a resolvable shop. Standalone account rewards
+    # are allowed only when no shop binding was requested; an explicit but
+    # unresolvable shop binding must be rejected so shop-scoped credentials
+    # cannot silently fall into the standalone unbound pool.
+    if (reward_type == "coupon" or shop_requested) and resolved_shop_id is None and not resolved_shop_url:
         raise HTTPException(
             status_code=400,
-            detail="无法确定优惠券的店铺范围：请选择平台店铺，或提供有效的店铺链接",
+            detail="无法确定店铺绑定范围：请选择有效的平台店铺，或提供有效的店铺链接（导入独立福利请留空店铺信息）",
         )
 
     # Query existing codes in set
@@ -1978,6 +2070,8 @@ def admin_import_coupons(
     imported = 0
     skipped = 0
     seen_in_batch = set()
+    usage_note = payload.usage_note.strip()
+    stored_shop_name = resolved_shop_name or ("专属店铺" if reward_type == "coupon" else "")
 
     for code in codes:
         if code in existing_codes or code in seen_in_batch:
@@ -1986,12 +2080,15 @@ def admin_import_coupons(
         seen_in_batch.add(code)
         coupon = ShopCoupon(
             coupon_batch_id=payload.coupon_batch_id,
+            reward_type=reward_type,
             name=payload.name.strip(),
             code=code,
+            usage_note=usage_note,
+            allow_lucky_drop=payload.allow_lucky_drop,
             discount_amount=payload.discount_amount,
             min_spend=payload.min_spend,
             shop_id=resolved_shop_id,
-            shop_name=resolved_shop_name or "专属店铺",
+            shop_name=stored_shop_name,
             shop_url=resolved_shop_url,
             is_assigned=False,
             expires_at=expires_at,
@@ -2000,12 +2097,17 @@ def admin_import_coupons(
         imported += 1
 
     db.commit()
-    shop_title = resolved_shop_name or "指定店铺"
+    if reward_type == "account":
+        scope_label = f"【{resolved_shop_name}】" if resolved_shop_name else ""
+        message = f"成功{scope_label}导入 {imported} 个成品号/福利，跳过 {skipped} 条重复记录"
+    else:
+        shop_title = resolved_shop_name or "指定店铺"
+        message = f"成功为【{shop_title}】导入 {imported} 张券码，跳过 {skipped} 张重复券码"
     return AdminCouponImportResponse(
         success=True,
         imported_count=imported,
         skipped_count=skipped,
-        message=f"成功为【{shop_title}】导入 {imported} 张券码，跳过 {skipped} 张重复券码",
+        message=message,
     )
 
 
@@ -2146,24 +2248,33 @@ def admin_create_campaign(
 
     now = datetime.now(timezone.utc)
     expires_at = payload.expires_at or (now + timedelta(days=90))
+    reward_type = payload.reward_type
 
-    resolved_shop_id, resolved_shop_name, resolved_shop_url = _resolve_shop(
-        db,
-        shop_id=payload.shop_id,
-        shop_url=payload.shop_url,
-        shop_name=payload.shop_name,
-    )
-    # A campaign without any shop binding would silently fall back to the
-    # site-wide coupon pool when redeemed; reject it instead.
-    if resolved_shop_id is None and not resolved_shop_url:
+    resolved_shop_id: int | None = None
+    resolved_shop_name = ""
+    resolved_shop_url = ""
+    shop_requested = bool(payload.shop_id or (payload.shop_url or "").strip() or (payload.shop_name or "").strip())
+    if shop_requested:
+        resolved_shop_id, resolved_shop_name, resolved_shop_url = _resolve_shop(
+            db,
+            shop_id=payload.shop_id,
+            shop_url=payload.shop_url,
+            shop_name=payload.shop_name,
+        )
+    # Shop-coupon campaigns always require a resolvable shop. Standalone account
+    # campaigns are allowed only when no shop binding was requested; an explicit
+    # but unresolvable shop binding must be rejected so credentials cannot leak
+    # across storefronts.
+    if (reward_type == "coupon" or shop_requested) and resolved_shop_id is None and not resolved_shop_url:
         raise HTTPException(
             status_code=400,
-            detail="无法确定活动的店铺范围：请选择平台店铺，或提供有效的店铺链接",
+            detail="无法确定活动的店铺范围：请选择有效的平台店铺，或提供有效的店铺链接（独立福利口令请留空店铺信息）",
         )
 
     campaign = CouponCampaign(
         campaign_code=code,
         title=payload.title.strip(),
+        reward_type=reward_type,
         coupon_batch_id=payload.coupon_batch_id,
         shop_id=resolved_shop_id,
         shop_name=resolved_shop_name or None,

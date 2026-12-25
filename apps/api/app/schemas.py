@@ -1423,8 +1423,11 @@ class UserSubscriptionListOut(BaseModel):
 
 class CouponRead(BaseModel):
     id: int
+    reward_type: str = "coupon"
     name: str
     code: str
+    usage_note: str = ""
+    allow_lucky_drop: bool = True
     discount_amount: Decimal
     min_spend: Decimal
     shop_name: str
@@ -1445,7 +1448,14 @@ class UserCouponListOut(BaseModel):
 
 
 class CouponRedeemRequest(BaseModel):
-    code: str = Field(min_length=1, max_length=64)
+    code: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("code")
+    @classmethod
+    def validate_code_bytes(cls, value: str) -> str:
+        if len(value.strip().encode("utf-8")) > 1500:
+            raise ValueError("code exceeds maximum UTF-8 byte length (1500 bytes)")
+        return value
 
 
 class CouponClaimResponse(BaseModel):
@@ -1458,6 +1468,7 @@ class CampaignRead(BaseModel):
     id: int
     campaign_code: str
     title: str
+    reward_type: str = "coupon"
     coupon_batch_id: int
     shop_id: int | None = None
     shop_url: str | None = None
@@ -1475,6 +1486,10 @@ class CouponDropStatus(BaseModel):
     probability: int
     has_stock: bool
     remaining_stock: int
+    has_coupon_stock: bool = False
+    has_account_stock: bool = False
+    eligible_for_account: bool = False
+    account_min_age_minutes: int = 5
 
 
 class CouponDropQualificationResponse(BaseModel):
@@ -1506,12 +1521,19 @@ class AdminCouponStats(BaseModel):
     total_coupons: int
     assigned_coupons: int
     unassigned_coupons: int
+    unassigned_coupon_rewards: int = 0
+    unassigned_account_rewards: int = 0
     used_coupons: int
     total_campaigns: int
     drop_enabled: bool
     drop_probability: int
     dynamic_drop: bool
     daily_drop_limit: int
+    account_drop_share: int = 15
+    account_daily_drop_limit: int = 3
+    account_cooldown_days: int = 7
+    max_account_cooldown_days: int = 90
+    account_min_register_minutes: int = 5
     drop_trigger_count: int = 0
     expired_unassigned_coupons: int = 0
 
@@ -1526,16 +1548,23 @@ class AdminCouponSettingsUpdate(BaseModel):
     drop_probability: int | None = Field(default=None, ge=0, le=100)
     dynamic_drop: bool | None = None
     daily_drop_limit: int | None = Field(default=None, ge=1, le=1000)
+    account_drop_share: int | None = Field(default=None, ge=0, le=100)
+    account_daily_drop_limit: int | None = Field(default=None, ge=0, le=1000)
+    account_cooldown_days: int | None = Field(default=None, ge=1, le=90)
+    account_min_register_minutes: int | None = Field(default=None, ge=0, le=10080)
 
 
 class AdminCouponImportRequest(BaseModel):
-    name: str = "专享立减券"
-    discount_amount: Decimal = Field(default=Decimal("5.00"), gt=0, max_digits=10, decimal_places=2)
+    reward_type: Literal["coupon", "account"] = "coupon"
+    name: str = Field(default="专享立减券", min_length=1, max_length=120)
+    discount_amount: Decimal = Field(default=Decimal("5.00"), ge=0, max_digits=10, decimal_places=2)
     min_spend: Decimal = Field(default=Decimal("15.00"), ge=0, max_digits=10, decimal_places=2)
     expires_at: datetime | None = None
-    shop_name: str = ""
+    shop_name: str = Field(default="", max_length=100)
     shop_url: str = ""
     shop_id: int | None = None
+    usage_note: str = Field(default="", max_length=500)
+    allow_lucky_drop: bool = True
     coupon_batch_id: int = 0
     codes_text: str = Field(min_length=1)
 
@@ -1559,6 +1588,12 @@ class AdminCouponImportRequest(BaseModel):
         if normalized.astimezone(timezone.utc) <= datetime.now(timezone.utc):
             raise ValueError("expires_at must be in the future")
         return normalized
+
+    @model_validator(mode="after")
+    def validate_reward_fields(self) -> AdminCouponImportRequest:
+        if self.reward_type == "coupon" and self.discount_amount <= 0:
+            raise ValueError("discount_amount must be greater than 0 for shop coupons")
+        return self
 
 
 class AdminCouponSyncRequest(BaseModel):
@@ -1584,6 +1619,7 @@ class AdminCouponPageOut(BaseModel):
 class AdminCampaignCreate(BaseModel):
     campaign_code: str = Field(min_length=2, max_length=64)
     title: str = Field(min_length=2, max_length=120)
+    reward_type: Literal["coupon", "account"] = "coupon"
     coupon_batch_id: int = 0
     shop_id: int | None = None
     shop_url: str | None = None

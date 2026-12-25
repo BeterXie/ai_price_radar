@@ -61,5 +61,9 @@ test("report, demo, skill pagination, and OG routes keep their review protection
   assert.match(login, /code\.length !== 6/);
   assert.doesNotMatch(coupon, /role="dialog"[\s\S]{0,100}role="dialog"/);
   assert.match(coupon, /safeExternalHttpsUrl/);
+  assert.match(coupon, /hasActiveGlobalOverlay/);
+  assert.match(coupon, /AUTH_CHANGE_EVENT/);
+  assert.match(coupon, /break-all/);
+  assert.match(coupon, /pathname === "\/"/);
   assert.match(markdown, /key="code-end"/);
 });

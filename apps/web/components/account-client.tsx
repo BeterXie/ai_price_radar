@@ -1009,18 +1009,83 @@ export function AccountClient() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {coupons.map((coupon) => {
+                const isAccountReward = coupon.reward_type === "account";
                 const isExpired =
                   Boolean(coupon.expires_at) &&
                   new Date(coupon.expires_at as string).getTime() < Date.now();
                 const isUsable = !coupon.is_used && !isExpired;
                 const hasShopUrl = Boolean(coupon.shop_url?.trim());
-                const shopLabel = coupon.shop_name?.trim() || "未指定店铺";
-                const statusLabel = coupon.is_used ? "已核销" : isExpired ? "已过期" : "可使用";
-                const statusClass = coupon.is_used
-                  ? "bg-zinc-500/15 border-zinc-500/30 text-zinc-600"
-                  : isExpired
-                    ? "bg-rose-500/15 border-rose-500/30 text-rose-700"
-                    : "bg-emerald-500/15 border-emerald-500/30 text-emerald-800";
+                const trimmedShopName = coupon.shop_name?.trim() || "";
+                const shopLabel = trimmedShopName || (isAccountReward ? "站内福利" : "未指定店铺");
+                let headerScopeTitle = shopLabel;
+                if (isAccountReward) {
+                  headerScopeTitle = trimmedShopName ? `成品号 · ${trimmedShopName}` : "成品账号 / 站内福利";
+                }
+                let footerScopeText = `仅限 ${shopLabel} 使用`;
+                if (isAccountReward) {
+                  footerScopeText = trimmedShopName ? `来源：${trimmedShopName}` : "站内彩蛋 / 福利兑换";
+                }
+                let statusLabel = "可使用";
+                let statusClass = "bg-emerald-500/15 border-emerald-500/30 text-emerald-800";
+                if (coupon.is_used) {
+                  statusLabel = "已核销";
+                  statusClass = "bg-zinc-500/15 border-zinc-500/30 text-zinc-600";
+                } else if (isExpired) {
+                  statusLabel = "已过期";
+                  statusClass = "bg-rose-500/15 border-rose-500/30 text-rose-700";
+                }
+                let copyLabel = "复制";
+                if (copiedCode === coupon.code) {
+                  copyLabel = "已复制";
+                } else if (copyFailedCode === coupon.code) {
+                  copyLabel = "复制失败";
+                }
+                let actionControl: React.ReactNode = null;
+                if (isUsable && hasShopUrl) {
+                  actionControl = (
+                    <a
+                      href={coupon.shop_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(event) => {
+                        handleShopOutboundClick(event, {
+                          url: coupon.shop_url,
+                          shopName: coupon.shop_name,
+                          itemName: coupon.name,
+                        });
+                      }}
+                      onAuxClick={(event) => {
+                        handleShopOutboundAuxClick(event, {
+                          url: coupon.shop_url,
+                          shopName: coupon.shop_name,
+                          itemName: coupon.name,
+                        });
+                      }}
+                      className="button-primary tactile px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0"
+                    >
+                      <span>{isAccountReward ? "前往使用" : "去店铺使用"}</span>
+                      <ArrowSquareOut size={12} />
+                    </a>
+                  );
+                } else if (isUsable && !isAccountReward) {
+                  actionControl = (
+                    <span
+                      className="px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0 border border-[color:var(--line)] text-[color:var(--muted)] cursor-not-allowed"
+                      title="该优惠券暂未配置店铺跳转链接"
+                    >
+                      <span>店铺链接未配置</span>
+                    </span>
+                  );
+                } else if (!isUsable) {
+                  actionControl = (
+                    <span
+                      className="px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0 border border-[color:var(--line)] text-[color:var(--muted)] cursor-not-allowed"
+                      title={coupon.is_used ? "该券已核销，无法再次使用" : "该券已过期"}
+                    >
+                      <span>{coupon.is_used ? "已核销" : "已过期"}</span>
+                    </span>
+                  );
+                }
                 return (
                 <div
                   key={coupon.id}
@@ -1032,8 +1097,12 @@ export function AccountClient() {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-[10px] font-semibold tracking-[.06em] text-[color:var(--muted)] uppercase">适用店铺</p>
-                      <p className="mt-0.5 truncate text-xs font-bold text-[color:var(--ink)]" title={shopLabel}>{shopLabel}</p>
+                      <p className="text-[10px] font-semibold tracking-[.06em] text-[color:var(--muted)] uppercase">
+                        {isAccountReward ? "福利类型" : "适用店铺"}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs font-bold text-[color:var(--ink)]" title={shopLabel}>
+                        {headerScopeTitle}
+                      </p>
                     </div>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${statusClass}`}>
                       {statusLabel}
@@ -1041,88 +1110,67 @@ export function AccountClient() {
                   </div>
 
                   <div>
-                    <div className="flex items-baseline gap-1 text-[color:var(--ink)]">
-                      <span className="text-xs font-bold">¥</span>
-                      <span className="text-2xl font-black tracking-tight">{coupon.discount_amount}</span>
-                      <span className="ml-1.5 text-xs text-[color:var(--muted)]">
-                        满 {coupon.min_spend} 元可用
-                      </span>
-                    </div>
-                    <h4 className="text-xs sm:text-sm font-bold text-[color:var(--ink)] mt-1.5">
-                      {coupon.name}
-                    </h4>
+                    {isAccountReward ? (
+                      <>
+                        <span className="inline-flex items-center rounded-full bg-indigo-500/15 border border-indigo-500/25 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                          成品账号 / 免费福利
+                        </span>
+                        <h4 className="text-sm font-bold text-[color:var(--ink)] mt-1.5 break-words">
+                          {coupon.name}
+                        </h4>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-baseline gap-1 text-[color:var(--ink)]">
+                          <span className="text-xs font-bold">¥</span>
+                          <span className="text-2xl font-black tracking-tight">{coupon.discount_amount}</span>
+                          <span className="ml-1.5 text-xs text-[color:var(--muted)]">
+                            满 {coupon.min_spend} 元可用
+                          </span>
+                        </div>
+                        <h4 className="text-xs sm:text-sm font-bold text-[color:var(--ink)] mt-1.5 break-words">
+                          {coupon.name}
+                        </h4>
+                      </>
+                    )}
+                    {coupon.usage_note ? (
+                      <p className="mt-2 rounded-lg border border-[color:var(--line)] bg-[color:var(--subtle)]/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-[color:var(--ink)] whitespace-pre-wrap break-words">
+                        {coupon.usage_note}
+                      </p>
+                    ) : null}
                   </div>
 
-                  <div className="pt-2.5 border-t hairline flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-[color:var(--muted)]">券码:</span>
-                      <code className="px-2 py-0.5 rounded bg-[color:var(--panel)] border border-[color:var(--line)] font-mono font-bold text-[color:var(--ink)] text-xs tracking-wider">
-                        {coupon.code}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(coupon.code)}
-                        className="button-secondary tactile p-1.5 rounded-lg text-xs inline-flex items-center gap-1"
-                        title="复制券码"
-                      >
-                        {copiedCode === coupon.code ? (
-                          <Check size={14} className="text-emerald-700" weight="bold" />
-                        ) : (
-                          <Copy size={14} />
-                        )}
-                        <span className="text-[11px]">
-                          {copiedCode === coupon.code
-                            ? "已复制"
-                            : copyFailedCode === coupon.code
-                              ? "复制失败"
-                              : "复制"}
-                        </span>
-                      </button>
+                  <div className="pt-2.5 border-t hairline space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[color:var(--muted)]">
+                        {isAccountReward ? "账号 / 福利内容：" : "券码："}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(coupon.code)}
+                          className="button-secondary tactile p-1.5 rounded-lg text-xs inline-flex items-center gap-1 shrink-0"
+                          title={isAccountReward ? "复制内容" : "复制券码"}
+                        >
+                          {copiedCode === coupon.code ? (
+                            <Check size={14} className="text-emerald-700" weight="bold" />
+                          ) : (
+                            <Copy size={14} />
+                          )}
+                          <span className="text-[11px]">{copyLabel}</span>
+                        </button>
+
+                        {actionControl}
+                      </div>
                     </div>
 
-                    {isUsable && hasShopUrl ? (
-                      <a
-                        href={coupon.shop_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(event) => {
-                          handleShopOutboundClick(event, {
-                            url: coupon.shop_url,
-                            shopName: coupon.shop_name,
-                            itemName: coupon.name,
-                          });
-                        }}
-                        onAuxClick={(event) => {
-                          handleShopOutboundAuxClick(event, {
-                            url: coupon.shop_url,
-                            shopName: coupon.shop_name,
-                            itemName: coupon.name,
-                          });
-                        }}
-                        className="button-primary tactile px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 self-start sm:self-auto"
-                      >
-                        <span>去店铺使用</span>
-                        <ArrowSquareOut size={12} />
-                      </a>
-                    ) : isUsable ? (
-                      <span
-                        className="px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 self-start sm:self-auto border border-[color:var(--line)] text-[color:var(--muted)] cursor-not-allowed"
-                        title="该优惠券暂未配置店铺跳转链接"
-                      >
-                        <span>店铺链接未配置</span>
-                      </span>
-                    ) : (
-                      <span
-                        className="px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 self-start sm:self-auto border border-[color:var(--line)] text-[color:var(--muted)] cursor-not-allowed"
-                        title={coupon.is_used ? "该券已核销，无法再次使用" : "该券已过期"}
-                      >
-                        <span>{coupon.is_used ? "已核销" : "已过期"}</span>
-                      </span>
-                    )}
+                    <code className="block w-full max-h-40 overflow-y-auto px-2.5 py-1.5 rounded-lg bg-[color:var(--subtle)]/50 border border-[color:var(--line)] font-mono font-bold text-[color:var(--ink)] text-xs leading-relaxed break-all select-all">
+                      {coupon.code}
+                    </code>
                   </div>
 
                   <div className="text-[10px] text-[color:var(--muted)] flex flex-wrap items-center justify-between gap-2">
-                    <span>仅限 {shopLabel} 使用</span>
+                    <span>{footerScopeText}</span>
                     <span>有效期至：{new Date(coupon.expires_at).toLocaleDateString()}</span>
                   </div>
                 </div>

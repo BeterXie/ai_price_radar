@@ -1030,21 +1030,44 @@ export function UsersAdminPanel({
                   {userDetail?.coupons.length === 0 ? (
                     <p className="py-8 text-center text-[color:var(--muted)]">该用户暂未领取任何优惠券</p>
                   ) : (
-                    userDetail?.coupons.map((c) => (
+                    userDetail?.coupons.map((c) => {
+                      const isAccountReward = c.reward_type === "account";
+                      const expiryText = formatDateTime(c.expires_at);
+                      let metaSummary = `所属店铺: ${c.shop_name || "未指定"} · 满 ${c.min_spend} 减 ${c.discount_amount} 元 · 到期时间: ${expiryText}`;
+                      if (isAccountReward) {
+                        const sourcePrefix = c.shop_name ? `关联: ${c.shop_name} · ` : "";
+                        metaSummary = `${sourcePrefix}到期时间: ${expiryText}`;
+                      }
+                      return (
                       <div
                         key={c.id}
-                        className="rounded-lg border border-[color:var(--line)] bg-[color:var(--paper)] p-3 flex items-center justify-between"
+                        className="rounded-lg border border-[color:var(--line)] bg-[color:var(--paper)] p-3 flex items-start justify-between gap-3"
                       >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-[color:var(--ink)]">{c.name}</span>
-                            <span className="mono rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-900 border border-amber-200">
-                              券码: {c.code}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                isAccountReward
+                                  ? "bg-indigo-500/15 text-indigo-800"
+                                  : "bg-amber-500/15 text-amber-800"
+                              }`}
+                            >
+                              {isAccountReward ? "成品号/福利" : "店铺券"}
                             </span>
+                            <span className="font-bold text-[color:var(--ink)]">{c.name}</span>
                           </div>
+                          <div className="mt-1.5">
+                            <code className="mono block rounded bg-amber-100/80 px-2 py-1 text-[11px] font-bold text-amber-900 border border-amber-200 break-all">
+                              {c.code}
+                            </code>
+                          </div>
+                          {c.usage_note ? (
+                            <p className="text-[11px] text-[color:var(--ink)]/80 mt-1 whitespace-pre-wrap break-words">
+                              说明: {c.usage_note}
+                            </p>
+                          ) : null}
                           <p className="text-[11px] text-[color:var(--muted)] mt-1">
-                            所属店铺: {c.shop_name} · 满 {c.min_spend} 减 {c.discount_amount} 元 · 到期时间:{" "}
-                            {formatDateTime(c.expires_at)}
+                            {metaSummary}
                           </p>
                         </div>
                         <div className="shrink-0 text-right">
@@ -1063,7 +1086,8 @@ export function UsersAdminPanel({
                           )}
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               )}
