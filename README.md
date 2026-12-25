@@ -164,6 +164,15 @@ GET  https://ai.pricememo.cn/api/v1/watch.atom?targets=chatgpt-plus:100,claude-p
 
 完整工具参数与测试方式见 [`packages/mcp-server/README.md`](./packages/mcp-server/README.md)。
 
+#### 在 Glama 上在线试用（MCP Inspector）
+
+[![AI Price Memory MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/BeterXie/ai_price_radar/badges/card.svg)](https://glama.ai/mcp/servers/BeterXie/ai_price_radar)
+
+安装前也可以直接在 [Glama MCP Server 页面](https://glama.ai/mcp/servers/BeterXie/ai_price_radar) 中：
+
+- 浏览本 MCP Server 的工具定义与质量评分
+- 使用 [Glama MCP Inspector](https://glama.ai/mcp/inspector) 在线测试工具调用
+
 ---
 
 ## 不做什么与中立边界

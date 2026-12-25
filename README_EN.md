@@ -99,6 +99,15 @@ Query live AI subscription pricing, 90-day history, and API relay health directl
 
 See [`packages/mcp-server/README.md`](./packages/mcp-server/README.md) for all 5 tools, environment variables, and verification tests.
 
+### Try on Glama
+
+[![AI Price Memory MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/BeterXie/ai_price_radar/badges/card.svg)](https://glama.ai/mcp/servers/BeterXie/ai_price_radar)
+
+Visit the [AI Price Memory MCP server listing on Glama](https://glama.ai/mcp/servers/BeterXie/ai_price_radar) to:
+
+- browse the server's tools and check its quality score
+- test the server online using [MCP Inspector](https://glama.ai/mcp/inspector) before installing locally
+
 ## Tech Stack
 
 - **Web**: Next.js 15, React 19, Tailwind CSS 4

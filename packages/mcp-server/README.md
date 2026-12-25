@@ -1,6 +1,10 @@
 # AI Price Memory MCP Server
 
+[![AI Price Memory MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/BeterXie/ai_price_radar/badges/card.svg)](https://glama.ai/mcp/servers/BeterXie/ai_price_radar)
+
 Read-only Model Context Protocol (MCP) server for [AI Price Memory (`ai.pricememo.cn`)](https://ai.pricememo.cn/).
+
+Visit the [Glama MCP Server listing](https://glama.ai/mcp/servers/BeterXie/ai_price_radar) to browse the server's tools, check its quality score, or test the server online using [MCP Inspector](https://glama.ai/mcp/inspector) before installing.
 
 Let Claude Desktop, Cursor, Windsurf, Codex, or any MCP client query live AI subscription quotes, 90-day price history, API relay health/Prompt Cache hit rates, and immutable catalog snapshots without scraping HTML or configuring API keys.
 
