@@ -5,6 +5,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
 import { SlidingThumb } from "@/components/motion/sliding-segments";
+import { dismissGlassDialog, LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import type { AuthSessionState } from "@/lib/types";
 import {
   loginWithPassword,
@@ -60,6 +61,11 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
     onClose();
   }, [onClose]);
 
+  const dismiss = useCallback(() => {
+    if (loading) closeModal();
+    else dismissGlassDialog(dialogRef.current, closeModal);
+  }, [closeModal, loading]);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -93,7 +99,12 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   useEffect(() => {
     if (!isOpen || !mounted) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    return () => previouslyFocused?.focus?.();
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = overflow;
+      previouslyFocused?.focus?.({ preventScroll: true });
+    };
   }, [isOpen, mounted]);
 
   useEffect(() => {
@@ -114,7 +125,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        closeModal();
+        dismiss();
         return;
       }
       if (event.key !== "Tab") return;
@@ -142,7 +153,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [closeModal, isOpen, mounted]);
+  }, [dismiss, isOpen, mounted]);
 
   const handleBackToEmail = useCallback(() => {
     // Reset before showing the email step so a late response from the previous
@@ -324,7 +335,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
       {/* Editorial Dimmed Backdrop */}
       <div
         className="bencho-backdrop fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
-        onClick={closeModal}
+        onClick={dismiss}
         aria-hidden="true"
       />
 
@@ -334,9 +345,10 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
         className="site-dialog login-dialog relative w-full max-w-md my-auto rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 sm:p-8 shadow-2xl text-[color:var(--ink)] z-10 focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
+        <LiquidGlassLayers variant="dialog" />
         <button
           type="button"
-          onClick={closeModal}
+          onClick={dismiss}
           className="icon-bloom absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full text-[color:var(--muted)] hover:text-[color:var(--ink)]"
           aria-label="关闭"
         >
@@ -479,7 +491,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
 
             {mode === "code" ? (
               /* Email code login form (existing flow) */
-              <form id="login-fields" role="tabpanel" aria-labelledby="login-tab-code" onSubmit={step === "email" ? handleSendCode : handleVerify} className="space-y-4">
+              <form key={step} id="login-fields" role="tabpanel" aria-labelledby="login-tab-code" onSubmit={step === "email" ? handleSendCode : handleVerify} className="space-y-4">
                 <div>
                   <label htmlFor="login-email" className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
                     电子邮箱
@@ -566,7 +578,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
               </form>
             ) : (
               /* Password login form */
-              <form id="login-fields" role="tabpanel" aria-labelledby="login-tab-password" onSubmit={handlePasswordLogin} className="space-y-4">
+              <form key="password" id="login-fields" role="tabpanel" aria-labelledby="login-tab-password" onSubmit={handlePasswordLogin} className="space-y-4">
                 <div>
                   <label htmlFor="login-email" className="block text-xs font-semibold text-[color:var(--ink)] mb-1.5">
                     电子邮箱

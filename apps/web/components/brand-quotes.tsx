@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpRight, Fire, Flag, Storefront, X } from "@phosphor-icons/react";
 import { SITE_ID } from "@/lib/brands";
+import { dismissGlassDialog, LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import { offerClickInit, quoteAvailable, quoteBrand, quoteCategory, quoteDelivery, quoteInventory, quotePeriod, quoteProductHref, searchClickContext, type SearchClickContext } from "@/lib/brand-quotes";
 import { money, exactTime, relativeTime } from "@/lib/format";
 import { WARRANTY_LABELS } from "@/lib/catalog";
@@ -71,6 +72,11 @@ function Heat({ activity, grouped, failed }: { activity?: QuoteActivity; grouped
 
 export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sponsor, standalone = false }: { quote: Quote; view: "shops" | "description"; snapshotId?: number | null; filterQuery: string; onClose?: () => void; sponsor?: ContextualAds["detail"]; standalone?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const dismiss = () => {
+    if (onClose) dismissGlassDialog(dialog.current, onClose);
+    else dialog.current?.close();
+  };
   const header = useRef<HTMLElement>(null);
   const shopList = useRef<HTMLElement>(null);
   const riskNote = useRef<HTMLParagraphElement>(null);
@@ -144,7 +150,7 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
     };
     align();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(align);
-    if (panel.firstElementChild) observer?.observe(panel.firstElementChild);
+    if (contentRef.current) observer?.observe(contentRef.current);
     observer?.observe(panel);
     const handleScroll = () => {
       if (Math.abs(panel.scrollTop - alignedTop) < 1) return;
@@ -226,7 +232,7 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
   const Heading = standalone ? "h1" : "h2";
   const stickyToolbar = isPrimaryMarket && !standalone;
   const title = <Heading id="quote-dialog-title">{quote.offer.original_name}</Heading>;
-  const content = <div className="quote-dialog-inner">
+  const content = <div ref={contentRef} className="quote-dialog-inner">
       <header ref={header}>
         <div>
           <p>{quote.name || quoteBrand(quote.slug)} · {quoteCategory(quote.offer)}</p>
@@ -237,7 +243,7 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
             {atShops ? <>回到原文<ArrowUp aria-hidden size={15} weight="bold" /></> : <>看店铺报价<ArrowDown aria-hidden size={15} weight="bold" /></>}
           </button>
         )}
-        {!standalone && <button type="button" autoFocus className="quote-close" onClick={onClose} aria-label="关闭报价详情"><X size={22} /></button>}
+        {!standalone && <button type="button" autoFocus className="quote-close" onClick={dismiss} aria-label="关闭报价详情"><X size={22} /></button>}
       </header>
       {stickyToolbar && title}
       <div className={`quote-detail-overview${sponsor ? " has-sponsor" : ""}${sponsor && sponsor.length > 1 ? " has-sponsor-group" : ""}`}>
@@ -284,7 +290,10 @@ export function QuoteDetails({ quote, view, snapshotId, filterQuery, onClose, sp
         : <>{shopSection}{sponsor && <SponsorGroup items={sponsor} className="quote-detail-sponsor quote-detail-sponsor-mobile" />}{descriptionSection}</>}
     </div>;
   if (standalone) return <section className="quote-dialog quote-detail-page" aria-labelledby="quote-dialog-title">{content}</section>;
-  return <dialog ref={dialog} className="quote-dialog" aria-labelledby="quote-dialog-title" onCancel={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>{content}</dialog>;
+  return <dialog ref={dialog} className="quote-dialog" aria-labelledby="quote-dialog-title" onCancel={(event) => { event.preventDefault(); dismiss(); }} onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}>
+    <LiquidGlassLayers variant="dialog" />
+    {content}
+  </dialog>;
 }
 
 export function BrandQuotes({ groups, offers, productSlug = "", snapshotId, filterQuery = "", footer, contextAds }: { groups?: OfferGroup[]; offers?: Offer[]; productSlug?: string; snapshotId?: number | null; filterQuery?: string; footer: ReactNode; contextAds?: ContextualAds }) {

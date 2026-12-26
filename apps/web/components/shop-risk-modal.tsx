@@ -4,6 +4,7 @@ import type { MouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ArrowSquareOut, Flag, ShieldWarning, X } from "@phosphor-icons/react";
 import { ShopAlipayPacket } from "@/components/alipay-packet";
+import { dismissGlassDialog, LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import {
   QUICK_FEEDBACK_OPTIONS,
   buildQuickFeedbackPayload,
@@ -119,7 +120,7 @@ export function ShopRiskModalHost({ showPacket = false }: { showPacket?: boolean
   const host = extractTargetHost(target.url);
   const close = () => {
     targetGenRef.current += 1;
-    setTarget(null);
+    dismissGlassDialog(dialogRef.current, () => setTarget(null));
   };
 
   const handleConfirm = () => {
@@ -177,6 +178,7 @@ export function ShopRiskModalHost({ showPacket = false }: { showPacket?: boolean
       }}
     >
       <div className="shop-risk-dialog-card">
+        <LiquidGlassLayers variant="dialog" />
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="shop-risk-icon" aria-hidden="true">

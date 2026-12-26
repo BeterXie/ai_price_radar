@@ -67,7 +67,7 @@ test("history panel renders a stable loading strip labelled with the probe model
 
 test("station card does not load history or model catalog before details are opened", () => {
   const station = {
-    id: 1, name: "Relay", url: "https://relay.example.com", updated_at: null, price_note: "按量", billing_note: "",
+    id: 1, name: "Relay", url: "https://relay.example.com", updated_at: null, price_note: "按量", billing_note: "", is_sponsored: true,
     supported_models: [], tags: [], groups: [], description: "", tagline: "",
     model_catalog: {
       status: "ok",
@@ -80,6 +80,12 @@ test("station card does not load history or model catalog before details are ope
   };
   for (const view of ["card", "list"]) {
     const html = renderToStaticMarkup(createElement(RelayStationCard, { station, view, initialNow: 0 }));
+    const overview = html.split('<details')[0];
+    assert.match(html, /data-sponsored="true"/);
+    assert.match(overview, /class="ad-badge">赞助<\/span>/);
+    assert.match(overview, /relay-metrics/);
+    assert.match(overview, /relay-group-picker/);
+    assert.equal((overview.match(/data-tone="empty"/g) || []).length, 60);
     assert.match(html, /relay-description/);
     assert.doesNotMatch(html, /relay-30d/);
     assert.doesNotMatch(html, /密钥可见模型目录/);

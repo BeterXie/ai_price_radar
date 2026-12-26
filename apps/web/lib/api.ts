@@ -198,7 +198,7 @@ export async function getAdSlots(placement: string, limit = 3, sponsorDomain?: s
       promoApiPath(`/ads?${query}`),
       0,
       {
-          ...(placement === "shop_submit" || placement.endsWith("_feed") || placement.endsWith("_detail")
+          ...(placement === "shop_submit" || placement === "relay_hub" || placement.endsWith("_feed") || placement.endsWith("_detail")
             ? { cache: "no-store" as const }
             : { next: { revalidate: 60 } }),
         signal: AbortSignal.timeout(1500),

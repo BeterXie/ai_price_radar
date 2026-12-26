@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { RelayHealth as Health } from "@/lib/types";
 import { exactTime, relativeTime } from "@/lib/format";
 import { RELAY_STATUS_LABELS as labels } from "@/lib/relay-history";
@@ -40,12 +41,24 @@ export function RelayHealthStatus({ health }: { health?: Health }) {
   return <span className="relay-health-status" data-status={status}>{labels[status] || "状态待确认"}</span>;
 }
 
-export function RelayHealthPanel({ health, now }: { health?: Health; now: number }) {
-  const status = health?.status || "not_checked";
-  const samples = (health?.recent_samples || []).slice(-60);
+// The relative time and billing group can change independently of the 60 probe results.
+const RelaySamples = memo(function RelaySamples({ recent }: { recent?: Health["recent_samples"] }) {
+  const samples = (recent || []).slice(-60);
   const successes = samples.filter((sample) => sample.status === "healthy").length;
   const diagnostics = samples.filter((sample) => ["credential_error", "config_error"].includes(sample.status)).length;
   const sampleLabel = `近 7 天最近 ${samples.length} 次检测，成功 ${successes} 次、异常 ${samples.length - successes - diagnostics} 次、配置诊断 ${diagnostics} 次；从旧到新，灰色表示无样本`;
+  return (
+    <div className="relay-samples" role="img" aria-label={sampleLabel}>
+      {Array.from({ length: 60 }, (_, index) => {
+        const sample = samples[index - (60 - samples.length)];
+        return <span key={index} data-tone={sampleTone(sample?.status)} aria-hidden="true" title={sample ? `${exactTime(sample.checked_at)} · ${labels[sample.status] || "异常"} · ${latency(sample.latency_ms)}` : "暂无样本"} />;
+      })}
+    </div>
+  );
+});
+
+export function RelayHealthPanel({ health, now }: { health?: Health; now: number }) {
+  const status = health?.status || "not_checked";
   const cacheLabels: Record<string, string> = { healthy: "用量完整", skipped: "首轮失败，未重复请求", usage_missing: "未返回完整缓存用量", insufficient_input: "报告输入过短，未纳入统计" };
   const cacheSamples = health?.cache_sample_count_24h || 0;
   const cacheMeanSamples = Math.max(0, cacheSamples - 2);
@@ -59,13 +72,8 @@ export function RelayHealthPanel({ health, now }: { health?: Health; now: number
         <div title={`近 24 小时 ${health?.first_token_sample_count_24h || 0} 次成功流式探测请求，从发起到首个答案文本的等待时间中位数。心跳与思考片段不作为首字。`}><dt>首字 P50 <span>· 24h</span></dt><dd>{latency(health?.first_token_p50_ms)}</dd></div>
       </dl>
       <p className="relay-benchmark-caption">缓存：{cacheSamples}/{health?.cache_attempt_count_24h || 0} 次非零样本 · {cacheSamples >= 3 ? `去极值后 ${cacheMeanSamples} 次均值` : "满 3 个非零样本后计算"}</p>
-      <div className="relay-history-heading"><span>近 60 次检测 <span>· {samples.length} 次记录</span></span><span>{health?.checked_at ? <time dateTime={health.checked_at} title={exactTime(health.checked_at)}>{relativeTime(health.checked_at, now)}检测</time> : "等待首次检测"}</span></div>
-      <div className="relay-samples" role="img" aria-label={sampleLabel}>
-        {Array.from({ length: 60 }, (_, index) => {
-          const sample = samples[index - (60 - samples.length)];
-          return <span key={index} data-tone={sampleTone(sample?.status)} aria-hidden="true" title={sample ? `${exactTime(sample.checked_at)} · ${labels[sample.status] || "异常"} · ${latency(sample.latency_ms)}` : "暂无样本"} />;
-        })}
-      </div>
+      <div className="relay-history-heading"><span>近 60 次检测 <span>· {Math.min(60, health?.recent_samples?.length || 0)} 次记录</span></span><span>{health?.checked_at ? <time dateTime={health.checked_at} title={exactTime(health.checked_at)}>{relativeTime(health.checked_at, now)}检测</time> : "等待首次检测"}</span></div>
+      <RelaySamples recent={health?.recent_samples} />
       <p className="relay-sample-caption"><span>较早</span><span>每格一次 · 最近</span></p>
     </section>
   );

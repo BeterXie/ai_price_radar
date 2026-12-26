@@ -474,6 +474,7 @@ export function LuckyCouponDrop() {
             aria-label="站点惊喜福利"
             className="site-dialog coupon-dialog relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-[color:var(--line-strong)] bg-[color:var(--panel)] p-6 shadow-2xl z-10 space-y-4 outline-none"
           >
+            <LiquidGlassLayers variant="dialog" />
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-800">

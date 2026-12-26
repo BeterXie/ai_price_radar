@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ArrowRight, Flask, Sparkle, X } from "@phosphor-icons/react";
 import { releaseGlobalOverlay, tryAcquireGlobalOverlay } from "@/lib/global-overlay";
 import { SKILLS_CATEGORY_HREF } from "@/lib/mobile-tabbar";
+import { dismissGlassDialog, LiquidGlassLayers } from "@/components/motion/liquid-glass";
 
 const FEATURE_STORAGE_KEY = "apr:feature_notice:skills_benchmark_v3753";
 const OVERLAY_OWNER = "feature-notice";
@@ -27,6 +28,8 @@ export function NewFeatureModal() {
     setIsOpen(false);
     releaseGlobalOverlay(OVERLAY_OWNER);
   }, []);
+
+  const dismiss = useCallback(() => dismissGlassDialog(dialogRef.current, handleDismiss), [handleDismiss]);
 
   useEffect(() => {
     try {
@@ -75,7 +78,7 @@ export function NewFeatureModal() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        handleDismiss();
+        dismiss();
         return;
       }
       if (event.key !== "Tab" || !dialogRef.current) return;
@@ -107,7 +110,7 @@ export function NewFeatureModal() {
       document.removeEventListener("keydown", handleKeyDown);
       previouslyFocused?.focus();
     };
-  }, [handleDismiss, isOpen]);
+  }, [dismiss, isOpen]);
 
   if (!isOpen) return null;
 
@@ -120,7 +123,7 @@ export function NewFeatureModal() {
       {/* Dimmed backdrop */}
       <div
         className="bencho-backdrop fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
-        onClick={handleDismiss}
+        onClick={dismiss}
         aria-hidden="true"
       />
 
@@ -133,11 +136,12 @@ export function NewFeatureModal() {
         tabIndex={-1}
         className="site-dialog feature-dialog"
       >
+        <LiquidGlassLayers variant="dialog" />
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-[color:var(--muted)]">
             <Flask size={19} aria-hidden />AI 资讯与教程
           </span>
-          <button type="button" onClick={handleDismiss} aria-label="关闭更新提示" className="icon-bloom">
+          <button type="button" onClick={dismiss} aria-label="关闭更新提示" className="icon-bloom">
             <X size={19} aria-hidden />
           </button>
         </div>
@@ -157,7 +161,7 @@ export function NewFeatureModal() {
             查看模型对比 <ArrowRight size={16} aria-hidden />
           </Link>
           <Link href={SKILLS_CATEGORY_HREF} onClick={handleDismiss} className="button-secondary">浏览开源技能</Link>
-          <button type="button" onClick={handleDismiss} className="text-sm text-[color:var(--muted)]">关闭提示</button>
+          <button type="button" onClick={dismiss} className="text-sm text-[color:var(--muted)]">关闭提示</button>
         </div>
       </div>
     </div>

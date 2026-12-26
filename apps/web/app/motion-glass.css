@@ -484,7 +484,7 @@ html[data-brand="aiprice"] {
 @keyframes bencho-dialog-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.968);
+    transform: translateY(14px) scale(0.956);
   }
   to {
     opacity: 1;
@@ -499,6 +499,9 @@ html[data-brand="aiprice"] {
   to {
     opacity: 1;
   }
+}
+@keyframes bencho-scrim-out {
+  to { opacity: 0; }
 }
 
 @keyframes bencho-sheet-up {
@@ -531,7 +534,7 @@ html[data-brand="aiprice"] {
 .ai-more[open] > nav,
 .search-options {
   transform-origin: top right;
-  animation: bencho-glass-in 200ms var(--motion-ease) backwards;
+  animation: bencho-glass-in 210ms var(--motion-bloom) backwards;
 }
 
 .search-options {
@@ -762,30 +765,27 @@ html[data-brand="aiprice"] {
 .watch-editor[open],
 .relay-pelican-dialog[open] .relay-pelican-modal,
 [aria-labelledby="support-dialog-title"][role="dialog"] {
-  animation: bencho-dialog-in 220ms var(--motion-ease) both;
+  animation: bencho-dialog-in 280ms var(--motion-sheet) backwards;
 }
 
 @media (min-width: 701px) {
   [data-brand="pricememo"] dialog.quote-dialog[open] {
-    animation: bencho-dialog-in 220ms var(--motion-ease) both;
+    animation: bencho-dialog-in 280ms var(--motion-sheet) backwards;
   }
 }
 
 @media (max-width: 700px) {
   .watch-editor[open],
-  .shop-risk-dialog[open] {
-    animation: bencho-sheet-up 300ms var(--motion-sheet) both;
+  [data-brand="pricememo"] dialog.quote-dialog[open] {
+    animation: bencho-sheet-up 320ms var(--motion-sheet) backwards;
   }
-}
-
-.bencho-backdrop {
-  animation: bencho-scrim-in 200ms var(--motion-ease) both;
 }
 
 [data-brand="pricememo"] dialog.quote-dialog::backdrop,
 [data-brand="pricememo"] .watch-editor::backdrop,
-[data-brand="pricememo"] .shop-risk-dialog::backdrop {
-  background: rgb(10 12 18 / 0.42);
+[data-brand="pricememo"] .shop-risk-dialog::backdrop,
+.bencho-backdrop {
+  background: rgb(10 16 30 / .43);
   -webkit-backdrop-filter: blur(10px) saturate(130%);
   backdrop-filter: blur(10px) saturate(130%);
   animation: bencho-scrim-in 200ms var(--motion-ease) backwards;
@@ -1531,11 +1531,13 @@ details.watchlist-feed[open] > :not(summary) {
   }
 
   .bencho-backdrop,
+  [data-brand="pricememo"] .relay-pelican-dialog::backdrop,
   [data-brand="pricememo"] dialog.quote-dialog::backdrop,
   [data-brand="pricememo"] .watch-editor::backdrop,
   [data-brand="pricememo"] .shop-risk-dialog::backdrop {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+    background: rgb(10 16 30 / .62);
   }
 
   html[data-brand="pricememo"] .mobile-tab-bar {
@@ -1549,6 +1551,12 @@ details.watchlist-feed[open] > :not(summary) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bencho-backdrop,
+  [data-brand="pricememo"] dialog::backdrop,
+  [data-brand="pricememo"] dialog[open],
+  .site-dialog,
+  .relay-pelican-modal,
+  [aria-labelledby="support-dialog-title"][role="dialog"],
   .conic-beam,
   .copy-wash[data-copied="true"]::before,
   .offer-feedback-chip.is-sent::before,
@@ -1576,5 +1584,119 @@ details.watchlist-feed[open] > :not(summary) {
 
   .bencho-accordion-item {
     transform: none !important;
+  }
+}
+
+/* The backdrop diffuses the page once. The panel adds the tint and a separate
+   optical edge, so the moving reflection never repaints the forms or the blur. */
+[data-brand="pricememo"] :is(.site-dialog, .watch-editor[open], .shop-risk-dialog[open], dialog.quote-dialog[open], .relay-pelican-modal, [aria-labelledby="support-dialog-title"][role="dialog"]) {
+  border: 1px solid var(--lg-border-subtle);
+  box-shadow: var(--lg-inset-top), 0 0 0 1px var(--lg-border-outer), 0 28px 84px rgb(6 18 40 / .24), 0 6px 20px rgb(6 18 40 / .12);
+  background:
+    radial-gradient(ellipse 86% 185px at 0% 0%, color-mix(in srgb, var(--info-soft) 68%, transparent), transparent),
+    linear-gradient(156deg, color-mix(in srgb, var(--panel) 88%, transparent), color-mix(in srgb, var(--panel) 97%, transparent) 65%);
+}
+[data-brand="pricememo"][data-theme="dark"] :is(.site-dialog, .watch-editor[open], .shop-risk-dialog[open], dialog.quote-dialog[open], .relay-pelican-modal, [aria-labelledby="support-dialog-title"][role="dialog"]) {
+  box-shadow: var(--lg-inset-top), 0 0 0 1px #0005, 0 28px 88px #0008, 0 6px 20px #0004;
+}
+[data-brand="pricememo"] [aria-labelledby="support-dialog-title"][role="dialog"] { position: relative; z-index: 0; }
+.lg-layers[data-lg-variant="dialog"] {
+  z-index: -1;
+  margin: 0;
+  max-height: 224px;
+  mask-image: linear-gradient(black 25%, transparent);
+}
+.lg-reflection {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--lg-angle, 135deg), transparent 15%, var(--lg-rim-prism-a) 31%, var(--lg-rim-mid) 42%, var(--lg-rim-prism-b) 63%, transparent 78%);
+  opacity: .42;
+}
+[data-brand="pricememo"] .site-dialog { border-radius: 26px; }
+[data-brand="pricememo"] :is(.site-dialog, .shop-risk-dialog, .watch-editor, dialog.quote-dialog, [aria-labelledby="support-dialog-title"]) button[aria-label^="关闭"] {
+  background: color-mix(in srgb, var(--panel) 65%, transparent);
+  color: var(--ink);
+  border: 1px solid var(--lg-border-subtle);
+  box-shadow: var(--lg-inset-top), 0 2px 6px var(--lg-border-outer);
+}
+[data-brand="pricememo"] .login-mode-tabs .sliding-thumb {
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / .18), 0 2px 5px var(--lg-border-outer);
+}
+[data-brand="pricememo"] .login-dialog input:not([type="checkbox"]) {
+  transition: box-shadow 180ms ease, border-color 180ms ease;
+}
+[data-brand="pricememo"] .login-dialog input:not([type="checkbox"]):focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus) 16%, transparent);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .lg-layers[data-lg-variant="dialog"] { display: none; }
+  [data-brand="pricememo"] :is(.site-dialog, .watch-editor[open], .shop-risk-dialog[open], dialog.quote-dialog[open], .relay-pelican-modal, [aria-labelledby="support-dialog-title"][role="dialog"]) {
+    background: var(--panel);
+    border-color: var(--line-strong);
+  }
+  [data-brand="pricememo"] .login-dialog input:not([type="checkbox"]):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+
+/* The probe strip already has a fixed height in both views. Offscreen strips
+   can skip layout and paint without changing the scrollbar or hiding metrics. */
+.relay-samples { content-visibility: auto; }
+html[data-brand="pricememo"]:has([aria-modal="true"], dialog[open]) { scrollbar-gutter: stable; overflow: hidden; }
+@keyframes bencho-field-in {
+  from { opacity: .65; transform: translate3d(var(--enter-x, 0), 5px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bencho-backdrop:has(+ [data-leaving], > [data-leaving]), [data-brand="pricememo"] dialog[data-leaving]::backdrop {
+    animation: bencho-scrim-out 145ms ease-in forwards;
+  }
+  .login-dialog [role="tabpanel"][aria-labelledby="login-tab-password"] { --enter-x: 7px; }
+  .login-dialog [role="tabpanel"][aria-labelledby="login-tab-code"] { --enter-x: -7px; }
+  .login-dialog form, .site-dialog :is([role="alert"], [role="status"]), .shop-risk-dialog-card > .shop-risk-actions {
+    animation: bencho-field-in 220ms var(--motion-ease) backwards;
+  }
+  .home-more[open] .home-more-grid, .theme-toggle[open] button, .directory-mobile-menu[open] .lg-scroll-body,
+  #home-categories:popover-open .lg-scroll-body, .search-options-list {
+    animation: bencho-field-in 175ms var(--motion-ease) backwards;
+  }
+  .theme-toggle[open] button:nth-of-type(2) { animation-delay: 20ms; }
+  .theme-toggle[open] button:nth-of-type(3) { animation-delay: 40ms; }
+
+  .home-more > summary svg, .relay-description > summary svg { transition: transform 230ms var(--motion-ease); }
+  .home-navigation > a, .home-more > summary, .home-brands-grid a, .home-toolbar .search-shell,
+  .lg-chrome :is(a, button), .site-dialog :is(.button-primary, .button-secondary), .shop-risk-actions :is(a, button),
+  .relay-partner-action, .sponsor-card .sponsor-cta, .quote-section-jump {
+    transition: transform 230ms var(--motion-spring), color 150ms ease, background-color 150ms ease, border-color 160ms ease, box-shadow 180ms ease;
+  }
+  .home-navigation > a:active, .home-more > summary:active, .lg-chrome :is(a, button):active,
+  .site-dialog :is(.button-primary, .button-secondary):enabled:active, .shop-risk-actions :is(a, button):active,
+  .relay-partner-action:active, .sponsor-card .sponsor-cta:active, .quote-section-jump:active {
+    transform: scale(.964);
+    transition-duration: 85ms;
+  }
+  .home-product-arrow, .home-page .text-action > svg, .home-resources a > svg,
+  .sponsor-cta > svg, .relay-partner-action > svg, .relay-partner-card .sponsor-logo, .quote-section-jump svg,
+  .lg-chrome :is(a, button) > svg:first-child, #home-categories a > svg:first-child {
+    transition: transform 240ms var(--motion-spring), color 140ms ease;
+  }
+  .home-product-row:is(:hover, :focus-visible) .home-product-arrow,
+  .home-page a.text-action:is(:hover, :focus-visible) > svg, .home-resources a:is(:hover, :focus-visible) > svg { transform: translateX(3px); }
+  .home-product-row:active .home-product-arrow { transform: translateX(1px) scale(.88); transition-duration: 80ms; }
+  :is(.sponsor-cta, .relay-partner-action):is(:hover, :focus-visible) > svg { transform: translate(2px, -2px); }
+  .relay-partner-card:is(:hover, :focus-within) .sponsor-logo { transform: translateY(-2px) scale(1.045); }
+  .quote-section-jump:hover svg { transform: translateY(2px); }
+  .lg-chrome :is(a, button):is(:hover, :focus-visible) > svg:first-child,
+  #home-categories a:is(:hover, :focus-visible) > svg:first-child { transform: scale(1.1); }
+  @supports selector(details::details-content) and (transition-behavior: allow-discrete) {
+    :is(.home-more, .theme-toggle, .directory-mobile-menu)::details-content {
+      transition: content-visibility 135ms allow-discrete;
+    }
+    :is(.home-more, .theme-toggle, .directory-mobile-menu):not([open]) > .lg-chrome {
+      pointer-events: none;
+      opacity: 0;
+      scale: .976;
+      transition: opacity 110ms ease-out, scale 135ms var(--motion-ease);
+    }
   }
 }

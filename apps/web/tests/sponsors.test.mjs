@@ -8,6 +8,7 @@ const { AdSlot } = await import("../components/ad-slot.tsx");
 const { SponsorCard } = await import("../components/sponsor-card.tsx");
 const { SponsorShowcase } = await import("../components/sponsor-showcase.tsx");
 const { SponsorGroup } = await import("../components/sponsor-group.tsx");
+const { RelaySponsorBoard } = await import("../components/relay-sponsor-board.tsx");
 const { getContextualAds } = await import("../lib/contextual-ads.ts");
 
 const slot = (id, placement = "home_hero") => ({ id, placement, title: "Claude API / Claude Code", description: "Line details", sponsor_name: `Sponsor ${id}`, link_url: `https://example.com/?placement=${placement}`, image_url: "/sponsors/sidrune.svg", badge: "", cta_text: "了解 API" });
@@ -267,4 +268,62 @@ test("directory sponsors keep branded themes, equal row heights, VIP #1 layout, 
   assert.match(promoAdmin, /adFormRef\.current\?\.scrollIntoView/);
   assert.match(promoAdmin, /adTitleRef\.current\?\.focus/);
   assert.match(promoAdmin, /setAdFormOpenCount\(\(count\) => count \+ 1\)/);
+});
+
+test("relay partner board follows the live order and renders a sixth active placement", async (context) => {
+  const logos = ["sidrune.svg", "auto-code.svg", "digitalcats.png", "dstar.svg", "sglbl.svg", "llmport.png"];
+  const partners = Array.from({ length: 6 }, (_, index) => ({
+    ...slot(index + 31, "relay_hub"),
+    image_url: "/sponsors/" + logos[index],
+    sponsor_name: "合作伙伴 " + (index + 1),
+    title: index === 0 ? "主合作位 · API 服务" : "第 " + (index + 1) + " 位 API 服务",
+    description: "实际活动条款由广告配置提供",
+  }));
+  partners[3].sponsor_name = "DStar";
+  Object.assign(partners[4], JSON.parse(readFileSync(new URL("../../../config/sglbl-relay.json", import.meta.url), "utf8")));
+  assert.equal(partners[4].sort_order, 27);
+  partners[5].sponsor_name = "LLMPort";
+  context.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(new URL(url).searchParams.get("placement"), "relay_hub");
+    assert.equal(new URL(url).searchParams.get("limit"), "6");
+    assert.equal(init.cache, "no-store");
+    return Response.json({ enabled: true, items: partners });
+  });
+  const html = renderToStaticMarkup(await RelaySponsorBoard());
+  assert.deepEqual([...html.matchAll(/data-ad-id="(\d+)"/g)].map((match) => Number(match[1])), [31, 32, 33, 34, 35, 36]);
+  assert.doesNotMatch(html, /relay-partner-rank|赞助位第|>0[1-6]</);
+  assert.deepEqual([...html.matchAll(/data-tier="(\w+)"/g)].map((match) => match[1]), ["lead", "row", "row", "row", "row", "row"]);
+  assert.equal((html.match(/relay-orbit-light/g) || []).length, 1);
+  assert.equal((html.match(/class="relay-motif"/g) || []).length, 4);
+  assert.deepEqual([...html.matchAll(/data-logo="([^"]+)"/g)].map((match) => match[1]),
+    ["sidrune", "auto-code", "digitalcats", "dstar", "sglbl", "llmport"]);
+  assert.match(html, /data-logo="sglbl"[\s\S]+relay-prism[\s\S]+SglblAPI/);
+  assert.equal((html.match(/href="https:\/\/ai\.sglbl\.cn\/sign-up\?utm_source=pricememo&amp;aff=KbdL"/g) || []).length, 3);
+  assert.match(html, /冲冲冲！/);
+  assert.equal((html.match(/赞助<\/span>/g) || []).length, 6);
+  assert.match(html, /实际活动条款由广告配置提供/);
+  assert.match(html, /href="https:\/\/example.com\/\?placement=relay_hub"/);
+  assert.match(html, /按赞助位次展示，与检测结果无关/);
+  assert.doesNotMatch(html, /赞助费|月费|收费金额/);
+  assert.doesNotMatch(html, /href="\/advertise"/);
+  partners.splice(4, 1);
+  partners.reverse();
+  const five = renderToStaticMarkup(await RelaySponsorBoard({ advertiseEnabled: true }));
+  assert.equal((five.match(/data-ad-id=/g) || []).length, 5);
+  assert.match(five, /data-tier="lead"[^>]+data-logo="llmport"/);
+  assert.match(five, /data-tier="row"[^>]+data-logo="sidrune"[^>]*>[\s\S]*?relay-logo-orbit/);
+  assert.match(five, /href="\/advertise"/);
+  assert.doesNotMatch(five, /SglblAPI/);
+});
+
+test("relay sponsor cards share the second card's height at desktop and mobile sizes", () => {
+  const css = readFileSync(new URL("../app/sponsors.css", import.meta.url), "utf8");
+  assert.match(css, /\.relay-sponsor-grid\s*\{[^}]*grid-auto-rows:\s*1fr/);
+  assert.match(css, /\.relay-partner-card\s*\{[^}]*min-height:\s*130px/);
+  assert.doesNotMatch(css, /\.relay-partner-card(?::nth-child\(\d+\)|\[data-tier="lead"\])\s*\{[^{}]*\bheight:/);
+});
+
+test("empty relay sponsorship stays out of the catalogue", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
+  assert.equal(await RelaySponsorBoard(), null);
 });

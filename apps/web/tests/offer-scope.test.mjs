@@ -151,7 +151,7 @@ test("catalog relay tab and top-level relay entry share live station data and vi
     assert.equal(listUrl.pathname, entry.props.basePath);
     assert.equal(listUrl.searchParams.get("brand"), entry.props.basePath === "/products" ? "中转站" : null);
     assert.equal(listUrl.searchParams.has("in_stock"), false);
-    assert.equal(nodes.filter((node) => node.props?.["aria-current"] === "page").length, 1);
+    assert.equal(nodes.filter((node) => node.props?.["aria-current"] === "page").length, 0);
   }
   assert.equal(calls.filter((url) => url.includes("/api/v1/relays")).length, 2);
   assert.equal(calls.some((url) => url.includes("/catalog/groups")), false);

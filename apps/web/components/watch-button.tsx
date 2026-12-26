@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Bell, BellRinging, CaretDown, CaretRight, X } from "@phosphor-icons/react";
 import { money } from "@/lib/format";
+import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import { canonicalProductSlug } from "@/lib/catalog";
 import {
   AUTH_CHANGE_EVENT,
@@ -645,6 +646,7 @@ export function WatchButton({
           }}
           onClick={event => { if (event.target === event.currentTarget && !pending) closeEditor(); }}
         >
+          <LiquidGlassLayers variant="dialog" />
           <form onSubmit={event => { event.preventDefault(); void commit("save"); }}>
             <header>
               <div>

@@ -301,6 +301,25 @@ function subscribeScrollIdle(onIdle: () => void): () => void {
   };
 }
 
+function subscribeNextScrollIdle(onIdle: () => void): () => void {
+  let unsubscribe: () => void = () => {};
+  let cancelled = false;
+  const notifyOnce = () => {
+    if (cancelled) return;
+    cancelled = true;
+    const stop = unsubscribe;
+    unsubscribe = () => {};
+    stop();
+    onIdle();
+  };
+  unsubscribe = subscribeScrollIdle(notifyOnce);
+  return () => {
+    if (cancelled) return;
+    cancelled = true;
+    unsubscribe();
+  };
+}
+
 function subscribeScrollMount(task: () => void): () => void {
   if (typeof window === "undefined") {
     task();
@@ -328,7 +347,6 @@ function PelicanThumbCard({
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [inRange, setInRange] = useState(false);
-  const [fetchReady, setFetchReady] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -336,24 +354,29 @@ function PelicanThumbCard({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    return observeThumbElement(el, (intersecting) => {
-      setInRange(intersecting);
-      if (!intersecting) {
-        setFetchReady(false);
-        setMounted(false);
-        setHovered(false);
-        setFocused(false);
-      }
+    // A fast scroll can cross several stations per frame. Only commit the last
+    // visibility state at rest, so iframes aren't torn down during the gesture.
+    let cancelIdle: (() => void) | undefined;
+    const unobserve = observeThumbElement(el, (intersecting) => {
+      cancelIdle?.();
+      cancelIdle = subscribeNextScrollIdle(() => {
+        cancelIdle?.();
+        cancelIdle = undefined;
+        setInRange(intersecting);
+        if (!intersecting) {
+          setMounted(false);
+          setHovered(false);
+          setFocused(false);
+        }
+      });
     });
+    return () => {
+      cancelIdle?.();
+      unobserve();
+    };
   }, []);
 
-  useEffect(() => {
-    if (!inRange || fetchReady) return;
-    return subscribeScrollIdle(() => setFetchReady(true));
-  }, [inRange, fetchReady]);
-
-  const fetchEnabled = inRange && fetchReady;
-  const body = useArtworkBody(stationId, item.id, fetchEnabled);
+  const body = useArtworkBody(stationId, item.id, inRange);
   const bodyReady = body?.status === "ready";
 
   useEffect(() => {
@@ -381,7 +404,7 @@ function PelicanThumbCard({
           <PelicanArtworkPreview html={body.rawHtml} title={label} interactive={false} playing={hovered || focused} />
         ) : (
           <div className="relay-pelican-placeholder">
-            {!fetchEnabled || !body || body.status === "loading" || (bodyReady && !mounted) ? "加载作品…" : body.status === "invalid" ? "无有效 HTML" : "加载失败"}
+            {!inRange || !body || body.status === "loading" || (bodyReady && !mounted) ? "加载作品…" : body.status === "invalid" ? "无有效 HTML" : "加载失败"}
           </div>
         )}
         <span className="relay-pelican-zoom-hint" aria-hidden="true">
