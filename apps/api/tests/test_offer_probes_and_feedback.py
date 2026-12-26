@@ -187,7 +187,9 @@ def test_admin_only_probe_endpoint_and_global_queue_cap(env):
     with factory() as db:
         tokens = offer_probe.select_hot_ldxp_shop_tokens(db, max_shops=5)
         assert tokens == ["LDXP_HOT_1"]
-        assert offer_probe.mark_ldxp_probes_done(db, tokens) == 1
+        requested = db.scalar(select(OfferProbeRequest.created_at).where(OfferProbeRequest.platform == "ldxp"))
+        assert offer_probe.mark_ldxp_probes_done(db, {tokens[0]: requested - timedelta(seconds=1)}) == 0
+        assert offer_probe.mark_ldxp_probes_done(db, {tokens[0]: requested}) == 1
         db.commit()
         probe = db.scalar(select(OfferProbeRequest).where(OfferProbeRequest.platform == "ldxp"))
         assert probe.status == "done"

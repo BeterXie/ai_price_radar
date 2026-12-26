@@ -183,6 +183,38 @@ def test_card_page_cannot_fill_after_admin_invalidation(pg_engine):
         assert catalog.get_product_card_page(old, **opts)[1] == 1
 
 
+def test_inherited_offer_keeps_live_moderation_and_stock_feedback(pg_engine):
+    offer_id, old_snapshot = seed(pg_engine)
+    with Session(pg_engine) as publisher:
+        staging = prepare_offer_staging(publisher)
+        new_snapshot = begin_snapshot(publisher, "ldxp").id
+        publisher.get(Offer, offer_id).snapshot_id = new_snapshot
+        with Session(pg_engine) as admin:
+            admin.execute(update(ApiOffer).where(ApiOffer.id == offer_id).values(
+                approved=False, tags=["manual_unapproved"], stock_status="unknown"))
+            admin.commit()
+        staging.apply(publisher)
+        publisher.commit()
+    with Session(pg_engine) as db:
+        offer = db.get(Offer, offer_id)
+        assert offer.snapshot_id == new_snapshot != old_snapshot
+        assert offer.approved is False and offer.tags == ["manual_unapproved"]
+        assert offer.stock_status == "unknown"
+
+
+def test_inherited_offer_still_rejects_concurrent_snapshot_removal(pg_engine):
+    offer_id, _ = seed(pg_engine)
+    with Session(pg_engine) as publisher:
+        staging = prepare_offer_staging(publisher)
+        publisher.get(Offer, offer_id).snapshot_id = begin_snapshot(publisher, "ldxp").id
+        with Session(pg_engine) as admin:
+            admin.execute(update(ApiOffer).where(ApiOffer.id == offer_id).values(snapshot_id=None))
+            admin.commit()
+        with pytest.raises(StagedCatalogConflict, match="inherited"):
+            staging.apply(publisher)
+        publisher.rollback()
+
+
 def test_concurrent_manual_decision_aborts_merge_without_overwriting_it(pg_engine):
     offer_id, snapshot_id = seed(pg_engine)
     with Session(pg_engine) as publisher:

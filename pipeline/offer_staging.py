@@ -46,12 +46,34 @@ class OfferStaging:
             "FROM pg_temp.offers staged LEFT JOIN pg_temp._catalog_offer_baseline baseline "
             "ON baseline.id=staged.id WHERE baseline.id IS NULL"
         ))
-        changed = "(to_jsonb(staged) - 'click_count' - 'updated_at') IS DISTINCT FROM baseline.catalog"
-        expected = int(db.scalar(text(
-            "SELECT count(*) FROM pg_temp.offers staged "
-            "JOIN pg_temp._catalog_offer_baseline baseline ON baseline.id=staged.id "
-            f"WHERE {changed}"
-        )) or 0)
+        # Most rows in a partial publication just move to the new snapshot.
+        # Keep that write narrow so unrelated live stock or moderation changes
+        # survive without rolling back the entire refresh.
+        db.execute(text("""
+            CREATE TEMP TABLE _catalog_offer_delta ON COMMIT DROP AS
+            SELECT staged.id, staged.snapshot_id,
+                   (baseline.catalog->>'snapshot_id')::bigint AS old_snapshot_id,
+                   staged.snapshot_id IS NOT NULL AND
+                   (to_jsonb(staged) - 'click_count' - 'updated_at' - 'snapshot_id')
+                       = (baseline.catalog - 'snapshot_id') AS snapshot_only
+            FROM pg_temp.offers staged
+            JOIN pg_temp._catalog_offer_baseline baseline ON baseline.id=staged.id
+            WHERE (to_jsonb(staged) - 'click_count' - 'updated_at') IS DISTINCT FROM baseline.catalog
+        """))
+        db.execute(text("ANALYZE pg_temp._catalog_offer_delta"))
+        inherited, expected = db.execute(text(
+            "SELECT count(*) FILTER (WHERE snapshot_only), count(*) FILTER (WHERE NOT snapshot_only) "
+            "FROM pg_temp._catalog_offer_delta"
+        )).one()
+        if inherited:
+            moved = db.execute(text(
+                f"UPDATE {self.offers} live SET snapshot_id=delta.snapshot_id "
+                "FROM pg_temp._catalog_offer_delta delta "
+                "WHERE delta.snapshot_only AND live.id=delta.id "
+                "AND live.snapshot_id IS NOT DISTINCT FROM delta.old_snapshot_id"
+            ))
+            if moved.rowcount != inherited:
+                raise StagedCatalogConflict("inherited offer snapshot changed during local preparation; retry publication")
         if expected:
             live_obs_cols = {"price", "currency", "stock_count", "stock_status", "observed_at"}
             assignments = ", ".join(
@@ -77,7 +99,8 @@ class OfferStaging:
                 f"UPDATE {self.offers} live SET {assignments} "
                 "FROM pg_temp.offers staged "
                 "JOIN pg_temp._catalog_offer_baseline baseline ON baseline.id=staged.id "
-                f"WHERE live.id=staged.id AND {changed} "
+                "JOIN pg_temp._catalog_offer_delta delta ON delta.id=staged.id "
+                "WHERE live.id=staged.id AND NOT delta.snapshot_only "
                 "AND ("
                 "(to_jsonb(live) - 'click_count' - 'updated_at') = baseline.catalog "
                 f"OR ((to_jsonb(live){non_obs_strip}) = (baseline.catalog{non_obs_strip}) "

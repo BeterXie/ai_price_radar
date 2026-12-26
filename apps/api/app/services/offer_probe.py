@@ -623,24 +623,36 @@ def select_hot_ldxp_shop_tokens(
     return tokens
 
 
-def mark_ldxp_probes_done(db: Session, tokens: list[str] | set[str]) -> int:
-    if not tokens or not _probe_table_exists(db):
+def mark_ldxp_probes_done(db: Session, observed_by_shop: dict[str, datetime]) -> int:
+    """A late publication must not acknowledge requests newer than its observations."""
+    if not observed_by_shop or not _probe_table_exists(db):
         return 0
     now = utcnow()
+    eligible = (
+        OfferProbeRequest.platform == "ldxp",
+        or_(
+            OfferProbeRequest.status == "pending",
+            and_(
+                OfferProbeRequest.status == "claimed",
+                OfferProbeRequest.lease_expires_at.is_not(None),
+                OfferProbeRequest.lease_expires_at < now,
+            ),
+        ),
+    )
+    # The probe queue is bounded and much smaller than the full shop catalog.
+    pending = db.execute(select(
+        OfferProbeRequest.id, OfferProbeRequest.target_key, OfferProbeRequest.created_at,
+    ).where(*eligible))
+    covered = [
+        row.id for row in pending
+        if row.target_key in observed_by_shop
+        and _as_utc(row.created_at) <= _as_utc(observed_by_shop[row.target_key])
+    ]
+    if not covered:
+        return 0
     result = db.execute(
         update(OfferProbeRequest)
-        .where(
-            OfferProbeRequest.platform == "ldxp",
-            OfferProbeRequest.target_key.in_(list(tokens)),
-            or_(
-                OfferProbeRequest.status == "pending",
-                and_(
-                    OfferProbeRequest.status == "claimed",
-                    OfferProbeRequest.lease_expires_at.is_not(None),
-                    OfferProbeRequest.lease_expires_at < now,
-                ),
-            ),
-        )
+        .where(*eligible, OfferProbeRequest.id.in_(covered))
         .values(status="done", finished_at=now, updated_at=now, lease_expires_at=None)
         .execution_options(synchronize_session=False)
     )
