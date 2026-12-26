@@ -155,10 +155,11 @@ export async function getShop(token: string, query = ""): Promise<ShopDetail | n
   return fetchShopPage(token, query);
 }
 
-// Metadata and body share this request after normalizing encoded tokens.
+// Metadata and body share one request. Only the API cache knows when the
+// snapshot changes, so the first visitor must not receive stale shop stock.
 const fetchShopPage = cache(async (token: string, query: string): Promise<ShopDetail | null> => {
   try {
-    return await apiFetch(`/api/v1/shops/${encodeURIComponent(token)}${query ? `?${query}` : ""}`, 1, { next: { revalidate: 60 } });
+    return await apiFetch(`/api/v1/shops/${encodeURIComponent(token)}${query ? `?${query}` : ""}`, 1, { cache: "no-store" });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;

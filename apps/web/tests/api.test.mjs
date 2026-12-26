@@ -134,7 +134,9 @@ test("required metadata tolerates a cold read and recovers from a transient fail
 
 test("shop pages resolve raw and escaped native tokens with pagination", async (context) => {
   const calls = [];
-  context.mock.method(globalThis, "fetch", async (url) => {
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.next?.revalidate, undefined);
     const request = new URL(String(url));
     calls.push(request);
     const token = decodeURIComponent(request.pathname.split("/").at(-1));
