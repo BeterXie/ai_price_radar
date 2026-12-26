@@ -101,6 +101,7 @@ def test_report_export_failure_does_not_send_dead_links(notification_run, monkey
 
 
 def test_price_transition_is_in_latest_report_before_dispatch(notification_run, monkeypatch, tmp_path):
+    import export_alerts
     db, sent = notification_run
     original_loader = CONNECTORS["merchant-json"]
     price = ["20.00"]
@@ -110,7 +111,19 @@ def test_price_transition_is_in_latest_report_before_dispatch(notification_run, 
     monkeypatch.setitem(CONNECTORS, "merchant-json", loader)
     publish_sources(db, [SourceSpec("merchant-json", "team")])
     price[0] = "18.00"
+    order = []
+    read_previous = export_alerts.read_public_snapshot
+    export_current = export_snapshot.export_public_snapshot
+    def read(*args, **kwargs):
+        order.append("previous")
+        return read_previous(*args, **kwargs)
+    def export(*args, **kwargs):
+        order.append("current")
+        return export_current(*args, **kwargs)
+    monkeypatch.setattr(export_alerts, "read_public_snapshot", read)
+    monkeypatch.setattr(export_snapshot, "export_public_snapshot", export)
     latest = publish_sources(db, [SourceSpec("merchant-json", "team")])
+    assert order == ["previous", "current"]
     report = json.loads((tmp_path / "alerts-latest.json").read_text(encoding="utf-8"))
     assert report["snapshot_id"] == latest.snapshot_id
     assert len(report["drops"]) == 1

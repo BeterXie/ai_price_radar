@@ -467,6 +467,19 @@ def _offer_batches(
         batch.shops.clear()
 
 
+def _classification_baseline(db: Session) -> tuple[dict[str, Any] | None, int]:
+    try:
+        from app.services.classification_ai_settings import get_min_auto_approve_confidence
+        from app.services.classification_arbiter import load_decision_index
+        decisions = load_decision_index(db)
+        return decisions, get_min_auto_approve_confidence(db) if decisions else 85
+    except ImportError:
+        return None, 85
+    except Exception:
+        logger.warning("Failed to preload classification decision index", exc_info=True)
+        return None, 85
+
+
 def import_source_into_snapshot(
     db: Session,
     *,
@@ -476,6 +489,7 @@ def import_source_into_snapshot(
     products: dict[str, Any] | None = None,
     collected_price_changes: list[Any] | None = None,
     records: Iterable[dict[str, Any]] | None = None,
+    classification_baseline: tuple[dict[str, Any] | None, int] | None = None,
 ) -> ImportResult:
     """Import one source without committing or publishing the target snapshot."""
     loader = get_connector(connector) if records is None else None
@@ -485,19 +499,9 @@ def import_source_into_snapshot(
     shop_tokens: set[str] = set()
     new_shop_tokens: set[str] = set()
     current_record: dict[str, Any] | None = None
-    decision_index: dict[str, Any] | None = None
-    min_llm_confidence = 85
-    try:
-        from app.services.classification_ai_settings import get_min_auto_approve_confidence
-        from app.services.classification_arbiter import load_decision_index
-        decision_index = load_decision_index(db)
-        if decision_index:
-            min_llm_confidence = get_min_auto_approve_confidence(db)
-    except ImportError:
-        decision_index = None
-    except Exception:
-        logging.getLogger(__name__).warning("Failed to preload classification decision index", exc_info=True)
-        decision_index = None
+    decisions, min_llm_confidence = classification_baseline or _classification_baseline(db)
+    # Entries enqueued during this source belong to its SAVEPOINT only.
+    decision_index = decisions.copy() if decisions is not None else None
     try:
         stream = loader(source) if loader is not None else records
         for record, batch in _offer_batches(
@@ -1093,7 +1097,9 @@ def _publish_prepared_sources(
                 # manual mutation.
                 intervening = list(db.scalars(select(CatalogSnapshot.source).where(
                     CatalogSnapshot.published_at.is_not(None), CatalogSnapshot.id > (expected_snapshot_id or 0))))
-                allowed_intervening = {'ldxp', 'kmdian'} if any(spec.connector == 'kmdian' for spec in sources) else {'ldxp'}
+                allowed_intervening = {'ldxp', 'ldxp_hot'}
+                if any(spec.connector == 'kmdian' for spec in sources):
+                    allowed_intervening.add('kmdian')
                 if not preserve_local_ldxp or previous_snapshot_id is None or previous_snapshot_id <= (expected_snapshot_id or 0) or any(source not in allowed_intervening for source in intervening):
                     raise SourceImportError("catalog changed during source collection; retry publication")
             if not carry_forward_current and not any(spec.connector == "kmdian" for spec in sources):
@@ -1155,6 +1161,7 @@ def _publish_prepared_sources(
             from kmdian_intake import lock_intakes as lock_kmdian_intakes, allowed_records, finish_intakes, remove_denied_offers
             kmdian_intakes = lock_kmdian_intakes(db)
             all_price_changes: list[Any] = []
+            classification_baseline = _classification_baseline(db)
             for spec in sources:
                 source_price_changes: list[Any] = []
                 try:
@@ -1168,6 +1175,7 @@ def _publish_prepared_sources(
                             snapshot_id=snapshot.id,
                             products=products,
                             collected_price_changes=source_price_changes,
+                            classification_baseline=classification_baseline,
                             records=allowed_records(records, kmdian_intakes) if spec.connector == "kmdian" else records,
                         )
                 except SourceImportError as exc:
@@ -1282,17 +1290,20 @@ def _publish_prepared_sources(
                 db.expire_all()
                 try:
                     import export_snapshot
-                    from export_alerts import export_snapshot_alerts, prepare_snapshot_alerts
+                    from export_alerts import export_snapshot_alerts, load_alert_baseline, prepare_snapshot_alerts
                     from export_snapshot import export_public_snapshot
                     with import_lock(db, wait=True):
                         if _current_snapshot_id(db) != snapshot.id:
                             db.rollback()
                             return result
                         prepared_reports = []
+                        baseline = load_alert_baseline(
+                            all_price_changes, output_dir=export_snapshot.DEFAULT_OUTPUT_DIR,
+                            previous_snapshot_id=previous_snapshot_id,
+                        )
                         def prepare_alerts(public_snapshot):
                             prepared_reports.append(prepare_snapshot_alerts(
-                                public_snapshot, all_price_changes, output_dir=export_snapshot.DEFAULT_OUTPUT_DIR,
-                                previous_snapshot_id=previous_snapshot_id,
+                                public_snapshot, all_price_changes, baseline=baseline,
                             ))
                         export_public_snapshot(db, snapshot.id, before_publish=prepare_alerts)
                         alert_report = export_snapshot_alerts(

@@ -74,6 +74,21 @@ def test_hourly_overrun_runs_once_after_the_previous_job_finishes(runtime, monke
     assert db.query(CollectorJob).filter_by(status="queued").one().kind == kind
 
 
+def test_inventory_due_during_hot_refresh_runs_once_afterwards(runtime, monkeypatch):
+    db, _ = runtime
+    monkeypatch.setattr("app.services.offer_probe.select_hot_ldxp_shop_tokens", lambda *a, **k: ["test-shop"])
+    hot = db.get(CollectorJob, enqueue(db, "hot_ldxp", "test")["job_id"])
+    for _ in range(2):
+        assert not enqueue(db, "inventory", "test")["created"]
+    assert hot.followup_kind == "inventory"
+    hot.status, hot.active_lane = "published", None
+    db.commit()
+    enqueue_followups(db, "test")
+    enqueue_followups(db, "test")
+    assert db.query(CollectorJob).filter_by(active_lane="ldxp").one().kind == "inventory"
+    assert db.query(CollectorJob).count() == 2
+
+
 def test_ldxp_lane_is_not_created_when_ldxp_collection_is_disabled(runtime, monkeypatch):
     db, _ = runtime
     monkeypatch.setenv('COLLECTOR_LDXP_ENABLED', 'false')
@@ -94,7 +109,8 @@ def test_partial_migration_omits_ldxp_from_oracle_manifest(runtime, monkeypatch)
     assert all(source['connector'] != 'ldxp' for source in job.sources)
 
 
-def test_oracle_publication_preserves_newer_local_ldxp_prices(runtime, monkeypatch):
+@pytest.mark.parametrize("local_source", ["ldxp", "ldxp_hot"])
+def test_oracle_publication_preserves_newer_local_ldxp_prices(runtime, monkeypatch, local_source):
     from app.models import SourceIntake
     from common import Offer,Shop
     from publish_catalog import publish_sources,SourceSpec
@@ -114,7 +130,7 @@ def test_oracle_publication_preserves_newer_local_ldxp_prices(runtime, monkeypat
     (directory/job.result_file).write_bytes(gzip.compress(('\n'.join(json.dumps(r) for r in rows)+'\n').encode()))
     db.commit()
     monkeypatch.setitem(CONNECTORS,'ldxp',lambda source:iter([{**ldxp_record(),'listed_price':'75'}]))
-    local=publish_sources(db,[SourceSpec('ldxp','ignored')],source_label='ldxp',carry_forward_current=True)
+    local=publish_sources(db,[SourceSpec('ldxp','ignored')],source_label=local_source,carry_forward_current=True)
     assert local.snapshot_id>job.baseline_snapshot_id
     remote=publish_ready(db,directory,release='test')
     offers=db.execute(select(Shop.platform,Offer.price).join(Offer,Offer.shop_id==Shop.id)
@@ -365,6 +381,25 @@ def ldxp_record():
             'shop_url': 'https://wzyp.cn/shop/test-shop', 'source_platform': 'ldxp',
             'product_key': 'abc', 'listed_price': '80', 'stock_count':1, 'product_status':'in_stock',
             'observed_at': datetime.now(timezone.utc).isoformat()}
+
+
+def test_inventory_only_completes_probes_covered_by_collection_time(runtime):
+    from app.models import OfferProbeRequest
+    from common import Offer
+    db, directory = runtime
+    write_job_bundle(db, directory, ldxp_record())
+    publish_ready(db, directory, release="test")
+    requested = datetime.now(timezone.utc) - timedelta(seconds=30)
+    probe = OfferProbeRequest(offer_id=db.scalar(select(Offer.id)), platform="ldxp",
+                              target_key="test-shop", created_at=requested)
+    db.add(probe)
+    db.commit()
+    for offset, expected in [(-5, "pending"), (5, "done")]:
+        observed = requested + timedelta(seconds=offset)
+        write_job_bundle(db, directory, {**ldxp_record(), "observed_at": observed.isoformat()})
+        assert publish_ready(db, directory, release="test")["published"]
+        db.refresh(probe)
+        assert probe.status == expected
 
 
 def test_invalid_onboarding_identity_cannot_commit_snapshot(runtime):
@@ -623,6 +658,50 @@ def test_partial_scan_may_cross_intervening_kmdian_snapshot_only_when_kmdian_is_
         _publish_prepared_sources(db, [], [], expected_snapshot_id=baseline, expected_intakes={},
                                   source_label='test', carry_forward_current=False, dry_run=False,
                                   started_at=utcnow(), preserve_local_ldxp=True)
+
+
+def test_staging_conflict_retries_the_same_artifact_without_collecting_again(runtime, monkeypatch):
+    import collector_jobs
+    from offer_staging import StagedCatalogConflict
+    from common import Offer
+
+    db, directory = runtime
+    job = write_job_bundle(db, directory, {**ldxp_record(), "listed_price": "28", "stock_count": 6})
+    job.attempts, job.result_summary = 3, {"count": 1}
+    db.commit()
+    artifact = job.result_file
+    def conflict(*args, **kwargs):
+        raise StagedCatalogConflict("concurrent edit")
+    with monkeypatch.context() as patch:
+        patch.setattr(collector_jobs, "_publish_prepared_sources", conflict)
+        outcome = publish_ready(db, directory, release="test")
+    assert outcome["deferred"] and outcome["retry"] == 1
+    db.refresh(job)
+    assert (job.status, job.active_lane, job.result_file, job.attempts) == ("collected", "ldxp", artifact, 3)
+    assert job.result_summary == {"count": 1, "publication_conflict_retries": 1}
+    assert not db.scalar(select(CatalogSnapshot))
+    assert publish_ready(db, directory, release="test")["published"]
+    assert db.scalar(select(Offer)).stock_count == 6
+    assert db.query(CatalogSnapshot).count() == 1
+    assert not publish_ready(db, directory, release="test")["published"]
+
+
+def test_repeated_staging_conflicts_release_the_lane_at_the_limit(runtime, monkeypatch):
+    import collector_jobs
+    from offer_staging import StagedCatalogConflict
+
+    db, directory = runtime
+    job = write_job_bundle(db, directory, ldxp_record())
+    def conflict(*args, **kwargs):
+        raise StagedCatalogConflict("concurrent edit")
+    monkeypatch.setattr(collector_jobs, "_publish_prepared_sources", conflict)
+    for _ in range(collector_jobs.MAX_PUBLICATION_CONFLICT_RETRIES):
+        assert publish_ready(db, directory, release="test")["deferred"]
+    with pytest.raises(StagedCatalogConflict):
+        publish_ready(db, directory, release="test")
+    db.refresh(job)
+    assert job.status == "failed" and job.active_lane is None
+    assert enqueue(db, "inventory", "test")["created"]
 
 
 def test_publish_ready_defers_instead_of_failing_when_publication_lock_busy(runtime, monkeypatch):

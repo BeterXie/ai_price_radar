@@ -114,7 +114,13 @@ def create_source_intakes(db) -> None:
 
 
 def test_multiple_sources_share_one_published_snapshot(monkeypatch: pytest.MonkeyPatch):
+    from app.services import classification_arbiter
     install_loader(monkeypatch)
+    loads = []
+    def load_decisions(session):
+        loads.append(session)
+        return {}
+    monkeypatch.setattr(classification_arbiter, "load_decision_index", load_decisions)
     db = session_for("sqlite://")
     try:
         result = publish_sources(
@@ -125,6 +131,7 @@ def test_multiple_sources_share_one_published_snapshot(monkeypatch: pytest.Monke
         offers = db.query(Offer).order_by(Offer.id).all()
         snapshots = db.query(CatalogSnapshot).filter(CatalogSnapshot.published_at.isnot(None)).all()
         assert result.offer_count == 2
+        assert loads == [db]
         assert [offer.snapshot_id for offer in offers] == [result.snapshot_id, result.snapshot_id]
         assert [snapshot.id for snapshot in snapshots] == [result.snapshot_id]
     finally:

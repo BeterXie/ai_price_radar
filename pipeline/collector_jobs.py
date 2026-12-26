@@ -6,14 +6,15 @@ import json
 import os
 import shutil
 import tempfile
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import func, inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
-from common import ImportLockUnavailable, session_for, utcnow
+from common import ImportLockUnavailable, parse_dt, session_for, utcnow
+from offer_staging import StagedCatalogConflict
 from app.models import CollectorJob, SourceIntake, SourceCandidate
 from common import Shop
 from app.services.collector_protocol import parse_bundle
@@ -25,6 +26,9 @@ from publish_catalog import (
     publish_sources, resolve_intake_shop,
     load_merchant_sources,
 )
+
+MAX_PUBLICATION_CONFLICT_RETRIES = 2
+
 
 def import_legacy_approvals(db, crawler_db: Path, merchant_sources: Path | None = None):
     """One-time cutover: all future approval changes use the main database."""
@@ -82,6 +86,9 @@ def enqueue(db, kind: str, release: str):
     if active:
         if kind == "scan" and active.kind == "inventory":
             active.followup_kind = "scan"
+        elif kind == "inventory" and active.kind == "hot_ldxp" and active.release == release:
+            # A targeted refresh never satisfies the hourly full inventory slot.
+            active.followup_kind = "inventory"
         elif kind in ("scan", "inventory") and active.kind == kind and active.release == release:
             # Match the two systemd calendars, including when a long publication
             # delayed acquiring the refresh lock. Coalesce missed hours into one
@@ -247,15 +254,17 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                 existing = DEFAULT_OUTPUT_DIR / "alerts-latest.json"
                 report = json.loads(existing.read_text()) if existing.is_file() else None
                 reports = []
-                def before_publish(snapshot):
-                    if report and report.get('snapshot_id') == snapshot_id:
-                        reports.append(report)
-                        return
+                baseline = job.result_summary.get('public_baseline_snapshot_id')
+                reuse_report = report and report.get('snapshot_id') == snapshot_id
+                if not reuse_report:
                     from app.services.alert_reports import build_alert_report, public_offer_prices
-                    baseline = job.result_summary.get('public_baseline_snapshot_id')
                     previous_prices = public_offer_prices(read_public_snapshot(
                         DEFAULT_OUTPUT_DIR / 'v1' / 'snapshots' / f'{baseline}.json'
                     )) if baseline is not None else {}
+                def before_publish(snapshot):
+                    if reuse_report:
+                        reports.append(report)
+                        return
                     reports.append(build_alert_report(snapshot, [], previous_prices=previous_prices, compare_all=True))
                     _encoded_report(reports[-1])
                 export_public_snapshot(db, snapshot_id, before_publish=before_publish)
@@ -274,7 +283,7 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
     filename = result_dir / job.result_file
     if filename.parent.resolve() != result_dir.resolve() or not filename.name.startswith(identity + "-"):
         raise ValueError("invalid stored collector result path")
-    kind, raw_sources = job.kind, job.sources
+    kind, raw_sources, queued_at = job.kind, job.sources, job.created_at
     preserve_local_ldxp = kind == 'scan' and not any(spec.connector == 'ldxp' for spec in specs)
     expected_snapshot = job.baseline_snapshot_id
     ldxp_refresh = kind in ("inventory", "hot_ldxp") and bool(specs) and all(spec.connector == "ldxp" for spec in specs)
@@ -293,7 +302,8 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
         with tempfile.TemporaryDirectory(prefix="collector-publish-") as directory:
             results = parse_bundle(filename, identity, raw_sources, Path(directory))
             prepared = []
-            for spec, item in zip(specs, results, strict=True):
+            probe_observations: dict[str, datetime] = {}
+            for spec, item, manifest in zip(specs, results, raw_sources, strict=True):
                 error = None
                 if item["status"] == "fetch_failed":
                     error = SourceFetchError(item["error"])
@@ -308,7 +318,21 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                     closed_shop_tokens=set(item.get("closed_tokens") or []),
                 )
                 if error is None:
-                    rows.shop_tokens = {row["token"] for row in rows.records()}
+                    for row in rows.records():
+                        token = row["token"]
+                        rows.shop_tokens.add(token)
+                        if not ldxp_refresh or (rows.scanned_shop_tokens_authoritative
+                                                and token not in rows.scanned_shop_tokens):
+                            continue
+                        # A full SQLite export can also contain cached matches.
+                        # Only settle probes covered by the entire shop observation.
+                        observed = parse_dt(row.get("observed_at") or row["collected_at"])
+                        probe_observations[token] = min(observed, probe_observations.get(token, observed))
+                    if kind == "hot_ldxp":
+                        # Empty/closed shops have no product timestamps. Only the
+                        # explicitly requested scan has a reliable lower bound.
+                        for token in rows.scanned_shop_tokens.intersection(manifest.get("hot_tokens", [])):
+                            probe_observations.setdefault(token, queued_at)
                 prepared.append(rows)
             validate_batch_identity(db, prepared)
             db.rollback()
@@ -328,18 +352,9 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                 carry_forward_current=kind in ("inventory", "hot_ldxp"), dry_run=False, started_at=utcnow(), collector_job_id=identity,
                 preserve_local_ldxp=preserve_local_ldxp,
                 before_import=lambda active_prepared: validate_batch_identity(db, active_prepared))
-        if kind in ("inventory", "hot_ldxp"):
+        if probe_observations:
             from app.services.offer_probe import mark_ldxp_probes_done
-            done_tokens: set[str] = set()
-            for item in prepared:
-                if item.error is not None:
-                    continue
-                if item.scanned_shop_tokens:
-                    done_tokens.update(item.scanned_shop_tokens)
-                elif not item.scanned_shop_tokens_authoritative:
-                    done_tokens.update(item.shop_tokens)
-            if done_tokens:
-                mark_ldxp_probes_done(db, done_tokens)
+            mark_ldxp_probes_done(db, probe_observations)
         job = db.get(CollectorJob, identity, populate_existing=True)
         onboarding_errors = finish_onboarding(db, job, result_dir)
         job.status, job.active_lane = "published", None
@@ -360,11 +375,20 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
     except Exception as exc:
         db.rollback()
         job = db.get(CollectorJob, identity, populate_existing=True)
+        job.error = f"{type(exc).__name__}: {exc}"[:500]
         if job.published_snapshot_id is None:
+            # Replay the validated artifact against a fresh staging baseline on
+            # the next tick. Never consume worker attempts or unlock the lane.
+            if isinstance(exc, StagedCatalogConflict):
+                retries = job.result_summary.get("publication_conflict_retries", 0)
+                if retries < MAX_PUBLICATION_CONFLICT_RETRIES:
+                    job.result_summary = {**job.result_summary, "publication_conflict_retries": retries + 1}
+                    job.status = "collected"
+                    db.commit()
+                    return {"job_id": identity, "deferred": True, "reason": str(exc), "retry": retries + 1}
             job.status, job.active_lane = "failed", None
         else:
             job.status = "publishing"
-        job.error = f"{type(exc).__name__}: {exc}"[:500]
         db.commit()
         raise
 
