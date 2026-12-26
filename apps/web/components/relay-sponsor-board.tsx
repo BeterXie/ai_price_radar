@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight, CaretRight } from "@phosphor-icons/react/ssr";
 import { AdLink } from "@/components/ad-link";
 import { SponsorLogo } from "@/components/sponsor-logo";
-import { getAdSlots } from "@/lib/api";
+import type { AdSlotPublic } from "@/lib/types";
 
 // The artwork is tied to the uploaded mark, independently of its current slot.
 function PartnerMotif({ logo }: { logo: string }) {
@@ -58,8 +58,7 @@ function PartnerMotif({ logo }: { logo: string }) {
   }
 }
 
-export async function RelaySponsorBoard({ advertiseEnabled = false }: { advertiseEnabled?: boolean } = {}) {
-  const { items } = await getAdSlots("relay_hub", 6);
+export function RelaySponsorBoard({ items, advertiseEnabled = false }: { items: AdSlotPublic[]; advertiseEnabled?: boolean }) {
   if (!items.length) return null;
   return (
     <section className="relay-sponsor-board mb-6" aria-labelledby="relay-sponsor-title" data-placement="relay_hub">

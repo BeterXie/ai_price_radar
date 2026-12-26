@@ -1,5 +1,7 @@
 # 生产快速部署
 
+v3.9.178 让已赞助的 SglblAPI 中转站在列表和卡片视图复用顶部的 `/sponsors/sglbl.svg`。普通主站发布，保留 collector-control、collector-local、原有调度、隧道与 `COLLECTOR_RELEASE=3.9.175`，重建 `api`、`web`、`importer` 和文章缓存。无数据库迁移或赞助配置变更，无需重跑 v3.9.177 的投放脚本。核对顶部第五位和鹈鹕测智第四位图标一致，两处链接和排序保持原样。
+
 v3.9.177 优化前台弹窗、菜单、中转站赞助区和站点对比列表。无数据库迁移。沿用主站常规发布流程，保留 collector-control 和 collector-local 两份 Compose 叠加配置、现有调度、采集隧道与广州 `COLLECTOR_RELEASE=3.9.175`，重建 `api`、`web` 和 `importer`，按文章手册重建缓存。
 
 Web 切换健康后，在主站发布目录执行以下命令。先预览并记录操作，确认 `ad_rank=5`、`relay_rank=4`、`relay_id=34` 后执行带 `--apply` 的步骤。脚本使用 API 容器内已有的管理凭据。仅配置 SglblAPI 的 `relay_hub` 活动（排序 27），并给已有中转站开启赞助标识。保留站点的排序值、官网、检测配置和画作。
