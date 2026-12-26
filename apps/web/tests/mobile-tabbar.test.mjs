@@ -200,9 +200,9 @@ test("landscape short viewports keep navigation/account accessible and floating 
   assert.match(directoryCss, /^\.quote-label-short\s*\{\s*display:\s*none;\s*\}/m);
   assert.match(directoryCss, /@media \(max-width: 700px\)[\s\S]*?\.brand-quotes-pricememo \.quote-market-table \.quote-label-full\s*\{[\s\S]*?clip-path:\s*inset\(50%\);[\s\S]*?\}[\s\S]*?\.brand-quotes-pricememo \.quote-period-unknown\s*\{\s*display:\s*none;\s*\}/);
 
-  // Mobile relays page hides the multi-row product brand switcher (already reachable via bottom 报价 tab / drawer).
-  assert.match(relayCatalogTsx, /className="relay-brand-switcher /);
-  assert.match(directoryCss, /@media \(max-width: 960px\)[\s\S]*?\.relay-brand-switcher\s*\{\s*display:\s*none;\s*\}/);
+  // The relay directory starts with sponsors on all screens. Brand filters live in the quotes catalogue.
+  assert.doesNotMatch(relayCatalogTsx, /relay-brand-switcher|CatalogScrollNav|品牌与商品筛选/);
+  assert.match(relayCatalogTsx, /<RelaySponsorBoard/);
 
   // CommunityPrompts must use the high floating offset so it does not cover BackToTop on mobile.
   assert.match(communityPrompts, /floating-above-tabbar-high/);

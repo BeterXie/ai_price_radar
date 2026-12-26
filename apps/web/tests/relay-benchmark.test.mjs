@@ -3,6 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RelayHealthPanel } from "../components/relay-health.tsx";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { galleryPageStart, RelayPelicanGallery } from "../components/relay-pelican-gallery.tsx";
 
 test("health panel renders 5 core metrics without candy test and labels nonzero cache samples", () => {
@@ -32,6 +34,12 @@ test("health panel renders 5 core metrics without candy test and labels nonzero 
   assert.doesNotMatch(render({ ...health, cache_hit_rate_24h: null }), /<dd>0%<\/dd>/);
 });
 
+test("fast vertical scrolling commits offscreen previews after one idle notification", () => {
+  const source = readFileSync(path.join(import.meta.dirname, "..", "components", "relay-pelican-gallery.tsx"), "utf8");
+  assert.match(source, /cancelIdle = subscribeNextScrollIdle\(\(\) => \{[\s\S]*?cancelIdle\?\.\(\);\s*cancelIdle = undefined;/);
+  assert.match(source, /function subscribeNextScrollIdle\([\s\S]*?cancelled = true;\s*const stop = unsubscribe;[\s\S]*?stop\(\);\s*onIdle\(\);/);
+});
+
 test("cache rate distinguishes insufficient samples from no data", () => {
   for (const count of [0, 1, 2]) {
     const html = renderToStaticMarkup(createElement(RelayHealthPanel, {
@@ -50,6 +58,15 @@ test("partial gallery pages return to the same group and stay within bounds", ()
   assert.deepEqual(starts, [0, 3, 4, 4, 3, 0, 0]);
   assert.equal(galleryPageStart(0, 6, 2, 1), 0);
   assert.equal(galleryPageStart(6, 6, 12, -1), 0);
+  for (const columns of [1, 2]) {
+    let first = 0;
+    for (let i = columns; i < 12; i += columns) {
+      first = galleryPageStart(first, columns, 12, 1);
+      assert.equal(first, i);
+    }
+    assert.equal(galleryPageStart(first, columns, 12, 1), first);
+    assert.equal(galleryPageStart(first, columns, 12, -1), first - columns);
+  }
 });
 
 test("pelican gallery renders waiting state, failure reason, and Asia/Shanghai timestamps", () => {

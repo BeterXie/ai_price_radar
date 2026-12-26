@@ -3,7 +3,25 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { isFinePointer, prefersReducedMotion, prefersReducedTransparency } from "@/lib/spring";
 
-export type LiquidGlassVariant = "regular" | "compact" | "clear";
+export type LiquidGlassVariant = "regular" | "compact" | "clear" | "dialog";
+
+/** For panels unmounted on dismissal. Commits and navigation close immediately. */
+export function dismissGlassDialog(panel: HTMLElement | null, close: () => void) {
+  if (!panel?.animate || prefersReducedMotion() || document.hidden) {
+    close();
+    return;
+  }
+  if (panel.hasAttribute("data-leaving")) return;
+  panel.setAttribute("data-leaving", "");
+  panel.inert = true;
+  const sheet = panel.matches(".quote-dialog") && matchMedia("(max-width: 700px)").matches;
+  const exit = panel.animate(
+    [{ opacity: 0, transform: sheet ? "translateY(100%)" : "translateY(8px) scale(.975)" }],
+    { duration: sheet ? 190 : 145, easing: "cubic-bezier(.4,0,.75,.35)", fill: "forwards" },
+  );
+  const finish = () => { if (panel.isConnected) close(); };
+  void exit.finished.then(finish, finish);
+}
 
 export interface LiquidGlassLayersProps {
   variant?: LiquidGlassVariant;
@@ -43,25 +61,31 @@ export function LiquidGlassLayers({
     const transparencyMq = window.matchMedia?.("(prefers-reduced-transparency: reduce), (prefers-contrast: more)");
 
     let raf = 0;
-    let nextAngle = 135;
+    let pointer: PointerEvent | null = null;
     let active = false;
 
     const flush = () => {
       raf = 0;
-      parent.style.setProperty("--lg-angle", `${nextAngle.toFixed(1)}deg`);
+      if (!pointer) {
+        marker.style.removeProperty("--lg-angle");
+        return;
+      }
+      const rect = parent.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const mx = ((pointer.clientX - rect.left) / rect.width - 0.5) * 2;
+      const my = ((pointer.clientY - rect.top) / rect.height - 0.5) * 2;
+      // Only the decorative layer inherits this value, never the form or list.
+      marker.style.setProperty("--lg-angle", `${(135 + mx * 46 + my * 18).toFixed(1)}deg`);
     };
 
     const onMove = (event: PointerEvent) => {
-      const rect = parent.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const mx = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
-      const my = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
-      nextAngle = 135 + mx * 46 + my * 18;
+      if (event.pointerType === "touch") return;
+      pointer = event;
       if (!raf) raf = requestAnimationFrame(flush);
     };
 
     const onLeave = () => {
-      nextAngle = 135;
+      pointer = null;
       if (!raf) raf = requestAnimationFrame(flush);
     };
 
@@ -79,7 +103,8 @@ export function LiquidGlassLayers({
         }
         parent.removeEventListener("pointermove", onMove);
         parent.removeEventListener("pointerleave", onLeave);
-        parent.style.removeProperty("--lg-angle");
+        pointer = null;
+        marker.style.removeProperty("--lg-angle");
       }
     };
 
@@ -91,6 +116,7 @@ export function LiquidGlassLayers({
       motionMq?.removeEventListener?.("change", syncListeners);
       transparencyMq?.removeEventListener?.("change", syncListeners);
       if (raf) cancelAnimationFrame(raf);
+      marker.style.removeProperty("--lg-angle");
       if (active) {
         parent.removeEventListener("pointermove", onMove);
         parent.removeEventListener("pointerleave", onLeave);
@@ -100,8 +126,12 @@ export function LiquidGlassLayers({
 
   return (
     <span ref={hostRef} className={`lg-layers ${className}`.trim()} data-lg-variant={variant} aria-hidden="true">
-      <span className="lg-warp" />
-      <span className="lg-scrim" />
+      {variant === "dialog" ? <span className="lg-reflection" /> : (
+        <>
+          <span className="lg-warp" />
+          <span className="lg-scrim" />
+        </>
+      )}
       <span className="lg-rim lg-rim--primary" />
       <span className="lg-rim lg-rim--counter" />
       <span className="lg-rim lg-rim--prism" />

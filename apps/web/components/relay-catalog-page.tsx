@@ -1,14 +1,12 @@
 import Link from "next/link";
 import { ListBullets, SquaresFour } from "@phosphor-icons/react/ssr";
 import { AdSlot } from "@/components/ad-slot";
-import { PlatformIcon } from "@/components/platform-icon";
+import { RelaySponsorBoard } from "@/components/relay-sponsor-board";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
 import { getMeta, getRelayStations } from "@/lib/api";
-import { brandCatalogPath, isAuxiliaryCategory, PRODUCT_CATEGORIES, RELAY_CATALOG_HREF } from "@/lib/catalog";
 import { RelayStationCard } from "@/components/relay-station-card";
 import { RelayRefresh } from "@/components/relay-refresh";
 import { RelayRetryFallback } from "@/components/relay-retry-fallback";
-import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
 import { SlidingGroup } from "@/components/motion/sliding-segments";
 import { single, type RawSearchParams } from "@/components/product-workspace";
 import { SITE_ID, IS_PRIMARY_SITE } from "@/lib/brands";
@@ -39,25 +37,10 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
         { name: "中转站", path: "/relays" },
       ])} />
       <BrandRelayFrame count={relays ? stations.length : null}>
-      {IS_PRIMARY_SITE && <section className="relay-brand-switcher border-b border-[color:var(--line-strong)] py-4" aria-label="平台切换">
-        <CatalogScrollNav className="filter-rail" label="品牌与商品筛选" activeKey="中转站">
-          <span className="filter-label">品牌</span>
-          <div className="filter-group">
-            <Link href="/products" prefetch={false} className="filter-chip filter-all"><PlatformIcon platform="" />全部</Link>
-            <div className="filter-options">
-              {PRODUCT_CATEGORIES.map((brand) => (
-                <Link key={brand} href={brandCatalogPath(brand)} rel={isAuxiliaryCategory(brand) ? "nofollow" : undefined} prefetch={false} className="filter-chip">
-                  <PlatformIcon platform={brand} />{brand}
-                </Link>
-              ))}
-              <Link href={RELAY_CATALOG_HREF} aria-current="page" className="filter-chip"><PlatformIcon platform="中转站" />中转站</Link>
-            </div>
-          </div>
-        </CatalogScrollNav>
-      </section>}
-
       <div className="content-stage py-5 sm:py-6">
-        <AdSlot placement="relay_hub" limit={IS_PRIMARY_SITE ? 6 : 2} variant="sponsor" className="mb-6" />
+        {IS_PRIMARY_SITE
+          ? <RelaySponsorBoard advertiseEnabled={Boolean(meta?.advertise_enabled)} />
+          : <AdSlot placement="relay_hub" limit={2} variant="sponsor" className="mb-6" />}
 
         {!enabled ? (
           <section className="empty-state" role="status">

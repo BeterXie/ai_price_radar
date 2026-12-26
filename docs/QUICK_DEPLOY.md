@@ -1,5 +1,18 @@
 # 生产快速部署
 
+v3.9.177 优化前台弹窗、菜单、中转站赞助区和站点对比列表。无数据库迁移。沿用主站常规发布流程，保留 collector-control 和 collector-local 两份 Compose 叠加配置、现有调度、采集隧道与广州 `COLLECTOR_RELEASE=3.9.175`，重建 `api`、`web` 和 `importer`，按文章手册重建缓存。
+
+Web 切换健康后，在主站发布目录执行以下命令。先预览并记录操作，确认 `ad_rank=5`、`relay_rank=4`、`relay_id=34` 后执行带 `--apply` 的步骤。脚本使用 API 容器内已有的管理凭据。仅配置 SglblAPI 的 `relay_hub` 活动（排序 27），并给已有中转站开启赞助标识。保留站点的排序值、官网、检测配置和画作。
+
+```bash
+docker cp scripts/configure_sglbl_relay_ad.py ai-price-radar-api-1:/tmp/configure_sglbl_relay_ad.py
+docker cp config/sglbl-relay.json ai-price-radar-api-1:/tmp/sglbl-relay.json
+docker exec ai-price-radar-api-1 python /tmp/configure_sglbl_relay_ad.py --config /tmp/sglbl-relay.json
+docker exec ai-price-radar-api-1 python /tmp/configure_sglbl_relay_ad.py --config /tmp/sglbl-relay.json --apply
+```
+
+验收 `/relays` 顶部六张卡等高，第四至第六位依次为 DStar、SglblAPI、LLMPort，SglblAPI 链接保留完整的 `utm_source=pricememo&aff=KbdL`。鹈鹕测智列表第四条为带「赞助」的 SglblAPI，第五条为 DStar。若只完成部分写入，先重新预览确认状态。应用回滚前按记录在管理后台停用本次新建的广告、撤销本次新增的站点赞助标识，保留已有站点和历史数据。
+
 v3.9.176 扩展彩蛋掉落与口令系统支持成品号/独立福利并优化触发与防刷风控：（1）包含 v35 幂等迁移（`scripts/migrate_coupon_account_rewards_v35.py`）：将 `shop_coupons.code` 由 `VARCHAR(64)` 扩容为 `TEXT`（应用层限定 ≤ 1000 字符且 UTF-8 ≤ 1500 字节以安全留在 PostgreSQL B-tree 唯一索引上限内），新增 `shop_coupons.reward_type`（`coupon` / `account`）、`usage_note`、`allow_lucky_drop` 与组合索引 `ix_shop_coupons_reward_drop`，以及 `coupon_campaigns.reward_type`；成品号支持不绑定店铺（显式指定但无法解析的店铺绑定一律返回 400）、保留密码逗号/分号且独立口令严格限定于未绑店成品号库存；（2）重构彩蛋掉落池与防刷风控：支持优惠券与成品号按可配置占比（默认 15%）混抽及成品号独立每日上限（默认 3 个/天）、单账号/单 IP 独立冷却期（上限受 `privacy_log_retention_days` 约束，默认 7 天）、仅限已登录且注册满 5 分钟的用户触发与领取成品号、`claim_token` 绑定 `user_id`/`ip_hash`（5 分钟 TTL）并收紧 PostgreSQL 事务级 advisory lock，且 `user_action_logs` 不记录成品号明文凭证；（3）优化前台触发与长内容展示：首页继续保持静默，非首页改为跨页累计前台可见活跃停留 12 秒且产生真实交互触发（会话最多 4 次、间隔 ≥ 90 秒、60 秒状态缓存随登录态变化自动失效、抽签前与回调后均校验弹窗/浮层空闲与每日配额防止假中奖或浮层抢占），彩蛋弹窗、个人卡包与后台页面完整展示不拆分的长账号串（`break-all` + 可滚动高度上限）与使用说明。切换 API 前须先在临时 PostgreSQL 16 连续执行两次 `python scripts/migrate_coupon_account_rewards_v35.py` 验证幂等，再对生产执行迁移；主站保留两份采集叠加配置、原有调度及广州 `COLLECTOR_RELEASE=3.9.175`，重建 `api`、`web` 和 `importer`，按文章手册重建文章缓存，上线后验收 `/health`、首页 `application-version=3.9.176`、`/api/v1/user/coupons/drop-status` 及后台导入/配置展示。应用回滚不删除 v35 新增列，旧版代码不读取新列，无须回滚 PostgreSQL。
 
 v3.9.175 修复 LDXP `partial_success` 覆盖清扫丢品缺陷与广州节点 `collector-ldxp` Chromium `/tmp` 耗尽崩溃，并补全 Grok 简称（`gro Premium` / `gro Plus` 搭配 `Gro` / `Gro Plus/Premium` 分类）采集与分类：（1）将 `partial_success` 移出 `ShopScanResult.is_successful_scan` 并在 `StateDB` 中加入 `retry_failed` 与 10 分钟退避重试，避免残缺扫描清空该店原有 `matches`；（2）在 `collector/worker.py`、`collector_protocol.py`、`pipeline/collector_jobs.py` 与 `pipeline/publish_catalog.py` 强制 LDXP 剪除仅作用于权威完成状态（`success` / `empty_shop` / `no_match` / `closed`）店铺（`authoritative_shop_tokens_only=True`），防止 `partial_success` 或旧版残缺批次误删主库在售报价；（3）加固 `BrowserShopScanner` 与 `BrowserScanSupervisor`：启动 Chromium 增加 `--disable-crash-reporter`、`--disable-breakpad`、`--disable-gpu`，Linux 下存在 `/dev/shm` 时移除 `--disable-dev-shm-usage`、启动前清理持久目录易失缓存与 Crashpad 转储、无头模式拦截店铺装饰插件（`/plugin/LdShopFx/`、`/plugin/LdMusicPlayer/`）与非验证类图片/媒体/字体、崩溃特征立即重启 Worker 并按每 50 店主动轮换；同时将 `collector/compose.yml` 中 `collector-ldxp` 调整为 `mem_limit: 2560m`、`shm_size: 512m`、`tmpfs /tmp: 512m`；（4）无数据库迁移，改动涉及 `crawler/`、`pipeline/`、`collector/` 与 `apps/api/app/services/classifier.py`，主站按普通流程保留两份采集叠加配置与原有调度并重建 `api`、`source-detector`、`web`、`importer`、`crawler`，同步将广州节点与主站 `COLLECTOR_RELEASE` 升级至 `3.9.175`，完成后等待一轮 LDXP 采集发布验收 `EOD0C39V`（含两个 Muse 成品号及 `gro Premium 4x`）与 `yes` / `KFNRCFGC` / `WOXP888` 恢复完整报价且广州节点不再出现 `/tmp` `FILE_ERROR_NO_SPACE` 崩溃。

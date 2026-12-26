@@ -294,7 +294,6 @@ html[data-brand="pricememo"][data-theme="dark"] {
   .directory-mobile-submit[aria-current="page"] { text-decoration: underline; }
   .directory-logo { padding-inline: 2px; }
   .directory-logo img { width: 30px; height: 30px; }
-  .relay-brand-switcher { display: none; }
 }
 @media (max-width: 960px) and (min-height: 461px) {
   .directory-account { display: none; }
@@ -1215,6 +1214,117 @@ body:has(.floating-above-tabbar:not(.community-prompt)) .community-prompt { disp
 [data-brand="pricememo"] .alert-search { border-color: var(--line); border-radius: 14px; min-height: 44px; }
 [data-brand="pricememo"] .relay-directory-toolbar h1 { letter-spacing: -.025em; font-size: 1.75rem; }
 [data-brand="pricememo"] .relay-grid .relay-card { border-radius: 18px; }
+/* Size the list by its own available space, including when the sidebar is visible.
+   The strip's --columns is also used by keyboard focus and page navigation. */
+[data-brand="pricememo"] .relay-grid[data-view="list"] {
+  container: relay-list / inline-size;
+  gap: 12px;
+}
+@container relay-list (width > 0px) {
+  .relay-list-item .relay-pelican-strip { --columns: 2; --gap: 8px; padding: 2px 0; margin-top: 3px; }
+  .relay-list-item .relay-pelican-heading { min-height: 30px; gap: 2px 6px; }
+  .relay-list-item .relay-pelican-meta { padding: 4px 6px; gap: 2px; font-variant-numeric: tabular-nums; }
+  .relay-list-item .relay-metrics dt { font-size: .6875rem; }
+  .relay-list-item .relay-metrics dt span { font-size: .625rem; }
+  .relay-list-item .relay-metrics dd { font-size: 1rem; }
+  .relay-list-item .relay-description summary { min-height: 30px; font-size: .75rem; }
+  .relay-list-item .relay-description summary:hover { color: var(--info); }
+}
+@container relay-list (width >= 740px) {
+  .relay-list-item {
+    padding: 6px 16px 4px;
+    .relay-list-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) auto; gap: 12px; }
+    .relay-list-overview > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 8px; }
+    .relay-group-picker { flex-basis: 100%; }
+    .relay-group-picker select { max-width: min(55%, 160px); padding-block: 2px; }
+    .relay-list-price { min-width: 0; max-width: 100%; }
+    .relay-list-billing { min-width: 0; flex: 1 1 28%; margin: 0; }
+    .relay-brand-note { display: flex; margin-block: 0; white-space: nowrap; }
+    .relay-brand-note span { overflow: hidden; text-overflow: ellipsis; }
+    .relay-brand-note strong { padding-inline-start: 3px; }
+    .relay-health-panel {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 3px 12px;
+      align-items: center;
+      margin-top: 3px;
+    }
+    .relay-metrics { grid-column: 1 / -1; grid-template-columns: 1fr 1fr 1fr 1.28fr .96fr; }
+    .relay-metrics dt { line-height: 1.3; }
+    .relay-metrics dd { font-size: .9375rem; line-height: 1.2; }
+    .relay-metrics > div:not(:first-child) { padding-inline: clamp(6px, 1cqi, 12px) 2px; }
+    .relay-benchmark-caption { grid-area: 2 / 2; margin: 0; line-height: 1.45; }
+    .relay-history-heading { display: contents; }
+    .relay-history-heading > span:first-child { grid-area: 2 / 1; }
+    .relay-history-heading > span:last-child { grid-area: 2 / 3; }
+    .relay-samples { grid-column: 1 / -1; margin: 0; }
+    .relay-description { margin-top: 0; }
+    .relay-description summary { min-height: 24px; font-size: .6875rem; }
+    .relay-pelican-heading { min-height: 24px; }
+    .relay-pelican-paging button { width: 26px; height: 26px; }
+    .relay-pelican-strip { margin-top: 1px; padding-bottom: 0; }
+    .relay-pelican-meta { padding: 2px 5px; font-size: .625rem; line-height: 1.3; }
+    .relay-pelican-empty { padding-top: 4px; margin-top: 4px; }
+  }
+  .relay-list-item:has(.relay-pelican-section) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 142px;
+    column-gap: 14px;
+    align-items: center;
+    .relay-list-summary { grid-area: 1 / 1; }
+    .relay-health-panel { grid-area: 2 / 1; }
+    .relay-pelican-section {
+      grid-area: 1 / 2 / 4;
+      margin: 0;
+      border-top: 0;
+      border-left: 1px solid var(--line);
+      padding: 0 0 0 13px;
+    }
+    .relay-description:not([open]) { grid-area: 3 / 1; }
+    .relay-description[open] { grid-area: 4 / 1 / auto / -1; }
+  }
+}
+@container relay-list (width >= 945px) {
+  .relay-list-item:has(.relay-pelican-slot + .relay-pelican-slot) {
+    grid-template-columns: minmax(0, 1fr) 252px;
+  }
+}
+/* A single preview beside the metrics on phones. The history strip and the
+   expanded price details still use the full width of the station. */
+@container relay-list (322px <= width < 740px) {
+  .relay-list-item:has(.relay-pelican-section) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(156px, 37cqi, 168px);
+    column-gap: 8px;
+    padding: 12px 12px 8px;
+    .relay-list-summary { grid-column: 1 / -1; margin-bottom: 6px; column-gap: 6px; }
+    .relay-station-status { max-width: 105px; gap: 4px; }
+    .relay-card-header { gap: 6px; }
+    .relay-card-mark { width: 28px; height: 28px; }
+    .relay-pelican-section { grid-area: 2 / 2; align-self: center; margin: 0; padding: 0; border: 0; }
+    .relay-health-panel {
+      display: grid;
+      grid-area: 2 / 1 / span 4 / -1;
+      grid-template-columns: subgrid;
+      grid-template-rows: subgrid;
+      margin: 0;
+    }
+    .relay-metrics { grid-area: 1 / 1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 6px; align-content: space-evenly; }
+    .relay-metrics > div { grid-column: auto; padding: 0; border: 0; }
+    .relay-metrics dt, .relay-metrics dt span { font-size: .625rem; gap: 2px; }
+    .relay-metrics dd { font-size: .875rem; }
+    .relay-metrics > div:nth-child(4) { grid-column: 1 / -1; grid-row: 3; }
+    .relay-benchmark-caption, .relay-history-heading, .relay-samples { grid-column: 1 / -1; }
+    .relay-description { grid-column: 1 / -1; }
+  }
+}
+@container (width < 220px) {
+  .relay-list-item .relay-pelican-strip { --columns: 1; }
+  .relay-list-item .relay-pelican-heading { column-gap: 2px; }
+  .relay-list-item .relay-pelican-heading > span:first-child > span { display: block; font-size: .625rem; }
+  .relay-list-item .relay-pelican-paging { gap: 3px; }
+  .relay-list-item .relay-pelican-meta { padding-inline: 4px; font-size: .625rem; }
+}
 .tool-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; }
 .tool-entry { display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 18px; box-shadow: var(--shadow-cell); background: var(--panel); transition: background-color .15s ease; }
 .tool-entry:hover { background: color-mix(in srgb, var(--info-soft) 55%, var(--panel)); }

@@ -35,6 +35,21 @@ test("LiquidGlassLayers renders hydration-safe 4-layer markup without SSR svg or
   assert.doesNotMatch(src, /backdropFilter\s*:.*url\(/, "never append url(#...) to CSS backdrop-filter (drops blur in Chromium)");
 });
 
+test("dialog edge uses the shared backdrop without a second panel-sized blur", () => {
+  const html = renderToStaticMarkup(createElement(LiquidGlassLayers, { variant: "dialog" }));
+  assert.match(html, /lg-reflection/);
+  assert.match(html, /lg-rim--primary/);
+  assert.match(html, /aria-hidden="true"/);
+  assert.doesNotMatch(html, /lg-warp|lg-scrim/);
+});
+
+test("the shop jump observes late image and price changes in the quote body, independent of decorative layers", () => {
+  const source = readFileSync(path.join(WEB_ROOT, "components", "brand-quotes.tsx"), "utf8");
+  assert.match(source, /<div ref=\{contentRef\} className="quote-dialog-inner"/);
+  assert.match(source, /observer\?\.observe\(contentRef\.current\)/);
+  assert.doesNotMatch(source, /observe\(panel\.firstElementChild\)/);
+});
+
 test("CopyWashButton and SmoothAccordion render accessible SSR contracts", () => {
   const copyHtml = renderToStaticMarkup(createElement(CopyWashButton, { text: "hello", label: "复制示例" }));
   assert.match(copyHtml, /class="copy-wash/);
@@ -65,6 +80,8 @@ test("motion-glass.css enforces Chromium backdrop-root, layout, compositor and a
   assert.match(css, /\.trend-tooltip[\s\S]*?translate:\s*-50%\s+-100%/, "trend tooltip centering must use independent translate property");
   assert.match(css, /\.relay-pelican-float-dock[\s\S]*?translate:\s*-50%\s+0/, "Pelican float dock centering must use independent translate property");
   assert.match(css, /\.bencho-backdrop[\s\S]*?backdrop-filter:\s*none\s*!important/, "modal backdrops must drop blur under reduced transparency");
+  assert.match(css, /\.bencho-backdrop\s*\{[^}]*backdrop-filter:\s*blur\(10px\)/, "shared modal backdrop diffuses the page once");
+  assert.doesNotMatch(css, /\.watch-editor\[open\],\s*\[data-brand="pricememo"\]\s+dialog\.quote-dialog\[open\]\s*\{\s*position:\s*relative/, "glassy edge treatments must preserve native fixed-dialog positioning");
   assert.match(css, /\.site-notice\s+\.site-notice-trigger[\s\S]*?width:\s*auto;/, "SiteNotice SmoothAccordion trigger must override 44px button width");
   assert.match(css, /@media\s*\(prefers-reduced-transparency:\s*reduce\)/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);

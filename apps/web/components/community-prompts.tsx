@@ -13,7 +13,7 @@ import {
 } from "@/lib/community";
 import type { CommunityNotice } from "@/lib/types";
 import { releaseGlobalOverlay, tryAcquireGlobalOverlay } from "@/lib/global-overlay";
-import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
+import { dismissGlassDialog, LiquidGlassLayers } from "@/components/motion/liquid-glass";
 
 type PromptKind = "community" | "github" | "support";
 const OVERLAY_OWNER = "community-prompt";
@@ -47,6 +47,7 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
   const [activeMethodId, setActiveMethodId] = useState(SUPPORT_METHODS[0]?.id || "wechat");
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const modalRootRef = useRef<HTMLDivElement>(null);
+  const supportDialog = useRef<HTMLElement>(null);
 
   const isCommunityEnabled =
     communityNotice !== undefined && communityNotice !== null
@@ -100,9 +101,11 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
   }, [rememberPrompt]);
 
   const closeSupport = useCallback(() => {
-    snooze("support", 30);
-    setSupportOpen(false);
-    releaseGlobalOverlay(OVERLAY_OWNER);
+    dismissGlassDialog(supportDialog.current, () => {
+      snooze("support", 30);
+      setSupportOpen(false);
+      releaseGlobalOverlay(OVERLAY_OWNER);
+    });
   }, [snooze]);
 
   useEffect(() => {
@@ -239,7 +242,31 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
       .filter((element): element is HTMLElement => element instanceof HTMLElement && element !== modalRootRef.current)
       .map((element) => ({ element, wasInert: element.hasAttribute("inert") }));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeSupport();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSupport();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const dialog = supportDialog.current;
+      if (!dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!dialog.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.body.style.overflow = "hidden";
     inertedSiblings.forEach(({ element }) => element.setAttribute("inert", ""));
@@ -359,12 +386,15 @@ export function CommunityPrompts({ communityNotice }: { communityNotice?: Commun
           className="bencho-backdrop fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4 backdrop-blur-[6px]"
         >
           <section
+            ref={supportDialog}
             role="dialog"
+            tabIndex={-1}
             aria-modal="true"
             aria-labelledby="support-dialog-title"
             aria-describedby="support-dialog-description"
             className="max-h-[calc(100dvh-32px)] w-full max-w-[620px] overflow-y-auto rounded-[18px] border border-[color:var(--line-strong)] bg-[color:var(--panel)] shadow-[0_28px_80px_rgba(18,19,15,.28)]"
           >
+            <LiquidGlassLayers variant="dialog" />
             <header className="flex items-start justify-between gap-4 border-b hairline p-5 sm:p-6">
               <div>
                 <div className="flex items-center gap-2 text-sm font-medium text-[color:var(--muted)]">
