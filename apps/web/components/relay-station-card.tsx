@@ -12,7 +12,12 @@ import { exactTime, relativeTime } from "@/lib/format";
 import { relayGroups } from "@/lib/relay-groups";
 import type { RelayStationPublic } from "@/lib/types";
 
-export function RelayStationCard({ station, view = "card", initialNow }: { station: RelayStationPublic; view?: "card" | "list"; initialNow: number }) {
+export function RelayStationCard({ station, view = "card", initialNow, sponsorLogo }: {
+  station: RelayStationPublic;
+  view?: "card" | "list";
+  initialNow: number;
+  sponsorLogo?: string;
+}) {
   const [now, setNow] = useState(initialNow);
   useEffect(() => { setNow(Date.now()); }, [initialNow]);
   const isList = view === "list";
@@ -38,6 +43,7 @@ export function RelayStationCard({ station, view = "card", initialNow }: { stati
     promo = url?.searchParams.get("promo") || "";
   } catch { /* The API omits unsafe public URLs. */ }
   const isLlmport = station.is_sponsored && (host === "llmp.org" || host === "www.llmp.org");
+  const logo = isLlmport ? "/sponsors/llmport.png" : sponsorLogo;
   const [detailsOpened, setDetailsOpened] = useState(false);
   const monitored = Boolean(station.health?.probe_model) && !["disabled", "not_checked"].includes(station.health?.status || "not_checked");
   const hasDetails = Boolean(monitored || host || station.updated_at || station.description || station.tagline || station.supported_models.length || station.model_catalog?.checked_at || groups.length || station.tags.length || station.price_note || station.billing_note);
@@ -55,7 +61,14 @@ export function RelayStationCard({ station, view = "card", initialNow }: { stati
     <article id={`relay-${station.id}`} className={`relay-card${isList ? " relay-list-item" : ""}`} data-sponsored={station.is_sponsored ? "true" : "false"} data-sponsor={isLlmport ? "llmport" : undefined} aria-labelledby={`relay-${station.id}-title`}>
       <div className={isList ? "relay-list-summary" : "relay-card-summary"}>
         <header className="relay-card-header">
-          {isLlmport ? <span className="relay-card-mark" aria-hidden="true"><img src="/sponsors/llmport.png" width={30} height={30} alt="" loading="lazy" /></span> : <RelayStationIcon key={station.url} id={station.id} name={station.name} website={station.url} />}
+          {logo ? (
+            <span className="relay-card-mark" aria-hidden="true">
+              <img src={logo} className={isLlmport ? undefined : "size-full bg-white object-contain p-1"}
+                width={30} height={30} alt="" loading="lazy" />
+            </span>
+          ) : (
+            <RelayStationIcon key={station.url} id={station.id} name={station.name} website={station.url} />
+          )}
           <div className="min-w-0 flex-1">
             <h3 id={`relay-${station.id}-title`} className="relay-card-title" title={station.name}>
               {station.url ? <AdLink kind="relays" id={station.id} href={station.url} className="hover:underline underline-offset-4">{station.name}</AdLink> : station.name}

@@ -9,6 +9,8 @@ const { SponsorCard } = await import("../components/sponsor-card.tsx");
 const { SponsorShowcase } = await import("../components/sponsor-showcase.tsx");
 const { SponsorGroup } = await import("../components/sponsor-group.tsx");
 const { RelaySponsorBoard } = await import("../components/relay-sponsor-board.tsx");
+const { RelayStationCard } = await import("../components/relay-station-card.tsx");
+const { RelayCatalogPage } = await import("../components/relay-catalog-page.tsx");
 const { getContextualAds } = await import("../lib/contextual-ads.ts");
 
 const slot = (id, placement = "home_hero") => ({ id, placement, title: "Claude API / Claude Code", description: "Line details", sponsor_name: `Sponsor ${id}`, link_url: `https://example.com/?placement=${placement}`, image_url: "/sponsors/sidrune.svg", badge: "", cta_text: "了解 API" });
@@ -270,7 +272,7 @@ test("directory sponsors keep branded themes, equal row heights, VIP #1 layout, 
   assert.match(promoAdmin, /setAdFormOpenCount\(\(count\) => count \+ 1\)/);
 });
 
-test("relay partner board follows the live order and renders a sixth active placement", async (context) => {
+test("relay partner board follows the live order and renders a sixth active placement", () => {
   const logos = ["sidrune.svg", "auto-code.svg", "digitalcats.png", "dstar.svg", "sglbl.svg", "llmport.png"];
   const partners = Array.from({ length: 6 }, (_, index) => ({
     ...slot(index + 31, "relay_hub"),
@@ -283,13 +285,7 @@ test("relay partner board follows the live order and renders a sixth active plac
   Object.assign(partners[4], JSON.parse(readFileSync(new URL("../../../config/sglbl-relay.json", import.meta.url), "utf8")));
   assert.equal(partners[4].sort_order, 27);
   partners[5].sponsor_name = "LLMPort";
-  context.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.equal(new URL(url).searchParams.get("placement"), "relay_hub");
-    assert.equal(new URL(url).searchParams.get("limit"), "6");
-    assert.equal(init.cache, "no-store");
-    return Response.json({ enabled: true, items: partners });
-  });
-  const html = renderToStaticMarkup(await RelaySponsorBoard());
+  const html = renderToStaticMarkup(createElement(RelaySponsorBoard, { items: partners }));
   assert.deepEqual([...html.matchAll(/data-ad-id="(\d+)"/g)].map((match) => Number(match[1])), [31, 32, 33, 34, 35, 36]);
   assert.doesNotMatch(html, /relay-partner-rank|赞助位第|>0[1-6]</);
   assert.deepEqual([...html.matchAll(/data-tier="(\w+)"/g)].map((match) => match[1]), ["lead", "row", "row", "row", "row", "row"]);
@@ -308,7 +304,7 @@ test("relay partner board follows the live order and renders a sixth active plac
   assert.doesNotMatch(html, /href="\/advertise"/);
   partners.splice(4, 1);
   partners.reverse();
-  const five = renderToStaticMarkup(await RelaySponsorBoard({ advertiseEnabled: true }));
+  const five = renderToStaticMarkup(createElement(RelaySponsorBoard, { items: partners, advertiseEnabled: true }));
   assert.equal((five.match(/data-ad-id=/g) || []).length, 5);
   assert.match(five, /data-tier="lead"[^>]+data-logo="llmport"/);
   assert.match(five, /data-tier="row"[^>]+data-logo="sidrune"[^>]*>[\s\S]*?relay-logo-orbit/);
@@ -323,7 +319,48 @@ test("relay sponsor cards share the second card's height at desktop and mobile s
   assert.doesNotMatch(css, /\.relay-partner-card(?::nth-child\(\d+\)|\[data-tier="lead"\])\s*\{[^{}]*\bheight:/);
 });
 
-test("empty relay sponsorship stays out of the catalogue", async (context) => {
-  context.mock.method(globalThis, "fetch", async () => Response.json({ enabled: false, items: [] }));
-  assert.equal(await RelaySponsorBoard(), null);
+test("empty relay sponsorship stays out of the catalogue", () => {
+  assert.equal(RelaySponsorBoard({ items: [] }), null);
+});
+
+test("both station views reuse one live SglblAPI campaign image and keep their own links", async (context) => {
+  const campaign = { ...slot(23, "relay_hub"), ...JSON.parse(readFileSync(new URL("../../../config/sglbl-relay.json", import.meta.url), "utf8")) };
+  const station = {
+    id: 34, name: "SglblAPI", url: "https://ai.sglbl.cn/", is_sponsored: true,
+    supported_models: [], groups: [], tags: [], health: { status: "healthy", recent_samples: [] },
+  };
+  let adReads = 0;
+  context.mock.method(globalThis, "fetch", async (request, init) => {
+    const url = new URL(request);
+    if (url.pathname.endsWith("/relays")) return Response.json({ enabled: true, items: [
+      station, { ...station, id: 35, is_sponsored: false }, { ...station, id: 36, url: "https://ai.sglbl.cn.example.org/" },
+      { ...station, id: 1, name: "LLMPort", url: "https://llmp.org/" },
+    ] });
+    if (url.pathname.endsWith("/meta")) return Response.json({ relay_hub_enabled: true });
+    assert.equal(url.searchParams.get("placement"), "relay_hub");
+    assert.equal(url.searchParams.get("limit"), "6");
+    assert.equal(init.cache, "no-store");
+    adReads++;
+    return Response.json({ enabled: true, items: [campaign] });
+  });
+  function descendants(node) {
+    if (!node || typeof node !== "object") return [];
+    return [node, ...[node.props?.children].flat(Infinity).flatMap(descendants)];
+  }
+  for (const view of ["list", "card"]) {
+    const before = adReads;
+    const page = await RelayCatalogPage({ rawParams: { view }, basePath: "/relays" });
+    const nodes = descendants(page);
+    const board = renderToStaticMarkup(nodes.find(node => node.type === RelaySponsorBoard));
+    const [html, unpaid, unrelated, llmport] = nodes.filter(node => node.type === RelayStationCard).map(node => renderToStaticMarkup(node));
+    assert.equal(adReads - before, 1);
+    assert.ok(board.includes('src="' + campaign.image_url + '"'));
+    assert.ok(html.includes('src="' + campaign.image_url + '"'));
+    assert.doesNotMatch(html, /\/api\/v1\/relays\/34\/icon/);
+    assert.match(html, /href="https:\/\/ai\.sglbl\.cn\/"/);
+    assert.match(unpaid, /\/api\/v1\/relays\/35\/icon/);
+    assert.match(unrelated, /\/api\/v1\/relays\/36\/icon/);
+    assert.match(llmport, /src="\/sponsors\/llmport\.png"/);
+    campaign.image_url = "/sponsors/sglbl-replacement.svg";
+  }
 });

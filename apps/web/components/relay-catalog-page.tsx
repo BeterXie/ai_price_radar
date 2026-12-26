@@ -3,7 +3,8 @@ import { ListBullets, SquaresFour } from "@phosphor-icons/react/ssr";
 import { AdSlot } from "@/components/ad-slot";
 import { RelaySponsorBoard } from "@/components/relay-sponsor-board";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
-import { getMeta, getRelayStations } from "@/lib/api";
+import { getAdSlots, getMeta, getRelayStations } from "@/lib/api";
+import type { AdSlotPublic, RelayStationPublic } from "@/lib/types";
 import { RelayStationCard } from "@/components/relay-station-card";
 import { RelayRefresh } from "@/components/relay-refresh";
 import { RelayRetryFallback } from "@/components/relay-retry-fallback";
@@ -11,6 +12,12 @@ import { SlidingGroup } from "@/components/motion/sliding-segments";
 import { single, type RawSearchParams } from "@/components/product-workspace";
 import { SITE_ID, IS_PRIMARY_SITE } from "@/lib/brands";
 import { BrandRelayFrame } from "./brand-content";
+
+function stationLogo(station: RelayStationPublic, campaign?: AdSlotPublic) {
+  if (!station.is_sponsored || !campaign?.image_url || station.name !== campaign.sponsor_name) return;
+  if (!URL.canParse(station.url) || !URL.canParse(campaign.link_url)) return;
+  if (new URL(station.url).origin === new URL(campaign.link_url).origin) return campaign.image_url;
+}
 
 export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: RawSearchParams; basePath: "/products" | "/relays" }) {
   const requestedView = single(rawParams, "view");
@@ -21,10 +28,13 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
     query.set("view", mode);
     return `${basePath}${query.size ? `?${query}` : ""}`;
   };
-  const [relays, meta] = await Promise.all([
+  const [relays, meta, sponsors] = await Promise.all([
     getRelayStations().catch(() => null),
     getMeta().catch(() => null),
+    IS_PRIMARY_SITE ? getAdSlots("relay_hub", 6) : null,
   ]);
+  const partners = sponsors?.enabled ? sponsors.items : [];
+  const sglbl = partners.find((item) => item.sponsor_name === "SglblAPI");
   const enabled = relays ? relays.enabled : meta?.relay_hub_enabled !== false;
   const stations = relays?.items ?? [];
   const initialNow = Date.now();
@@ -39,7 +49,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
       <BrandRelayFrame count={relays ? stations.length : null}>
       <div className="content-stage py-5 sm:py-6">
         {IS_PRIMARY_SITE
-          ? <RelaySponsorBoard advertiseEnabled={Boolean(meta?.advertise_enabled)} />
+          ? <RelaySponsorBoard items={partners} advertiseEnabled={Boolean(meta?.advertise_enabled)} />
           : <AdSlot placement="relay_hub" limit={2} variant="sponsor" className="mb-6" />}
 
         {!enabled ? (
@@ -91,7 +101,10 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
             </div>
             <p className="mt-2 text-xs leading-6 text-[color:var(--muted)]">每小时对各中转站当前配置的模型进行可用性、重复输入缓存率与「鹈鹕测智」SVG 2D 动画实测采样；点击缩略图可在隔离沙箱中全屏查看画作细节。</p>
             <div className="relay-grid mt-4" data-view={view}>
-              {stations.map((station) => <RelayStationCard key={station.id} station={station} view={view} initialNow={initialNow} />)}
+              {stations.map((station) => (
+                <RelayStationCard key={station.id} station={station} view={view} initialNow={initialNow}
+                  sponsorLogo={stationLogo(station, sglbl)} />
+              ))}
             </div>
             <details className="relay-directory-notes">
               <summary>检测指标与展示说明</summary>
