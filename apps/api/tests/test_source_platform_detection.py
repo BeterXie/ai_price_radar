@@ -70,9 +70,11 @@ def test_16688_migration_does_not_trust_unrelated_hosts_or_ports(value):
     assert _16688_detection(value) is None
 
 
-def test_16688_public_legacy_links_use_new_domain():
+@pytest.mark.parametrize("host", ["www.16688.com.cn", "www.16688.store"])
+def test_16688_public_links_keep_saved_official_domain(host):
     from app.services.source_platform import public_https_url_or_empty
-    assert public_https_url_or_empty("https://www.16688.com.cn/goods/G1") == "https://www.16688.store/goods/G1"
+    url = f"https://{host}/goods/G1"
+    assert public_https_url_or_empty(url) == url
 
 
 def test_submission_preserves_unverified_source_url():

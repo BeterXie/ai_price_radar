@@ -193,7 +193,7 @@ def test_existing_source_category_metadata_coexists_with_mapped_category(source_
 @pytest.mark.parametrize("saved_url,expected_url", [
     ("https://www.16688.com.cn/shop/AIZUIDIJIA", "https://www.16688.com.cn/shop/AIZUIDIJIA"),
     ("https://www.16688.store/shop/ALIAS", "https://www.16688.store/shop/ALIAS"),
-    ("https://www.16688.com.cn/shop/S878919", SHOP_URL),
+    ("https://www.16688.com.cn/shop/S878919", "https://www.16688.com.cn/shop/S878919"),
     ("https://www.16688.com.cn/shop/S999999", SHOP_URL),
     ("https://example.com/shop/AIZUIDIJIA", SHOP_URL),
     ("https://www.16688.com.cn/shop/AIZUIDIJIA?next=other", SHOP_URL),
@@ -215,6 +215,9 @@ def test_publication_preserves_verified_official_alias_without_freezing_offers(s
             offers = db.query(Offer).order_by(Offer.id).all()
             assert [offer.id for offer in offers] == initial_ids
             assert offers[0].price == 129
+            expected_origin = expected_url.split('/shop/')[0]
+            assert [offer.source_url for offer in offers] == [f"{expected_origin}/goods/{code}" for code, *_ in GOODS]
+            assert [db.get(RawProduct, offer.raw_product_id).source_url for offer in offers] == [offer.source_url for offer in offers]
     finally:
         db.close()
 

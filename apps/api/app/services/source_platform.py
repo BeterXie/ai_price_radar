@@ -214,11 +214,10 @@ def public_https_url_or_empty(value: object) -> str:
         normalized = normalize_public_https_url(value)
         original = urllib.parse.urlsplit(str(value or "").strip())
         parsed = urllib.parse.urlsplit(normalized)
-        alias = re.fullmatch(r"/shop/([A-Za-z0-9._~-]{1,128})", parsed.path)
+        official_path = re.fullmatch(r"/(?:shop|goods)/[A-Za-z0-9._~-]{1,128}", parsed.path)
         if ((original.hostname or "").casefold() in {"16688.com.cn", "www.16688.com.cn"}
-                and original.port in (None, 443) and not parsed.query and alias
-                and re.fullmatch(r"S[0-9]+", alias[1]) is None):
-            # Display the verified vanity URL verbatim at its official origin.
+                and original.port in (None, 443) and not parsed.query and official_path):
+            # Preserve the saved official origin for public shop and goods links.
             # Intake and collector identity normalization remains unchanged.
             return parsed._replace(netloc="www.16688.com.cn").geturl()
         return normalized
