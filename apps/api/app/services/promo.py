@@ -86,7 +86,7 @@ def ad_slot_public(slot: AdSlot) -> AdSlotPublic:
 def list_live_ad_slots(
     db: Session, *, placement: str = "", limit: int = 6, sponsor_domain: str = "",
 ) -> list[AdSlotPublic]:
-    stmt = select(AdSlot).where(AdSlot.is_enabled.is_(True))
+    stmt = select(AdSlot).where(AdSlot.is_enabled.is_(True), AdSlot.placement != "home_banner")
     if placement:
         if placement not in AD_PLACEMENTS:
             return []

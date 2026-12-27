@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RelayProbeFields } from "@/components/relay-probe-fields";
 import { RelayGroupFields, groupInputs, type RelayGroupDraft } from "@/components/relay-group-fields";
 import { RelayHealth } from "@/components/relay-health";
+import { HomeBannerAdminPanel } from "@/components/home-banner-admin-panel";
 import {
   ArrowClockwise,
   ArrowSquareOut,
@@ -139,7 +140,8 @@ export function PromoAdminPanel({
   onToggleSetting: (key: "ad_slots_enabled" | "relay_hub_enabled", value: boolean) => Promise<void> | void;
   togglingSetting: boolean;
 }) {
-  const [subTab, setSubTab] = useState<"ads" | "relays">("ads");
+  const [subTab, setSubTab] = useState<"ads" | "relays" | "banners">("ads");
+  const [bannerVisited, setBannerVisited] = useState(false);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
 
@@ -483,7 +485,7 @@ export function PromoAdminPanel({
       {error ? <p role="alert" className="rounded-[9px] border border-[color:var(--danger)]/25 bg-[color:var(--danger-soft)] p-4 text-sm text-[color:var(--danger)]">{error}</p> : null}
 
       {/* Global switches */}
-      <section className="grid gap-4 md:grid-cols-2">
+      {subTab !== "banners" && <section className="grid gap-4 md:grid-cols-2">
         <div className="flex flex-col gap-3 rounded-[14px] border border-[color:var(--line)] bg-[color:var(--panel)] p-4">
           <div className="flex items-center gap-2.5">
             <Megaphone size={18} weight="bold" className="text-amber-600" />
@@ -493,7 +495,7 @@ export function PromoAdminPanel({
             </span>
           </div>
           <p className="text-xs leading-5 text-[color:var(--muted)]">
-            关闭后前台所有栏位立即隐藏，不影响已配置的广告记录。当前 {ads.length} 条广告，其中 {liveAdCount} 条在投放期内。
+            关闭后隐藏广告及首页 Banner 中的赞助，资讯和站内推荐不受影响。当前 {ads.length} 条广告，其中 {liveAdCount} 条在投放期内。
           </p>
           <button
             type="button"
@@ -524,33 +526,39 @@ export function PromoAdminPanel({
             {relayHubEnabled ? "关闭中转站专区" : "开启中转站专区"}
           </button>
         </div>
-      </section>
+      </section>}
 
       {/* Sub tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--line)] pb-3">
         {([
           ["ads", "广告栏位", ads.length],
+          ["banners", "首页轮播", null],
           ["relays", "中转站", relays.length],
         ] as const).map(([id, label, count]) => (
           <button
             key={id}
             type="button"
-            onClick={() => setSubTab(id)}
+            onClick={() => { setSubTab(id); if (id === "banners") setBannerVisited(true); }}
             aria-current={subTab === id ? "page" : undefined}
             className={`tactile inline-flex items-center gap-2 rounded-[9px] px-3.5 py-2 text-xs font-semibold ${subTab === id ? "bg-[color:var(--ink)] text-white" : "border border-[color:var(--line-strong)]/60 bg-[color:var(--panel)] text-[color:var(--muted)] hover:text-[color:var(--ink)]"}`}
           >
             {label}
-            <span className="mono text-[10px] opacity-70">{count}</span>
+            {count !== null && <span className="mono text-[10px] opacity-70">{count}</span>}
           </button>
         ))}
         <button
           type="button"
           onClick={() => (subTab === "ads" ? loadAds() : loadRelays())}
           disabled={loadingAds || loadingRelays}
+          hidden={subTab === "banners"}
           className="button-secondary tactile ml-auto !min-h-9 !px-3 text-xs disabled:opacity-50"
         >
           <ArrowClockwise size={15} />刷新
         </button>
+      </div>
+
+      <div hidden={subTab !== "banners"}>
+        {bannerVisited && <HomeBannerAdminPanel apiBase={apiBase} headers={stableHeaders} adsEnabled={adSlotsEnabled} />}
       </div>
 
       {/* ---------------------------------------------------------- Ads --- */}

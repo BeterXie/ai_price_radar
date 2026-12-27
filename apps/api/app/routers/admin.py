@@ -2844,7 +2844,7 @@ def admin_list_ad_slots(
     placement: str = Query(default="", max_length=40),
     db: Session = Depends(get_db),
 ) -> list[AdSlot]:
-    stmt = select(AdSlot)
+    stmt = select(AdSlot).where(AdSlot.placement != "home_banner")
     if placement.strip():
         stmt = stmt.where(AdSlot.placement == placement.strip())
     return list(db.scalars(stmt.order_by(AdSlot.placement.asc(), AdSlot.sort_order.asc(), AdSlot.id.asc())))
@@ -2863,7 +2863,7 @@ def admin_create_ad_slot(payload: AdSlotCreate, db: Session = Depends(get_db)) -
 @router.patch("/ads/{slot_id}", response_model=AdSlotOut)
 def admin_update_ad_slot(slot_id: int, payload: AdSlotUpdate, db: Session = Depends(get_db)) -> AdSlot:
     slot = db.get(AdSlot, slot_id)
-    if slot is None:
+    if slot is None or slot.placement == "home_banner":
         raise HTTPException(status_code=404, detail="ad slot not found")
     data = payload.model_dump(exclude_unset=True)
     clear_schedule = bool(data.pop("clear_schedule", False))
@@ -2883,7 +2883,7 @@ def admin_update_ad_slot(slot_id: int, payload: AdSlotUpdate, db: Session = Depe
 @router.delete("/ads/{slot_id}", status_code=204)
 def admin_delete_ad_slot(slot_id: int, db: Session = Depends(get_db)) -> Response:
     slot = db.get(AdSlot, slot_id)
-    if slot is None:
+    if slot is None or slot.placement == "home_banner":
         raise HTTPException(status_code=404, detail="ad slot not found")
     db.delete(slot)
     db.commit()

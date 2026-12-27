@@ -1,0 +1,44 @@
+{
+  "sponsor_ad_id": 23,
+  "sponsor_name": "SglblAPI",
+  "sponsor_domain": "ai.sglbl.cn",
+  "items": [
+    {
+      "content_slug": "gpt-6-3-astra-codex-video-tutorial",
+      "content_type": "news",
+      "theme": "blue",
+      "title": "先比，再订。",
+      "description": "用 Codex，把一个想法变成 60 秒的影片。",
+      "sponsor_name": "AI Price Memory",
+      "cta_text": "观看影片",
+      "image_url": "/article-media/pricememo-60s-v1.webp",
+      "video_url": "/article-media/pricememo-60s-v1.mp4",
+      "navigation_mode": "radial"
+    },
+    {
+      "content_type": "sponsor",
+      "theme": "sand",
+      "title": "SglblAPI · 连接你的 AI 工作流",
+      "description": "",
+      "sponsor_name": "SglblAPI",
+      "cta_text": "了解服务",
+      "image_url": "/banners/sglbl-ai-workflow.webp",
+      "logo_url": "/sponsors/sglbl.svg",
+      "image_alt": "SglblAPI：连接你的 AI 工作流，对话、编程、图像。",
+      "image_only": true,
+      "navigation_mode": "new_tab"
+    },
+    {
+      "content_slug": "grok-4-8-internal-score-56-8-rank-6-no-price-2026-12-27",
+      "content_type": "news",
+      "theme": "blue",
+      "title": "Grok 4.8 自报 56.8 分，尚未发布",
+      "description": "内部榜单排第 6，价格未公布；成绩尚未经过独立复测。",
+      "sponsor_name": "AI Price Memory",
+      "cta_text": "阅读文章",
+      "image_url": "https://news.sulat.com/wp-content/uploads/2026/12/grok-next-model-score-vs-rivals.png",
+      "image_alt": "文章引用的 Grok 内部评分图表",
+      "navigation_mode": "radial"
+    }
+  ]
+}

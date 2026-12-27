@@ -314,6 +314,39 @@ export type AdSlotInput = {
   ends_at: string | null;
 };
 
+export type HomeBannerKind = "sponsor" | "news" | "recommendation";
+export type HomeBannerTheme = "jade" | "blue" | "sand";
+export type HomeBannerNavigation = "radial" | "expand" | "fade" | "direct" | "new_tab";
+export type HomeBannerInput = {
+  content_type: HomeBannerKind;
+  theme: HomeBannerTheme;
+  title: string;
+  description: string;
+  sponsor_name: string;
+  cta_text: string;
+  link_url: string;
+  image_url: string;
+  mobile_image_url: string;
+  logo_url: string;
+  image_alt: string;
+  video_url: string;
+  video_autoplay: boolean;
+  image_only: boolean;
+  navigation_mode: HomeBannerNavigation;
+  content_id: number | null;
+  published_at: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  is_enabled: boolean;
+};
+export type HomeBannerPublic = Omit<HomeBannerInput, "content_id" | "starts_at" | "ends_at" | "is_enabled"> & { id: number };
+export type HomeBannerAdmin = HomeBannerInput & { id: number; sort_order: number; click_count: number; content_available: boolean };
+export type HomeBannerSettings = { enabled: boolean; autoplay: boolean };
+export type HomeBannerList = HomeBannerSettings & { items: HomeBannerPublic[] };
+export type HomeBannerAdminList = HomeBannerSettings & { items: HomeBannerAdmin[] };
+export type HomeBannerContent = CommunitySkillSummary & { video_url: string; video_poster_url: string };
+export type HomeBannerContentPage = Omit<CommunitySkillPage, "items"> & { items: HomeBannerContent[] };
+
 export type RelayPelicanArtworkSummary = {
   id: number;
   checked_at: string;

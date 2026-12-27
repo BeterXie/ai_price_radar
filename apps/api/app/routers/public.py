@@ -1811,7 +1811,7 @@ def public_ad_slots(
 @router.post("/ads/{slot_id}/click", response_model=PromoClickResponse)
 def record_ad_click(slot_id: int, request: Request, db: Session = Depends(get_db)) -> PromoClickResponse:
     slot = db.get(AdSlot, slot_id)
-    if slot is None or not is_ad_live(slot) or not setting_enabled(db, AD_SLOTS_ENABLED_KEY, default=True):
+    if slot is None or slot.placement == "home_banner" or not is_ad_live(slot) or not setting_enabled(db, AD_SLOTS_ENABLED_KEY, default=True):
         raise HTTPException(status_code=404, detail="ad slot not found")
     _enforce_client_rate_limit(
         request,

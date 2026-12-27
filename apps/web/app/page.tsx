@@ -3,11 +3,12 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { CaretRight, SquaresFour } from "@phosphor-icons/react/ssr";
 import { SponsorShowcase } from "@/components/sponsor-showcase";
+import { HomeBanner } from "@/components/home-banner";
 import { SearchBox } from "@/components/search-box";
 import { CurrentQuotes, PriceSpotlight } from "@/components/home-quotes";
 import { AppMark, PlatformIcon } from "@/components/platform-icon";
 import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
-import { getProducts } from "@/lib/api";
+import { getHomeBanners, getProducts } from "@/lib/api";
 import { productDisplayName } from "@/lib/product-identity";
 import { BRAND_TABS, AUXILIARY_CATEGORIES, brandCatalogPath } from "@/lib/catalog";
 import { exactTime, relativeTime } from "@/lib/format";
@@ -39,7 +40,7 @@ export const metadata: Metadata = {
 
 export default async function HomePage() {
   if (!IS_PRIMARY_SITE) return <StandaloneBrandHome />;
-  const data = await getProducts("sort=quality");
+  const [data, banners] = await Promise.all([getProducts("sort=quality"), getHomeBanners()]);
   const products = data.items.map(({ slug, brand, display_name, subtitle, price_currency, lowest_price, source_count, in_stock_count, last_updated_at }) => ({
     slug, brand, display_name: productDisplayName(slug, display_name), subtitle, price_currency,
     lowest_price, source_count, in_stock_count, last_updated_at,
@@ -48,6 +49,7 @@ export default async function HomePage() {
 
   return (
     <main id="main-content" className="home-page">
+      {banners.enabled && banners.items.length > 0 && <div className="home-banner-placement shell"><HomeBanner data={banners} /></div>}
       <header className="home-toolbar shell">
         <div>
           <h1>AI 订阅比价</h1>

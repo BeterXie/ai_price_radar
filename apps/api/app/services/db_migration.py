@@ -102,7 +102,33 @@ def ensure_db_schema(engine: Engine) -> None:
         ensure_classification_decisions(conn)
         ensure_offer_probes_and_feedback(conn)
         ensure_coupon_account_rewards(conn)
+        ensure_home_banner_columns(conn)
         _hide_retired_products(conn)
+
+
+def ensure_home_banner_columns(conn) -> None:
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    if "ad_slots" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("ad_slots")}
+    additions = {
+        "content_type": "VARCHAR(24) NOT NULL DEFAULT 'sponsor'",
+        "theme": "VARCHAR(24) NOT NULL DEFAULT 'jade'",
+        "mobile_image_url": "TEXT NOT NULL DEFAULT ''",
+        "logo_url": "TEXT NOT NULL DEFAULT ''",
+        "image_alt": "VARCHAR(160) NOT NULL DEFAULT ''",
+        "video_url": "TEXT NOT NULL DEFAULT ''",
+        "video_autoplay": "BOOLEAN NOT NULL DEFAULT " + ("TRUE" if conn.dialect.name == "postgresql" else "1"),
+        "image_only": "BOOLEAN NOT NULL DEFAULT " + ("FALSE" if conn.dialect.name == "postgresql" else "0"),
+        "navigation_mode": "VARCHAR(24) NOT NULL DEFAULT 'radial'",
+        "content_id": "INTEGER",
+        "published_at": "TIMESTAMP WITH TIME ZONE" if conn.dialect.name == "postgresql" else "DATETIME",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            conn.execute(text(f"ALTER TABLE ad_slots ADD COLUMN {name} {definition}"))
 
 
 def ensure_coupon_account_rewards(conn) -> None:

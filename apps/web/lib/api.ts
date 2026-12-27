@@ -1,5 +1,6 @@
 import type {
   AdSlotListOut,
+  HomeBannerList,
   CatalogOfferGroupPage,
   CatalogResponse,
   CommunitySkillDetail,
@@ -189,6 +190,15 @@ export const getMeta = cache(async function getMeta(): Promise<Meta> {
     community_notice: { title: "", desc: "", qq_group: "", btn_text: "", ...meta.community_notice, enabled: false },
   };
 });
+
+/** Fresh editorial banners with a bounded read budget; failure collapses the placement. */
+export async function getHomeBanners(): Promise<HomeBannerList> {
+  try {
+    return await apiFetch<HomeBannerList>("/api/v1/home-banners", 0, { cache: "no-store" }, 1200);
+  } catch {
+    return { enabled: false, autoplay: false, items: [] };
+  }
+}
 
 /** Live ad slots for a placement. Never throws: a failed ad read must not break a page. */
 export async function getAdSlots(placement: string, limit = 3, sponsorDomain?: string): Promise<AdSlotListOut> {
