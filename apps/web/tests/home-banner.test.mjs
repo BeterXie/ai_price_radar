@@ -48,23 +48,29 @@ test("whole-banner links carry the configured effect and videos wait until visib
   assert.match(render([item(2, { navigation_mode: "new_tab" })]), /target="_blank"/);
 });
 
-test("image-only banners render the poster without copy or video playback controls", () => {
+test("image-only banners keep a useful title until their poster loads, with no video controls", () => {
   const html = render([item(1, { image_only: true, image_url: "/poster.webp", mobile_image_url: "/mobile.webp", video_url: "/movie.mp4" })]);
   assert.match(html, /data-has-media="true"/);
   assert.match(html, /src="\/poster.webp"/);
   assert.match(html, /srcSet="\/mobile.webp"/);
-  assert.doesNotMatch(html, /home-banner-copy|播放视频预览|<video|src="\/movie.mp4"/);
+  assert.match(html, /home-banner-copy/);
+  assert.match(html, /<h2>精选内容 1<\/h2>/);
+  assert.match(html, /aria-busy="true"/);
+  assert.doesNotMatch(html, /播放视频预览|<video|src="\/movie.mp4"/);
   assert.match(html, /aria-label="精选内容 1"/);
   const sponsor = render([item(2, { image_only: true, image_url: "/poster.webp", logo_url: "/sponsors/sglbl.svg", content_type: "sponsor", sponsor_name: "SglblAPI" })]);
   assert.match(sponsor, /赞助 · 广告/);
   assert.match(sponsor, /class="home-banner-logo" src="\/sponsors\/sglbl.svg" alt="SglblAPI Logo"/);
 });
 
-test("only the first image is prioritized and titles are escaped", () => {
+test("all carousel posters load before selection, only the first gets high priority, and titles are escaped", () => {
   const html = render([item(1, { image_url: "/first.png", title: "<script>bad</script>" }), item(2, { image_url: "/second.png" })]);
   assert.match(html, /src="\/first.png"/);
-  assert.match(html, /fetchPriority="high"/);
-  assert.doesNotMatch(html, /src="\/second.png"|<script>/);
+  assert.match(html, /src="\/second.png"/);
+  assert.equal((html.match(/loading="eager"/g) || []).length, 2);
+  assert.equal((html.match(/fetchPriority="high"/g) || []).length, 1);
+  assert.match(html, /fetchPriority="low"/);
+  assert.doesNotMatch(html, /<script>/);
   assert.match(html, /&lt;script&gt;/);
 });
 
