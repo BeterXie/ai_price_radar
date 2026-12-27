@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
@@ -482,22 +483,21 @@ def upsert_offer(
     if not (shop.custom_name or "").strip():
         shop.name = str(record.get("shop_name") or shop.name or token)
     incoming_shop_url = str(record.get("shop_url") or shop.source_url)
-    # Keep an operator-verified official vanity link on an existing numeric
-    # shop identity. Collector records still use the numeric URL for identity
-    # validation; importing them must not undo the public-link correction.
+    # Keep a verified official domain/vanity link for this same shop identity.
+    # Collector manifests retain their canonical URLs for identity validation.
     official_shop_url = r"https://(?:www\.)?16688\.(?:store|com\.cn)/shop/([A-Za-z0-9._~-]{1,128})"
     current_link = re.fullmatch(official_shop_url, shop.source_url or "")
     incoming_link = re.fullmatch(official_shop_url, incoming_shop_url)
-    preserve_alias = (
+    preserve_official_link = (
         incoming_platform == "16688"
         and current_link is not None
         and incoming_link is not None
         and re.fullmatch(r"S[0-9]+", incoming_link[1]) is not None
         and token == "16688-" + incoming_link[1]
         and re.search(r"[A-Za-z0-9]", current_link[1]) is not None
-        and re.fullmatch(r"S[0-9]+", current_link[1]) is None
+        and (current_link[1] == incoming_link[1] or re.fullmatch(r"S[0-9]+", current_link[1]) is None)
     )
-    if not preserve_alias:
+    if not preserve_official_link:
         shop.source_url = incoming_shop_url
     shop.platform = incoming_platform
     shop.source_score = int(record.get("source_score") or shop.source_score or 0)
@@ -517,6 +517,11 @@ def upsert_offer(
     raw.original_name = str(record.get("product_name") or raw.original_name)
     raw.original_category = str(record.get("category_name") or "")
     raw.source_url = str(record.get("product_url") or "")
+    if preserve_official_link and re.fullmatch(
+        r"https://(?:www\.)?16688\.(?:store|com\.cn)/goods/[A-Za-z0-9._~-]{1,128}", raw.source_url,
+    ):
+        goods_link = urlsplit(raw.source_url)
+        raw.source_url = urlunsplit(goods_link._replace(netloc=urlsplit(shop.source_url).netloc))
     raw.raw_json = raw_json
     raw.description_text = extract_raw_description(raw_json)
     raw.last_seen_at = observed_at

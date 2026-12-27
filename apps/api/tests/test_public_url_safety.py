@@ -17,11 +17,13 @@ def _url(scheme: str, target: str) -> str:
 
 @pytest.mark.parametrize("path,display_host", [
     ("/shop/AIZUIDIJIA", "www.16688.com.cn"),
-    ("/shop/S626586", "www.16688.store"),
-    ("/goods/G74877835", "www.16688.store"),
+    ("/shop/S626586", "www.16688.com.cn"),
+    ("/goods/G74877835", "www.16688.com.cn"),
     ("/shop/AIZUIDIJIA?next=other", "www.16688.store"),
+    ("/goods/G74877835?next=other", "www.16688.store"),
+    ("/other/G74877835", "www.16688.store"),
 ])
-def test_public_vanity_link_preserves_origin_without_changing_source_identity(path, display_host):
+def test_public_official_link_preserves_origin_without_changing_source_identity(path, display_host):
     source = "https://www.16688.com.cn" + path
     assert normalize_public_https_url(source) == "https://www.16688.store" + path
     assert public_https_url_or_empty(source) == "https://" + display_host + path
