@@ -56,6 +56,7 @@
 .home-banner-slide[data-active="true"] { opacity: 1; visibility: visible; pointer-events: auto; }
 .home-banner-slide[data-active="false"] { contain: size; min-height: 0; }
 .home-banner-slide[data-media="true"] { display: block; min-height: 0; padding: 0; background: #102322; }
+.home-banner-slide[data-media="true"][data-video="false"] { background: var(--banner-bg); }
 .home-banner-slide[data-media="true"] .home-banner-media { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
 .home-banner-slide[data-media="true"] .home-banner-picture { position: absolute; inset: 0; }
 .home-banner-slide[data-media="true"] :is(.home-banner-picture img, .home-banner-video) { object-fit: cover; border-radius: 0; }
