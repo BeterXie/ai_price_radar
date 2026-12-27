@@ -1,9 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
+import sys
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "api"))
 
 from app.database import Base
 from app.models import CatalogSnapshot, Offer, Product, RawProduct, Shop, SourceIntake
