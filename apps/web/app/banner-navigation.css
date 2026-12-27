@@ -1,0 +1,24 @@
+@view-transition { navigation: auto; }
+
+/* Scope effects to banner navigation; the head script skips every other link. */
+html[data-banner-transition]::view-transition-group(root) { animation-duration: 620ms; animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
+html[data-banner-transition]::view-transition-old(root),
+html[data-banner-transition]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html[data-banner-transition]::view-transition-old(root) { z-index: 1; }
+html[data-banner-transition]::view-transition-new(root) { z-index: 2; }
+html[data-banner-transition="radial"]::view-transition-new(root) { animation: banner-nav-radial 620ms cubic-bezier(.22, 1, .36, 1) both; }
+html[data-banner-transition="expand"]::view-transition-new(root) { animation: banner-nav-expand 620ms cubic-bezier(.22, 1, .36, 1) both; }
+html[data-banner-transition="fade"]::view-transition-new(root) { animation: banner-nav-fade 300ms cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes banner-nav-radial {
+  from { clip-path: circle(0px at var(--banner-nav-x) var(--banner-nav-y)); }
+  to { clip-path: circle(var(--banner-nav-radius) at var(--banner-nav-x) var(--banner-nav-y)); }
+}
+@keyframes banner-nav-expand {
+  from { clip-path: inset(var(--banner-nav-top) var(--banner-nav-right) var(--banner-nav-bottom) var(--banner-nav-left) round 26px); }
+  to { clip-path: inset(0 0 0 0 round 0px); }
+}
+@keyframes banner-nav-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

@@ -6,6 +6,8 @@ import "./brands.css";
 import "./brand-quotes.css";
 import "./directory.css";
 import "./home.css";
+import "./home-banner.css";
+import "./banner-navigation.css";
 import "./sponsors.css";
 import "./reading.css";
 import "./management.css";
@@ -26,6 +28,7 @@ import { AnalyticsPageBoundary, SiteAnalytics } from "@/components/site-analytic
 import { getSearchEngineVerificationMetadata } from "@/lib/search-engine-verification";
 import { SITE_URL } from "@/lib/site";
 import { themeInitScript } from "@/lib/theme";
+import { bannerNavigationScript } from "@/lib/banner-navigation";
 import { version } from "@/package.json";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -81,6 +84,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <html lang="zh-CN" data-brand={SITE_ID} data-theme={IS_PRIMARY_SITE ? "light" : undefined} data-scroll-behavior="smooth" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
       <head>
         {IS_PRIMARY_SITE && <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />}
+        <script dangerouslySetInnerHTML={{ __html: bannerNavigationScript }} />
       </head>
       <body>
         <SiteStructuredData />

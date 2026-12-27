@@ -1,5 +1,11 @@
 # 生产快速部署
 
+v3.9.181 新增可配置的首页轮播，支持视频、纯图片和图文、原始 Logo、独立总开关、五种跳转、文章关联、排期、排序和点击统计。桌面首次展示停留 5 秒，随后用 2.6 秒收拢；后台关闭后整个区域消失。包含 v36 迁移 `scripts/migrate_home_banners_v36.py`：仅为 `ad_slots` 增加十一个轮播字段，旧广告不改位置、链接或点击数。先在临时 PostgreSQL 16 连续执行两次验证幂等，再在切换 API 前使用新 API 镜像执行生产迁移。保留 collector-control、collector-local、现有调度、隧道和 `COLLECTOR_RELEASE=3.9.175`；重建 `api`、`web`、`importer`，按文章手册重建缓存。因涉及数据库结构，完成一次完整多来源发布门禁。
+
+v3.9.181 Web 健康后，将 `scripts/configure_home_banner_launch.py` 与 `config/homepage-banner-launch.json` 复制进 API 容器，先运行不带 `--apply` 的预览并保存输出，再带 `--apply` 配置。顺序为文章 163 的原视频、SglblAPI 纯图片赞助、Grok 4.8 文章 192；脚本按 slug 解析真实文章 ID，赞助链接逐字复用生产广告 23 的地址及推广参数，并设置新窗口。海报 `/banners/sglbl-ai-workflow.webp` 随 Web 发布。脚本不重复创建已配置项；未知旧轮播会中止，写入期间总开关保持关闭，全部校验后才开启。上线验收三条顺序、视频范围请求 206、海报 200、新窗口推广链接和第三条文章地址。应用回滚前关闭 `home_banner_enabled`，不删除新列或既有投放数据。
+
+v3.9.181 调度沿用 [COLLECTOR_DEPLOY.md](COLLECTOR_DEPLOY.md) 的独立通道配置：旧 inventory/refresh/discover 三个 timer 已禁用，不得因下方历史命令重新启用。发布前记录当前 collector-inventory、collector-scan、collector-discover、collector-publish、collector-hot-ldxp timer 的 active 状态，暂停这些任务入口，按下方规则等待现有刷新锁，不强杀正在发布的 importer；完成验收后仅恢复原先 active 的 timer。保留采集与隧道服务、版本 pin，不启动第二套 LDXP 调度。
+
 v3.9.180 修复库存发布后首次访问店铺详情仍读到旧报价的问题。详情页使用 API 按快照版本管理的缓存，保留单次请求内的复用。普通主站发布，保留 collector-control、collector-local、原有调度、隧道和 `COLLECTOR_RELEASE=3.9.175`。重建 `api`、`web`、`importer` 和文章缓存，无数据库迁移。验收店铺页首次访问时的库存、价格、商品数量和观测时间与最新公开接口一致。
 
 v3.9.179 修复库存采集成功后因并发变更丢失整批更新的问题。仅继承快照的报价保留线上修改，真实写冲突最多重试两次，定向快刷期间错过的库存批次合并补跑。HTTP 扫描保留最新的 LDXP 全量和快刷结果，复检按店铺实际观测时间结算。复用批次分类索引，先读取旧快照的价格再导出新快照。无数据库迁移，沿用广州和主站 `COLLECTOR_RELEASE=3.9.175`、两份采集叠加配置及原有调度，重建主站 `api`、`web`、`importer` 和文章缓存。使用新版发布器完成真实库存与多来源发布，核对采集时间、公开报价、快照、目录和提醒版本。
