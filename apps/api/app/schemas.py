@@ -2300,6 +2300,15 @@ class RelayStationListOut(BaseModel):
     enabled: bool = True
 
 
+class RelayPageSnapshot(BaseModel):
+    schema_version: Literal["pricememo.relays.v1"] = "pricememo.relays.v1"
+    revision: str
+    generated_at: datetime
+    relays: RelayStationListOut
+    sponsors: AdSlotListOut
+    advertise_enabled: bool = False
+
+
 class PromoClickResponse(BaseModel):
     status: str = "ok"
     click_count: int = 0

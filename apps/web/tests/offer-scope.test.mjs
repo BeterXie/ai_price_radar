@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { promises as fs } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { filterValues, offerQuery } from "../components/product-workspace.tsx";
@@ -125,16 +126,16 @@ test("智谱 is no longer a public brand tab and 中转站 is not a crawled bran
   assert.equal(ALL_PRODUCTS.some((product) => product.slug.startsWith("zhipu-")), false);
 });
 
-test("catalog relay tab and top-level relay entry share live station data and view controls", async (context) => {
-  const calls = [];
-  context.mock.method(globalThis, "fetch", async (url) => {
-    calls.push(String(url));
-    return new Response(JSON.stringify(String(url).includes("/relays")
-      ? { enabled: true, items: [{ id: 42, name: "Live relay" }] }
-      : { relay_hub_enabled: true }), { status: 200 });
-  });
+test("catalog relay tab and static relay entry share the snapshot while view selection stays local", async (context) => {
+  context.mock.method(globalThis, "fetch", () => { throw new Error("Relay directory must use its snapshot"); });
+  context.mock.method(fs, "stat", async () => ({ size: 200, mtimeMs: 1, ino: 1 }));
+  context.mock.method(fs, "readFile", async () => Buffer.from(JSON.stringify({
+    schema_version: "pricememo.relays.v1", revision: "a".repeat(32), generated_at: new Date().toISOString(),
+    relays: { enabled: true, total: 1, items: [{ id: 42, name: "Snapshot relay" }] },
+    sponsors: { enabled: true, items: [] }, advertise_enabled: false,
+  })));
   const catalog = await ProductCatalogPage({ rawParams: { brand: "中转站", view: "card", in_stock: "true" } });
-  const shortcut = await (RelaysPage.default || RelaysPage)({ searchParams: Promise.resolve({ view: "card" }) });
+  const shortcut = await (RelaysPage.default || RelaysPage)({ searchParams: { then() { throw new Error("Server searchParams would disable ISR"); } } });
   assert.equal(catalog.type.name, "RelayCatalogPage");
   assert.equal(shortcut.type.name, "RelayCatalogPage");
   function descendants(node) {
@@ -143,18 +144,11 @@ test("catalog relay tab and top-level relay entry share live station data and vi
   }
   for (const entry of [catalog, shortcut]) {
     const nodes = descendants(await entry.type(entry.props));
-    const station = nodes.find((node) => node.type?.name === "RelayStationCard");
-    assert.equal(station?.props.station.id, 42);
-    assert.equal(station?.props.view, "card");
-    const list = nodes.find((node) => node.props?.["aria-label"] === "列表展示");
-    const listUrl = new URL(list.props.href, "https://ai.pricememo.cn");
-    assert.equal(listUrl.pathname, entry.props.basePath);
-    assert.equal(listUrl.searchParams.get("brand"), entry.props.basePath === "/products" ? "中转站" : null);
-    assert.equal(listUrl.searchParams.has("in_stock"), false);
-    assert.equal(nodes.filter((node) => node.props?.["aria-current"] === "page").length, 0);
+    const directory = nodes.find((node) => node.type?.name === "RelayDirectory");
+    assert.equal(directory?.props.stations[0].id, 42);
+    assert.equal(directory?.props.initialView, entry === catalog ? "card" : "list");
+    assert.equal(directory?.props.revision, "a".repeat(32));
   }
-  assert.equal(calls.filter((url) => url.includes("/api/v1/relays")).length, 2);
-  assert.equal(calls.some((url) => url.includes("/catalog/groups")), false);
 });
 
 const widenedCatalogScope = {

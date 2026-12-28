@@ -1,42 +1,34 @@
 import Link from "next/link";
-import { ListBullets, SquaresFour } from "@phosphor-icons/react/ssr";
 import { AdSlot } from "@/components/ad-slot";
 import { RelaySponsorBoard } from "@/components/relay-sponsor-board";
 import { JsonLd, breadcrumbJsonLd } from "@/components/structured-data";
-import { getAdSlots, getMeta, getRelayStations } from "@/lib/api";
-import type { AdSlotPublic, RelayStationPublic } from "@/lib/types";
-import { RelayStationCard } from "@/components/relay-station-card";
-import { RelayRefresh } from "@/components/relay-refresh";
+import { getMeta, getRelayStations } from "@/lib/api";
+import { RelayDirectory } from "@/components/relay-directory";
+import { getRelaySnapshot, relaySnapshotStale } from "@/lib/relay-snapshot";
 import { RelayRetryFallback } from "@/components/relay-retry-fallback";
-import { SlidingGroup } from "@/components/motion/sliding-segments";
 import { single, type RawSearchParams } from "@/components/product-workspace";
 import { SITE_ID, IS_PRIMARY_SITE } from "@/lib/brands";
 import { BrandRelayFrame } from "./brand-content";
 
-function stationLogo(station: RelayStationPublic, campaign?: AdSlotPublic) {
-  if (!station.is_sponsored || !campaign?.image_url || station.name !== campaign.sponsor_name) return;
-  if (!URL.canParse(station.url) || !URL.canParse(campaign.link_url)) return;
-  if (new URL(station.url).origin === new URL(campaign.link_url).origin) return campaign.image_url;
-}
-
 export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: RawSearchParams; basePath: "/products" | "/relays" }) {
   const requestedView = single(rawParams, "view");
   const view = requestedView === "card" || (!requestedView && ["aisi", "pricein"].includes(SITE_ID)) ? "card" : "list";
-  const viewHref = (mode: "list" | "card") => {
-    const query = new URLSearchParams();
-    if (basePath === "/products") query.set("brand", "中转站");
-    query.set("view", mode);
-    return `${basePath}${query.size ? `?${query}` : ""}`;
-  };
-  const [relays, meta, sponsors] = await Promise.all([
+  const snapshot = IS_PRIMARY_SITE ? await getRelaySnapshot() : null;
+  const [relays, meta, sponsors] = IS_PRIMARY_SITE ? [
+    snapshot?.relays ?? null,
+    snapshot ? { advertise_enabled: snapshot.advertise_enabled, relay_hub_enabled: snapshot.relays.enabled } : null,
+    snapshot?.sponsors ?? null,
+  ] as const : await Promise.all([
     getRelayStations().catch(() => null),
     getMeta().catch(() => null),
-    IS_PRIMARY_SITE ? getAdSlots("relay_hub", 6) : null,
+    null,
   ]);
   const partners = sponsors?.enabled ? sponsors.items : [];
   const sglbl = partners.find((item) => item.sponsor_name === "SglblAPI");
   const enabled = relays ? relays.enabled : meta?.relay_hub_enabled !== false;
-  const stations = relays?.items ?? [];
+  const stale = snapshot ? relaySnapshotStale(snapshot) : false;
+  const stations = (relays?.items ?? []).map(station => stale && station.health && !["disabled", "not_checked"].includes(station.health.status)
+    ? { ...station, health: { ...station.health, status: "stale" as const } } : station);
   const initialNow = Date.now();
 
   return (
@@ -74,38 +66,8 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
           </section>
         ) : (
           <>
-            <div className="relay-directory-toolbar">
-              {IS_PRIMARY_SITE ? <h1>AI 服务 <span>{stations.length}</span></h1> : <h2>已收录中转站 <span>{stations.length}</span></h2>}
-              <div className="relay-directory-actions">
-                <RelayRefresh />
-                <Link href="/shops/submit?type=relay" className="button-secondary relay-apply">申请录入中转站</Link>
-                <SlidingGroup role="group" ariaLabel="中转站展示方式" activeKey={view} className="relay-view-switch inline-flex items-center gap-1 rounded-xl border border-[color:var(--line)] bg-[color:var(--panel)] p-1 text-xs">
-                  {(["list", "card"] as const).map((mode) => {
-                    const ModeIcon = mode === "card" ? SquaresFour : ListBullets;
-                    return (
-                      <Link
-                        key={mode}
-                        href={viewHref(mode)}
-                        scroll={false}
-                        aria-label={mode === "card" ? "卡片展示" : "列表展示"}
-                        aria-current={view === mode ? "true" : undefined}
-                        className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] ${view === mode ? "bg-[color:var(--ink)] text-[color:var(--panel)]" : "text-[color:var(--muted)] hover:text-[color:var(--foreground)]"}`}
-                      >
-                        <ModeIcon size={16} aria-hidden />
-                        {mode === "card" ? "卡片" : "列表"}
-                      </Link>
-                    );
-                  })}
-                </SlidingGroup>
-              </div>
-            </div>
-            <p className="mt-2 text-xs leading-6 text-[color:var(--muted)]">每小时对各中转站当前配置的模型进行可用性、重复输入缓存率与「鹈鹕测智」SVG 2D 动画实测采样；点击缩略图可在隔离沙箱中全屏查看画作细节。</p>
-            <div className="relay-grid mt-4" data-view={view}>
-              {stations.map((station) => (
-                <RelayStationCard key={station.id} station={station} view={view} initialNow={initialNow}
-                  sponsorLogo={stationLogo(station, sglbl)} />
-              ))}
-            </div>
+            <RelayDirectory stations={stations} initialView={view} initialNow={initialNow}
+              sponsor={sglbl} revision={snapshot?.revision} stale={stale} />
             <details className="relay-directory-notes">
               <summary>检测指标与展示说明</summary>
               <p>稳定性与缓存：每小时对当前配置的模型运行一轮固定长输入短回复探测。首次请求记录可用性、站点 PING、响应总耗时与首字 P50；第二次重复相同输入（不附带前次答案）测量缓存读取比例。重复输入缓存率先排除零命中，再从近 24 小时非零有效样本中各去掉一个最高值和最低值，取剩余样本的算术平均（极值并列也只各去一条，至少需要 3 个非零有效样本）。该值仅反映固定测试口径，与真实业务流量按 Token 加权的缓存率不同。</p>

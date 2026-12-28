@@ -277,6 +277,8 @@ def probe_pelican_relay(db: Session, station: RelayStation | PelicanTarget, *, c
     db.flush()
     _prune_station_pelican(db, station.id, station.monitor_revision)
     db.commit()
+    from .relay_snapshot import request_relay_snapshot
+    request_relay_snapshot()
     return result
 
 

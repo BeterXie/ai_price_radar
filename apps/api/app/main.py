@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, feature_notice, home_ba
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.185"
+VERSION = "3.9.186"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,8 @@ async def lifespan(_: FastAPI):
     relay_pelican_task = asyncio.create_task(relay_pelican_loop(SessionLocal, pelican_stop_event))
     from .services.relay_models import relay_model_sync_loop
     relay_model_task = asyncio.create_task(relay_model_sync_loop(SessionLocal))
+    from .services.relay_snapshot import relay_snapshot_loop
+    relay_snapshot_task = asyncio.create_task(relay_snapshot_loop(SessionLocal))
     from .services.skill_publication import publication_loop
     publication_task = asyncio.create_task(publication_loop(SessionLocal))
     from .services.indexnow import indexnow_loop
@@ -118,6 +120,7 @@ async def lifespan(_: FastAPI):
         relay_monitor_task.cancel()
         relay_pelican_task.cancel()
         relay_model_task.cancel()
+        relay_snapshot_task.cancel()
         with suppress(asyncio.CancelledError):
             await privacy_cleanup_task
         with suppress(asyncio.CancelledError):
@@ -126,6 +129,8 @@ async def lifespan(_: FastAPI):
             await relay_pelican_task
         with suppress(asyncio.CancelledError):
             await relay_model_task
+        with suppress(asyncio.CancelledError):
+            await relay_snapshot_task
         try:
             from extensions.bots.qq_gateway import qq_gateway_service
 

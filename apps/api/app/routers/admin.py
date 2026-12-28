@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 RECLASSIFY_BATCH_SIZE = 200
 
 from ..services.account_plans import canonical_product_slug
+from ..services.relay_snapshot import request_relay_snapshot
 from ..database import get_db
 from ..models import (
     AdSlot,
@@ -237,6 +238,8 @@ def update_admin_settings(
     db.commit()
     from ..services.catalog import clear_public_read_caches
     clear_public_read_caches()
+    if any(getattr(payload, name) is not None for name in ("advertise_enabled", "ad_slots_enabled", "relay_hub_enabled")):
+        request_relay_snapshot()
     return get_admin_settings(db)
 
 
@@ -2857,6 +2860,8 @@ def admin_create_ad_slot(payload: AdSlotCreate, db: Session = Depends(get_db)) -
     db.add(slot)
     db.commit()
     db.refresh(slot)
+    if slot.placement == "relay_hub":
+        request_relay_snapshot()
     return slot
 
 
@@ -2865,6 +2870,7 @@ def admin_update_ad_slot(slot_id: int, payload: AdSlotUpdate, db: Session = Depe
     slot = db.get(AdSlot, slot_id)
     if slot is None or slot.placement == "home_banner":
         raise HTTPException(status_code=404, detail="ad slot not found")
+    was_relay_ad = slot.placement == "relay_hub"
     data = payload.model_dump(exclude_unset=True)
     clear_schedule = bool(data.pop("clear_schedule", False))
     if clear_schedule:
@@ -2877,6 +2883,8 @@ def admin_update_ad_slot(slot_id: int, payload: AdSlotUpdate, db: Session = Depe
     _validate_ad_schedule(slot.starts_at, slot.ends_at)
     db.commit()
     db.refresh(slot)
+    if was_relay_ad or slot.placement == "relay_hub":
+        request_relay_snapshot()
     return slot
 
 
@@ -2885,8 +2893,11 @@ def admin_delete_ad_slot(slot_id: int, db: Session = Depends(get_db)) -> Respons
     slot = db.get(AdSlot, slot_id)
     if slot is None or slot.placement == "home_banner":
         raise HTTPException(status_code=404, detail="ad slot not found")
+    was_relay_ad = slot.placement == "relay_hub"
     db.delete(slot)
     db.commit()
+    if was_relay_ad:
+        request_relay_snapshot()
     return Response(status_code=204)
 
 
@@ -2915,6 +2926,7 @@ def admin_create_relay_station(payload: RelayStationCreate, db: Session = Depend
         raise HTTPException(status_code=422 if isinstance(exc, ValueError) else 503, detail="检测配置无效或凭据加密服务未配置") from None
     db.add(station)
     db.commit()
+    request_relay_snapshot()
     from ..services.relay_icons import clear_relay_icon_cache
     clear_relay_icon_cache(station.url)
     db.refresh(station)
@@ -2940,6 +2952,7 @@ def admin_update_relay_station(
         db.rollback()
         raise HTTPException(status_code=422 if isinstance(exc, ValueError) else 503, detail="检测配置无效或凭据加密服务未配置") from None
     db.commit()
+    request_relay_snapshot()
     from ..services.relay_icons import clear_relay_icon_cache
     clear_relay_icon_cache(station.url)
     db.refresh(station)
@@ -3049,4 +3062,5 @@ def admin_delete_relay_station(station_id: int, db: Session = Depends(get_db)) -
     db.execute(delete(RelayProbeResult).where(RelayProbeResult.station_id == station_id))
     db.delete(station)
     db.commit()
+    request_relay_snapshot()
     return Response(status_code=204)

@@ -178,6 +178,8 @@ def sync_relay_models(db: Session, target: ProbeTarget, *, client=None, group_cl
         return False
     db.commit()
     db.expire(station, ["model_catalog", "updated_at"])
+    from .relay_snapshot import request_relay_snapshot
+    request_relay_snapshot()
     return True
 
 

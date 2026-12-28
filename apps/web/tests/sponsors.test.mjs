@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, promises as fs } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
 process.env.NEXT_PUBLIC_SITE_ID = "pricememo";
 const { AdSlot } = await import("../components/ad-slot.tsx");
 const { SponsorCard } = await import("../components/sponsor-card.tsx");
 const { SponsorShowcase } = await import("../components/sponsor-showcase.tsx");
 const { SponsorGroup } = await import("../components/sponsor-group.tsx");
 const { RelaySponsorBoard } = await import("../components/relay-sponsor-board.tsx");
-const { RelayStationCard } = await import("../components/relay-station-card.tsx");
+const { RelayDirectory } = await import("../components/relay-directory.tsx");
 const { RelayCatalogPage } = await import("../components/relay-catalog-page.tsx");
 const { getContextualAds } = await import("../lib/contextual-ads.ts");
 
@@ -324,44 +325,42 @@ test("empty relay sponsorship stays out of the catalogue", () => {
   assert.equal(RelaySponsorBoard({ items: [] }), null);
 });
 
-test("both station views reuse one live SglblAPI campaign image and keep their own links", async (context) => {
+test("both snapshot station views reuse the SglblAPI campaign image and keep their own links without API reads", async (context) => {
   const campaign = { ...slot(23, "relay_hub"), ...JSON.parse(readFileSync(new URL("../../../config/sglbl-relay.json", import.meta.url), "utf8")) };
   const station = {
     id: 34, name: "SglblAPI", url: "https://ai.sglbl.cn/", is_sponsored: true,
     supported_models: [], groups: [], tags: [], health: { status: "healthy", recent_samples: [] },
   };
-  let adReads = 0;
-  context.mock.method(globalThis, "fetch", async (request, init) => {
-    const url = new URL(request);
-    if (url.pathname.endsWith("/relays")) return Response.json({ enabled: true, items: [
+  let generation = 1;
+  context.mock.method(globalThis, "fetch", () => { throw new Error("The primary directory must not fetch live data"); });
+  context.mock.method(fs, "stat", async () => ({ size: 100, mtimeMs: generation, ino: generation }));
+  context.mock.method(fs, "readFile", async () => Buffer.from(JSON.stringify({
+    schema_version: "pricememo.relays.v1", revision: "a".repeat(32), generated_at: new Date().toISOString(),
+    relays: { enabled: true, total: 4, items: [
       station, { ...station, id: 35, is_sponsored: false }, { ...station, id: 36, url: "https://ai.sglbl.cn.example.org/" },
       { ...station, id: 1, name: "LLMPort", url: "https://llmp.org/" },
-    ] });
-    if (url.pathname.endsWith("/meta")) return Response.json({ relay_hub_enabled: true });
-    assert.equal(url.searchParams.get("placement"), "relay_hub");
-    assert.equal(url.searchParams.get("limit"), "6");
-    assert.equal(init.cache, "no-store");
-    adReads++;
-    return Response.json({ enabled: true, items: [campaign] });
-  });
+    ] },
+    sponsors: { enabled: true, items: [campaign] }, advertise_enabled: false,
+  })));
   function descendants(node) {
     if (!node || typeof node !== "object") return [];
     return [node, ...[node.props?.children].flat(Infinity).flatMap(descendants)];
   }
   for (const view of ["list", "card"]) {
-    const before = adReads;
     const page = await RelayCatalogPage({ rawParams: { view }, basePath: "/relays" });
     const nodes = descendants(page);
     const board = renderToStaticMarkup(nodes.find(node => node.type === RelaySponsorBoard));
-    const [html, unpaid, unrelated, llmport] = nodes.filter(node => node.type === RelayStationCard).map(node => renderToStaticMarkup(node));
-    assert.equal(adReads - before, 1);
+    const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: { refresh() {} } },
+      nodes.find(node => node.type === RelayDirectory)));
+    assert.ok(html.includes(`data-view="${view}"`));
     assert.ok(board.includes('src="' + campaign.image_url + '"'));
     assert.ok(html.includes('src="' + campaign.image_url + '"'));
     assert.doesNotMatch(html, /\/api\/v1\/relays\/34\/icon/);
     assert.match(html, /href="https:\/\/ai\.sglbl\.cn\/"/);
-    assert.match(unpaid, /\/api\/v1\/relays\/35\/icon/);
-    assert.match(unrelated, /\/api\/v1\/relays\/36\/icon/);
-    assert.match(llmport, /src="\/sponsors\/llmport\.png"/);
+    assert.match(html, /\/api\/v1\/relays\/35\/icon/);
+    assert.match(html, /\/api\/v1\/relays\/36\/icon/);
+    assert.match(html, /src="\/sponsors\/llmport\.png"/);
     campaign.image_url = "/sponsors/sglbl-replacement.svg";
+    generation++;
   }
 });

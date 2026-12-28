@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     indexnow_key: SecretStr = SecretStr("")
     content_web_url: str = "http://web:3000"
     content_revalidate_key: str = ""
+    relay_snapshot_dir: str = ""
 
     @field_validator("content_revalidate_key")
     @classmethod
