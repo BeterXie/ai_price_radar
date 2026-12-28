@@ -214,7 +214,7 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
               </Link>
             ))}
             {meta.relay_hub_enabled !== false ? (
-              <Link prefetch={false} href={RELAY_CATALOG_HREF} className="catalog-relay-link"><PlatformIcon platform="中转站" size={19} />中转站<ArrowUpRight size={14} aria-hidden="true" /></Link>
+              <Link prefetch={false} href={RELAY_CATALOG_HREF} className="catalog-relay-link"><PlatformIcon platform="中转站" size={19} />AI 服务<ArrowUpRight size={14} aria-hidden="true" /></Link>
             ) : null}
           </CatalogScrollNav>
         }>

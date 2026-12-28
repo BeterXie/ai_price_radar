@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "@phosphor-icons/react/ssr";
 import { AdLink } from "@/components/ad-link";
 import { SponsorLogo } from "@/components/sponsor-logo";
+import { DStarAtlas } from "@/components/dstar-atlas";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import type { AdSlotPublic } from "@/lib/types";
 
@@ -26,6 +27,7 @@ export function SponsorCard({ item, variant = "showcase", primary = false, short
   }
   return (
     <article className={`sponsor-card sponsor-${variant}${primary ? " sponsor-primary" : ""}`} data-ad-id={item.id} data-sponsor={item.sponsor_name.trim().toLowerCase()}>
+      {item.sponsor_name.trim().toLowerCase() === "dstar" && <DStarAtlas />}
       <div className="sponsor-identity">
         <SponsorLogo src={item.image_url} name={name} />
         <AdLink kind="ads" id={item.id} href={item.link_url} className="sponsor-name">{name}</AdLink>

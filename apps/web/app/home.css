@@ -32,6 +32,8 @@
     white-space: nowrap;
   }
   .directory-header .home-navigation > a[aria-current="page"] { background: var(--subtle); color: var(--ink); font-weight: 650; }
+  .directory-header .home-navigation > a { min-height: 44px; padding-inline: 16px; font-size: .9375rem; font-weight: 650; }
+  .directory-header .home-navigation > a.directory-service-link { background: color-mix(in srgb, var(--brand) 10%, transparent); }
   .directory-header .home-navigation > a:hover, .home-more > summary:hover, .home-more[open] > summary { color: var(--ink); background: var(--subtle); }
   .home-more { position: relative; }
   .home-more > summary { list-style: none; gap: 4px; }
@@ -41,7 +43,7 @@
     position: absolute;
     inset: calc(100% + 10px) 0 auto auto;
     display: grid;
-    grid-template-columns: 158px 184px;
+    grid-template-columns: repeat(3, 164px);
     gap: 8px;
     padding: 12px;
     border-radius: 18px;
@@ -53,6 +55,8 @@
   }
   .home-more-panel .directory-group-title { display: block; margin-top: 4px; }
   .directory-header .home-more-panel a { font-size: .875rem; gap: 8px; min-height: 40px; }
+  .home-more-grid > nav { align-content: start; }
+  .home-more-grid > nav + nav { border-left: 1px solid var(--line); padding-left: 8px; }
   .directory-header[data-home] > .directory-submit { gap: 6px; margin: 0; color: var(--ink); background: var(--subtle); }
   .directory-header[data-home] > .directory-submit svg { width: 17px; color: inherit; }
   .directory-header[data-home] > .directory-submit:hover { background: var(--ink); color: var(--panel); }

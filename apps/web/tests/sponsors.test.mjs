@@ -273,7 +273,7 @@ test("directory sponsors keep branded themes, equal row heights, VIP #1 layout, 
 });
 
 test("relay partner board follows the live order and renders a sixth active placement", () => {
-  const logos = ["sidrune.svg", "auto-code.svg", "digitalcats.png", "dstar.svg", "sglbl.svg", "llmport.png"];
+  const logos = ["sidrune.svg", "auto-code.svg", "digitalcats.png", "dstar-flat.png", "sglbl.svg", "llmport.png"];
   const partners = Array.from({ length: 6 }, (_, index) => ({
     ...slot(index + 31, "relay_hub"),
     image_url: "/sponsors/" + logos[index],
@@ -290,7 +290,8 @@ test("relay partner board follows the live order and renders a sixth active plac
   assert.doesNotMatch(html, /relay-partner-rank|赞助位第|>0[1-6]</);
   assert.deepEqual([...html.matchAll(/data-tier="(\w+)"/g)].map((match) => match[1]), ["lead", "row", "row", "row", "row", "row"]);
   assert.equal((html.match(/relay-orbit-light/g) || []).length, 1);
-  assert.equal((html.match(/class="relay-motif"/g) || []).length, 4);
+  assert.equal((html.match(/class="(?:dstar-atlas )?relay-motif"/g) || []).length, 4);
+  assert.match(html, /data-sponsor="dstar"[\s\S]*?dstar-atlas/);
   assert.deepEqual([...html.matchAll(/data-logo="([^"]+)"/g)].map((match) => match[1]),
     ["sidrune", "auto-code", "digitalcats", "dstar", "sglbl", "llmport"]);
   assert.match(html, /data-logo="sglbl"[\s\S]+relay-prism[\s\S]+SglblAPI/);

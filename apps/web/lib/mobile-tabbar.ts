@@ -40,6 +40,12 @@ export type MobileTabItem = {
   label: string;
 };
 
+export const MOBILE_MORE_LINKS: MobileTabItem[] = [
+  { id: "tools", href: TOOLS_PATH, label: "AI 工具" },
+  { id: "news", href: NEWS_PATH, label: "AI 资讯" },
+  { id: "account", href: ACCOUNT_PATH, label: "我的" },
+];
+
 const TOOL_HUB_PREFIXES = [
   TOOLS_PATH,
   COMPARE_PATH,
@@ -50,15 +56,13 @@ const TOOL_HUB_PREFIXES = [
   ADVERTISE_PATH,
 ] as const;
 
-export function getMobileTabs(relayHubEnabled: boolean, active: MobileTabId | null = null): MobileTabItem[] {
+export function getMobileTabs(relayHubEnabled: boolean, active: MobileTabId | null = null): (MobileTabItem | { id: "more"; label: string })[] {
   return [
     active === "quotes"
       ? { id: "home", href: "/", label: "首页" }
       : { id: "quotes", href: PRODUCTS_PATH, label: "报价" },
-    ...(relayHubEnabled ? [{ id: "relays" as const, href: RELAYS_PATH, label: "中转站" }] : []),
-    { id: "tools", href: TOOLS_PATH, label: "AI 工具" },
-    { id: "news", href: NEWS_PATH, label: "AI 资讯" },
-    { id: "account", href: ACCOUNT_PATH, label: "我的" },
+    ...(relayHubEnabled ? [{ id: "relays" as const, href: RELAYS_PATH, label: "AI 服务" }] : []),
+    { id: "more", label: "更多" },
   ];
 }
 

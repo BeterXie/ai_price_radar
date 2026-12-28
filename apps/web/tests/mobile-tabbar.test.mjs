@@ -4,31 +4,34 @@ import path from "node:path";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { activeMobileTab, getMobileTabs } from "../lib/mobile-tabbar.ts";
+import { activeMobileTab, getMobileTabs, MOBILE_MORE_LINKS } from "../lib/mobile-tabbar.ts";
 import { toolDirectoryHref, toolScopeFromFilter } from "../lib/ai-tools.ts";
 import { MobileTabBarContent } from "../components/mobile-tab-bar.tsx";
 import { formatAccountMigrationNotice, nextAccountMigrationNotice } from "../components/account-client.tsx";
 
 const WEB_ROOT = path.resolve(import.meta.dirname, "..");
 
-test("getMobileTabs exposes 5 App tabs when relay hub is enabled and degrades cleanly to 4", () => {
+test("getMobileTabs keeps AI services in the center and groups secondary destinations under More", () => {
   const full = getMobileTabs(true);
   assert.deepEqual(
     full.map((tab) => [tab.id, tab.label, tab.href]),
     [
       ["quotes", "报价", "/products"],
-      ["relays", "中转站", "/relays"],
-      ["tools", "AI 工具", "/tools"],
-      ["news", "AI 资讯", "/skills"],
-      ["account", "我的", "/account"],
+      ["relays", "AI 服务", "/relays"],
+      ["more", "更多", undefined],
     ]
   );
 
   const withoutRelay = getMobileTabs(false);
   assert.deepEqual(
     withoutRelay.map((tab) => tab.id),
-    ["quotes", "tools", "news", "account"]
+    ["quotes", "more"]
   );
+  assert.deepEqual(MOBILE_MORE_LINKS.map(({ id, label, href }) => [id, label, href]), [
+    ["tools", "AI 工具", "/tools"],
+    ["news", "AI 资讯", "/skills"],
+    ["account", "我的", "/account"],
+  ]);
 });
 
 test("AI tool category filters round-trip through the directory URL", () => {
@@ -107,12 +110,18 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
       pathnameOverride: "/products/chatgpt-pro-100",
     })
   );
-  for (const label of ["首页", "中转站", "AI 工具", "AI 资讯", "我的"]) {
+  for (const label of ["首页", "AI 服务", "更多", "AI 工具", "AI 资讯", "我的"]) {
     assert.match(guestHtml, new RegExp(label));
   }
   assert.doesNotMatch(guestHtml, /aria-current="page"|href="\/products"/);
   assert.match(guestHtml, /<a[^>]*href="\/"/);
   assert.doesNotMatch(guestHtml, /mobile-tab-auth-dot/);
+  const primaryNav = guestHtml.match(/<nav\b[^>]*aria-label="底部主导航".*?<\/nav>/s)[0];
+  assert.equal((primaryNav.match(/<a\b/g) || []).length, 2);
+  assert.match(primaryNav, /<button[^>]*aria-haspopup="dialog"[^>]*aria-expanded="false"/);
+  assert.doesNotMatch(primaryNav, /href="\/(tools|skills|account)"/);
+  assert.match(guestHtml, /<dialog[^>]*aria-labelledby=/);
+  assert.doesNotMatch(guestHtml, /<dialog[^>]*\sopen(?:\s|=|>)/);
 
   const toolsHtml = renderToStaticMarkup(
     createElement(MobileTabBarContent, {
@@ -123,6 +132,7 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
   );
   assert.equal((toolsHtml.match(/aria-current="page"/g) || []).length, 1);
   assert.match(toolsHtml, /<a[^>]*aria-current="page"[^>]*href="\/tools"/);
+  assert.match(toolsHtml, /<button[^>]*aria-haspopup="dialog"[^>]*data-active="true"/);
 
   const authedHtml = renderToStaticMarkup(
     createElement(MobileTabBarContent, {
@@ -131,7 +141,7 @@ test("MobileTabBarContent renders exact labels, active aria-current and auth dot
       pathnameOverride: "/watchlist",
     })
   );
-  assert.doesNotMatch(authedHtml, /中转站/);
+  assert.doesNotMatch(authedHtml, /href="\/relays"/);
   assert.match(authedHtml, /<a[^>]*aria-current="page"[^>]*href="\/account"/);
   assert.match(authedHtml, /mobile-tab-auth-dot/);
 });
@@ -141,7 +151,8 @@ test("the floating shortcut always points to the other destination without claim
     const html = renderToStaticMarkup(createElement(MobileTabBarContent, { pathnameOverride, queryString, relayHubEnabled }));
     const first = html.match(/<a\b[^>]*>.*?<\/a>/s)[0];
     assert.doesNotMatch(first, /aria-current/);
-    assert.equal((html.match(/<a\b/g) || []).length, relayHubEnabled ? 5 : 4);
+    const primaryNav = html.match(/<nav\b[^>]*aria-label="底部主导航".*?<\/nav>/s)[0];
+    assert.equal((primaryNav.match(/<a\b/g) || []).length, relayHubEnabled ? 2 : 1);
     return first;
   };
   for (const path of ["/products", "/products/chatgpt-plus", "/brands/openai", "/shops/demo", "/offers/1", "/sources/kmdian/products/chatgpt-plus"]) {

@@ -37,6 +37,7 @@ export async function AdSlot({
 }
 
 function AdCard({ item, variant }: { item: AdSlotPublic; variant: "banner" | "compact" }) {
+  if (item.sponsor_name.trim().toLowerCase() === "dstar") return <SponsorCard item={item} variant={variant} />;
   const external = Boolean(item.link_url) && !item.link_url.startsWith("/");
   return (
     <article className="pm-promo-card">

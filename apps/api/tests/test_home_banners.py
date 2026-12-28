@@ -158,17 +158,17 @@ def test_banner_input_validation(setup, field, value):
 
 def test_enable_limit_order_and_stale_reorder(setup):
     client, _ = setup
-    rows = [create(client, title=f"内容 {i}") for i in range(3)]
+    rows = [create(client, title=f"内容 {i}") for i in range(4)]
     draft = create(client, is_enabled=False)
     assert client.patch(f"{ADMIN_PATH}/{draft['id']}", headers=ADMIN, json={"is_enabled": True}).status_code == 422
     ids = [row["id"] for row in reversed(rows)] + [draft["id"]]
     assert client.post(ADMIN_PATH + "/order", headers=ADMIN, json={"ids": ids}).status_code == 200
     assert client.post(ADMIN_PATH + "/order", headers=ADMIN, json={"ids": ids[:-1]}).status_code == 409
     enable(client)
-    assert [x["id"] for x in client.get(PUBLIC_PATH).json()["items"]] == ids[:3]
+    assert [x["id"] for x in client.get(PUBLIC_PATH).json()["items"]] == ids[:4]
     assert client.patch(f"{ADMIN_PATH}/{rows[0]['id']}", headers=ADMIN, json={"is_enabled": False}).status_code == 200
     assert client.patch(f"{ADMIN_PATH}/{draft['id']}", headers=ADMIN, json={"is_enabled": True}).status_code == 200
-    assert len(client.get(PUBLIC_PATH).json()["items"]) == 3
+    assert len(client.get(PUBLIC_PATH).json()["items"]) == 4
 
 
 def test_legacy_columns_migrate_without_changing_sponsors():
@@ -330,3 +330,35 @@ def test_launch_verification_failure_closes_master_switch(launch_case, failure):
         launch.configure(config, apply=True, opener=failing_opener)
     saved = client.get(ADMIN_PATH, headers=ADMIN).json()
     assert not saved["enabled"] and len(saved["items"]) == 3
+
+
+@pytest.mark.parametrize("master_enabled", [True, False])
+def test_ai_services_banner_appends_once_and_preserves_existing_configuration(setup, monkeypatch, master_enabled):
+    client, _ = setup
+    root = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location("configure_ai_services_banner", root / "scripts" / "configure_ai_services_banner.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN["X-Admin-Key"])
+    target = json.loads((root / "config" / "homepage-ai-services-banner.json").read_text(encoding="utf-8"))
+    originals = [create(client, title=f"原有内容 {i}") for i in range(3)]
+    enable(client, master_enabled)
+
+    def opener(request, timeout):
+        response = client.request(request.get_method(), urlsplit(request.full_url).path,
+                                  content=request.data, headers=dict(request.header_items()))
+        response.raise_for_status()
+        return io.BytesIO(response.content)
+
+    assert module.configure(target, opener=opener)["changed"]
+    assert len(client.get(ADMIN_PATH, headers=ADMIN).json()["items"]) == 3
+    applied = module.configure(target, apply=True, opener=opener)
+    saved = client.get(ADMIN_PATH, headers=ADMIN).json()
+    assert saved["enabled"] is master_enabled
+    assert saved["items"][:3] == originals
+    assert saved["items"][3]["id"] == applied["id"]
+    assert saved["items"][3]["image_only"] and saved["items"][3]["link_url"] == "/relays"
+    assert not module.configure(target, apply=True, opener=opener)["changed"]
+    with pytest.raises(ValueError, match="differs"):
+        module.configure({**target, "title": "另一条推荐"}, apply=True, opener=opener)
+    assert len(client.get(ADMIN_PATH, headers=ADMIN).json()["items"]) == 4
