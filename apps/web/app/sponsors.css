@@ -553,6 +553,18 @@ html[data-brand="pricememo"] :is(.sponsor-card, .relay-partner-card)[data-sponso
 }
 .sponsor-compact .dstar-atlas, .sponsor-inline .dstar-atlas { width: 190px; }
 
+/* The quote toolbar stays compact without changing campaign copy. */
+html[data-brand="pricememo"] .directory-sponsor.sponsor-group .sponsor-compact {
+  padding: 8px 12px;
+  gap: 3px 8px;
+  .sponsor-copy h3 { font-size: 14px; line-height: 1.35; }
+  .sponsor-copy p { font-size: 12px; line-height: 1.45; }
+  .sponsor-cta { min-height: 32px; padding: 4px 11px; }
+  @media (max-width: 700px) {
+    .sponsor-cta { min-height: 40px; }
+  }
+}
+
 /* One entrance for the lead emblem. Further motion responds to hover and focus. */
 @keyframes relay-orbit-pass {
   from { transform: rotate(-140deg) scale(.74); opacity: .12; }

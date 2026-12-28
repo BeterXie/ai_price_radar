@@ -1919,8 +1919,6 @@ table { font-variant-numeric: tabular-nums; }
     box-shadow: 0 0 0 2px var(--paper);
   }
   .mobile-tab-label { text-align: center; }
-  .mobile-tab-service { color: var(--ink); font-weight: 650; }
-  .mobile-tab-service .mobile-tab-icon { color: var(--brand); }
   html[data-brand="pricememo"] .mobile-tab-item:focus-visible { outline-offset: -2px; }
   html[data-brand="pricememo"] .floating-back-to-top {
     bottom: calc(14px + var(--mobile-tabbar-h));

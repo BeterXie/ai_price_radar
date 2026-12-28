@@ -1,5 +1,9 @@
 # 生产快速部署
 
+v3.9.185 将 AI 服务列表的检测与画作摘要改为批量查询，模型正文仅在展开详情时获取；新增公开 `/api/v1/relays/{id}/models`，每次检查主站开关和站点公开状态。PC 与手机导航统一未选中颜色，「全部」报价页三张赞助卡同排。无数据库迁移、采集或检测任务变更，保留四份 Compose、原调度及 `COLLECTOR_RELEASE=3.9.175`，重建 API、Web、importer，并按文章手册重建缓存；本版不要求完整多来源刷新。用户明确允许等待当前发布锁超过 15 分钟，不得强杀发布任务。
+
+v3.9.185 Web 健康后先备份后台全部 `ads`，将 `scripts/configure_sglbl_catalog_ads.py` 复制进 API 容器。先预览并保存输出，再带 `--apply`：只复制现有广告 23 到 `catalog_top`、`claude_feed`、`claude_detail`；「全部」页保持 LLMPort、DStar、SglblAPI 三卡顺序，不修改任何旧广告话术、链接、排期或开关。核对两端入口、推广参数、点击归因、实际选中导航及按需模型加载；对比同网络下 AI 服务接口/页面响应与体积。回滚应用前停用本次新建的三条广告，不修改原有广告、不回滚数据库。
+
 v3.9.184 将主站桌面侧栏、首页顶部与手机底栏收拢为报价目录 / AI 服务 / 更多，保留全部次级入口，桌面点击 Logo 回首页。新增第四张纯图片 AI 服务轮播；DStar 赞助卡采用新版官网的深空视觉与单独设计的双色平面 Logo。自动更新弹窗接入后台内容、按钮和开关配置，旧消息默认关闭，内容版本更新后重新提示。配置复用 `system_settings`，无数据库迁移、采集或检测变更。保留四份 Compose、原有调度与 `COLLECTOR_RELEASE=3.9.175`，重建 API、Web、importer，按文章手册重建历史文章缓存；本版不要求完整多来源刷新。
 
 v3.9.184 切换后，先备份后台 `home-banners`、DStar 的 `ads` 配置和 `feature-notice`。将 `scripts/configure_ai_services_banner.py`、`config/homepage-ai-services-banner.json`、`scripts/configure_dstar_sponsors.py`、`config/dstar-sponsor-refresh.json` 复制进 API 容器。两脚本均先预览后带 `--apply`：前者只追加第四张站内推荐，不改旧轮播、排序和总开关；后者仅更新 DStar 各赞助位的 Logo，保留每个广告位原有的标题、说明、按钮文案、推广链接、位次、排期和开关，拒绝夹带话术变更。图像随 Web 发布。确认原三张仍按视频 / SglblAPI / 资讯排列，第四张 `/relays` 跳转有效，DStar 原话术和推广参数保留，后台「自动弹窗消息」可编辑且旧消息关闭。回滚前停用第四张并从配置备份恢复 DStar 图标；保留新的消息配置记录，不回滚数据库。

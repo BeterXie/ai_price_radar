@@ -33,7 +33,6 @@
   }
   .directory-header .home-navigation > a[aria-current="page"] { background: var(--subtle); color: var(--ink); font-weight: 650; }
   .directory-header .home-navigation > a { min-height: 44px; padding-inline: 16px; font-size: .9375rem; font-weight: 650; }
-  .directory-header .home-navigation > a.directory-service-link { background: color-mix(in srgb, var(--brand) 10%, transparent); }
   .directory-header .home-navigation > a:hover, .home-more > summary:hover, .home-more[open] > summary { color: var(--ink); background: var(--subtle); }
   .home-more { position: relative; }
   .home-more > summary { list-style: none; gap: 4px; }

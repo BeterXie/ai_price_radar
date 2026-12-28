@@ -2282,6 +2282,8 @@ class RelayStationPublic(BaseModel):
     description: str = ""
     supported_models: list[str] = Field(default_factory=list)
     model_catalog: RelayModelCatalog = Field(default_factory=RelayModelCatalog)
+    model_count: int = 0
+    models_deferred: bool = False
     groups: list[RelayGroup] = Field(default_factory=list)
     price_note: str = ""
     billing_note: str = ""

@@ -91,9 +91,9 @@ export function MobileTabBarContent({
           <Link
             key={tab.id}
             href={tab.href}
-            prefetch={false}
+            prefetch={tab.id === "relays" ? null : false}
             aria-current={isActive && !moreOpen ? "page" : undefined}
-            className={`mobile-tab-item${tab.id === "relays" ? " mobile-tab-service" : ""}`}
+            className="mobile-tab-item"
             onClick={() => trackNavigation(tab.id, tab.href, tab.label, "mobile_tab")}
           >
             <span className="mobile-tab-icon">

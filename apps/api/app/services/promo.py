@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import AdSlot, RelayStation, SystemSetting
-from ..schemas import AD_PLACEMENTS, AdSlotPublic, AlipayPacket, RelayStationPublic
+from ..schemas import AD_PLACEMENTS, AdSlotPublic, AlipayPacket, RelayHealthOut, RelayStationPublic
 from .source_platform import public_https_url_or_empty
 
 AD_SLOTS_ENABLED_KEY = "ad_slots_enabled"
@@ -109,9 +109,14 @@ def list_live_ad_slots(
     return items
 
 
-def relay_station_public(station: RelayStation, db: Session | None = None) -> RelayStationPublic:
+def relay_station_public(
+    station: RelayStation, db: Session | None = None, *, health: RelayHealthOut | None = None, summary: bool = False,
+) -> RelayStationPublic:
     from .relay_monitor import relay_health
-    from ..schemas import RelayHealthOut
+    catalog = dict(station.model_catalog or {})
+    model_count = len(catalog.get("models") or [])
+    if summary:
+        catalog["models"] = []
     return RelayStationPublic(
         id=station.id,
         name=station.name,
@@ -119,7 +124,9 @@ def relay_station_public(station: RelayStation, db: Session | None = None) -> Re
         tagline=station.tagline or "",
         description=station.description or "",
         supported_models=list(station.supported_models or []),
-        model_catalog=station.model_catalog or {},
+        model_catalog=catalog,
+        model_count=model_count,
+        models_deferred=summary,
         groups=station.groups or [],
         price_note=station.price_note or "",
         billing_note=station.billing_note or "",
@@ -127,17 +134,20 @@ def relay_station_public(station: RelayStation, db: Session | None = None) -> Re
         is_sponsored=bool(station.is_sponsored),
         click_count=int(station.click_count or 0),
         updated_at=station.updated_at,
-        health=relay_health(db, station) if db is not None else RelayHealthOut(),
+        health=health if health is not None else relay_health(db, station) if db is not None else RelayHealthOut(),
     )
 
 
-def list_enabled_relay_stations(db: Session) -> list[RelayStationPublic]:
+def list_enabled_relay_stations(db: Session, *, summary: bool = False) -> list[RelayStationPublic]:
+    from .relay_monitor import relay_healths
     stmt = (
         select(RelayStation)
         .where(RelayStation.is_enabled.is_(True), RelayStation.review_status == "approved")
         .order_by(RelayStation.is_sponsored.desc(), RelayStation.sort_order.asc(), RelayStation.id.asc())
     )
-    return [relay_station_public(station, db) for station in db.scalars(stmt)]
+    stations = list(db.scalars(stmt))
+    health = relay_healths(db, stations)
+    return [relay_station_public(station, health=health[station.id], summary=summary) for station in stations]
 
 
 def count_enabled_relay_stations(db: Session) -> int:
