@@ -16,7 +16,7 @@ from app.routers import home_banners as routes
 
 
 @pytest.mark.parametrize("operation", ["create", "replace", "toggle"])
-def test_concurrent_enabling_keeps_three_item_limit(monkeypatch, operation):
+def test_concurrent_enabling_keeps_four_item_limit(monkeypatch, operation):
     url = os.getenv("SITE_TEST_DATABASE_URL")
     if not url:
         pytest.skip("Disposable PostgreSQL not configured")
@@ -29,7 +29,7 @@ def test_concurrent_enabling_keeps_three_item_limit(monkeypatch, operation):
     try:
         AdSlot.__table__.create(engine)
         with Session(engine) as db:
-            db.add_all([AdSlot(placement="home_banner", content_type="news", title=f"Existing {i}", link_url="/skills") for i in range(2)])
+            db.add_all([AdSlot(placement="home_banner", content_type="news", title=f"Existing {i}", link_url="/skills") for i in range(3)])
             drafts = [AdSlot(placement="home_banner", content_type="news", title=f"Draft {i}", link_url="/skills", is_enabled=False) for i in range(2)]
             db.add_all(drafts)
             db.commit()
@@ -63,7 +63,7 @@ def test_concurrent_enabling_keeps_three_item_limit(monkeypatch, operation):
         with ThreadPoolExecutor(max_workers=2) as pool:
             assert sorted(pool.map(enable, [0, 1])) == [200, 422]
         with Session(engine) as db:
-            assert db.scalar(select(func.count()).select_from(AdSlot).where(AdSlot.is_enabled)) == 3
+            assert db.scalar(select(func.count()).select_from(AdSlot).where(AdSlot.is_enabled)) == 4
     finally:
         engine.dispose()
         with base.begin() as conn:
