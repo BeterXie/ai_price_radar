@@ -52,7 +52,7 @@ export function RelayRetryFallback({ advertiseEnabled }: { advertiseEnabled: boo
   if (status === "retrying") {
     return (
       <section className="empty-state" role="status" aria-busy="true">
-        <Heading className="text-2xl font-semibold text-[color:var(--ink)]">正在加载中转站目录…</Heading>
+        <Heading className="text-2xl font-semibold text-[color:var(--ink)]">{IS_PRIMARY_SITE ? "正在加载 AI 服务…" : "正在加载中转站目录…"}</Heading>
         <p className="mt-3 text-sm leading-6">正在同步最新探活与分组倍率数据。</p>
       </section>
     );
@@ -60,7 +60,7 @@ export function RelayRetryFallback({ advertiseEnabled }: { advertiseEnabled: boo
 
   return (
     <section className="empty-state" role="status">
-      <Heading className="text-2xl font-semibold text-[color:var(--ink)]">中转站目录暂时无法加载</Heading>
+      <Heading className="text-2xl font-semibold text-[color:var(--ink)]">{IS_PRIMARY_SITE ? "AI 服务暂时无法加载" : "中转站目录暂时无法加载"}</Heading>
       <p className="mt-3 text-sm leading-6">可以稍后刷新，或先浏览报价目录中的“中转 / 反代”形态商品。</p>
       <div className="mt-6 flex flex-wrap gap-3">
         <button

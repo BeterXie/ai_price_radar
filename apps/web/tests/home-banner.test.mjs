@@ -15,12 +15,14 @@ test("disabled or empty banners render nothing, including spacing and controls",
 });
 
 test("SSR exposes the first slide and makes hidden slides inert", () => {
-  const html = render([item(1), item(2), item(3), item(4)]);
-  assert.equal((html.match(/aria-roledescription="幻灯片"/g) || []).length, 3);
-  assert.equal((html.match(/aria-hidden="true" inert=""/g) || []).length, 2);
+  const html = render([item(1), item(2), item(3), item(4, { title: "AI 服务", link_url: "/relays", image_only: true, image_url: "/banners/ai-services.webp" }), item(5)]);
+  assert.equal((html.match(/aria-roledescription="幻灯片"/g) || []).length, 4);
+  assert.equal((html.match(/aria-hidden="true" inert=""/g) || []).length, 3);
   assert.match(html, /data-active="true"/);
   assert.doesNotMatch(html, /home-banner-controls|aria-label="(?:播放轮播|暂停轮播|上一张精选|下一张精选)"/);
-  assert.doesNotMatch(html, /精选内容 4/);
+  assert.match(html, /aria-label="查看第 4 张：AI 服务"/);
+  assert.match(html, /class="home-banner-link"[^>]*href="\/relays"/);
+  assert.doesNotMatch(html, /精选内容 5|target="_blank"/);
 });
 
 test("single banners have no carousel controls and sponsorship is not inferred from a theme", () => {

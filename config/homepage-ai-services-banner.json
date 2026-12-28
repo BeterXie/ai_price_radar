@@ -1,0 +1,22 @@
+{
+  "content_type": "recommendation",
+  "theme": "jade",
+  "title": "AI 服务",
+  "description": "连接你的 AI 工作流",
+  "sponsor_name": "AI Price Memory",
+  "cta_text": "探索服务",
+  "link_url": "/relays",
+  "image_url": "/banners/ai-services.webp",
+  "mobile_image_url": "",
+  "logo_url": "",
+  "image_alt": "AI 服务：连接你的 AI 工作流。探索服务。",
+  "video_url": "",
+  "video_autoplay": false,
+  "image_only": true,
+  "navigation_mode": "radial",
+  "content_id": null,
+  "published_at": null,
+  "starts_at": null,
+  "ends_at": null,
+  "is_enabled": true
+}

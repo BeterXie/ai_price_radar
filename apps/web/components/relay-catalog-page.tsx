@@ -44,7 +44,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
       <JsonLd data={breadcrumbJsonLd([
         { name: "首页", path: "/" },
         { name: "AI 商品报价", path: "/products" },
-        { name: "中转站", path: "/relays" },
+        { name: IS_PRIMARY_SITE ? "AI 服务" : "中转站", path: "/relays" },
       ])} />
       <BrandRelayFrame count={relays ? stations.length : null}>
       <div className="content-stage py-5 sm:py-6">
@@ -54,7 +54,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
 
         {!enabled ? (
           <section className="empty-state" role="status">
-            {IS_PRIMARY_SITE ? <h1 className="text-2xl font-semibold text-[color:var(--ink)]">中转站专区暂未开放</h1> : <h2 className="text-2xl font-semibold text-[color:var(--ink)]">中转站专区暂未开放</h2>}
+            {IS_PRIMARY_SITE ? <h1 className="text-2xl font-semibold text-[color:var(--ink)]">AI 服务暂未开放</h1> : <h2 className="text-2xl font-semibold text-[color:var(--ink)]">中转站专区暂未开放</h2>}
             <p className="mt-3 text-sm leading-6">运营者已暂时关闭该专区。可以先浏览报价目录中的“中转 / 反代”形态商品。</p>
             <Link href="/products?comparable=false&delivery_type=relay_api" className="button-primary mt-6">查看中转类报价</Link>
           </section>
@@ -62,7 +62,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
           <RelayRetryFallback advertiseEnabled={Boolean(meta?.advertise_enabled)} />
         ) : stations.length === 0 ? (
           <section className="empty-state" role="status">
-            {IS_PRIMARY_SITE ? <h1 className="text-2xl font-semibold text-[color:var(--ink)]">还没有收录中转站</h1> : <h2 className="text-2xl font-semibold text-[color:var(--ink)]">还没有收录中转站</h2>}
+            {IS_PRIMARY_SITE ? <h1 className="text-2xl font-semibold text-[color:var(--ink)]">还没有收录 AI 服务</h1> : <h2 className="text-2xl font-semibold text-[color:var(--ink)]">还没有收录中转站</h2>}
             <p className="mt-3 text-sm leading-6">
               如果你运营一个公开的 API 中转站，可以提交官网、Base URL 和检测密钥申请收录。
             </p>
@@ -75,7 +75,7 @@ export async function RelayCatalogPage({ rawParams, basePath }: { rawParams: Raw
         ) : (
           <>
             <div className="relay-directory-toolbar">
-              {IS_PRIMARY_SITE ? <h1>已收录中转站 <span>{stations.length}</span></h1> : <h2>已收录中转站 <span>{stations.length}</span></h2>}
+              {IS_PRIMARY_SITE ? <h1>AI 服务 <span>{stations.length}</span></h1> : <h2>已收录中转站 <span>{stations.length}</span></h2>}
               <div className="relay-directory-actions">
                 <RelayRefresh />
                 <Link href="/shops/submit?type=relay" className="button-secondary relay-apply">申请录入中转站</Link>

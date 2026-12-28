@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight, CaretRight } from "@phosphor-icons/react/ssr";
 import { AdLink } from "@/components/ad-link";
 import { SponsorLogo } from "@/components/sponsor-logo";
+import { DStarAtlas } from "@/components/dstar-atlas";
 import type { AdSlotPublic } from "@/lib/types";
 
 // The artwork is tied to the uploaded mark, independently of its current slot.
@@ -36,11 +37,7 @@ function PartnerMotif({ logo }: { logo: string }) {
         </g>
       </svg>;
     case "dstar":
-      return <svg className="relay-motif" viewBox="0 0 240 120" fill="currentColor" aria-hidden>
-        <path d="M8 26l54 36 39-37 65 66 64-60M32 106l30-44 53 24 51 5 36 26" stroke="currentColor" fill="none" />
-        <circle cx="62" cy="62" r="3" /><circle cx="115" cy="86" r="3" /><circle cx="230" cy="31" r="3" />
-        <path className="relay-motif-detail" d="m101 7 5 13 13 5-13 5-5 13-5-13-13-5 13-5zM166 77l4 10 10 4-10 4-4 10-4-10-10-4 10-4zM32 96l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" />
-      </svg>;
+      return <DStarAtlas className="relay-motif" />;
     case "sglbl":
       return <span className="relay-prism" aria-hidden />;
     case "llmport":
@@ -71,7 +68,8 @@ export function RelaySponsorBoard({ items, advertiseEnabled = false }: { items: 
         {items.map((item, index) => {
           const name = item.sponsor_name || item.title;
           const cta = item.cta_text || "了解详情";
-          const logo = item.image_url?.split(/[?#]/)[0].split("/").pop()?.split(".")[0] || "";
+          const logoFile = item.image_url?.split(/[?#]/)[0].split("/").pop()?.split(".")[0] || "";
+          const logo = logoFile === "dstar-flat" ? "dstar" : logoFile;
           return (
             <article
               key={item.id}

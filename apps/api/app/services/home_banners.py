@@ -13,6 +13,7 @@ from .promo import AD_SLOTS_ENABLED_KEY, _as_utc, is_ad_live, public_link, setti
 PLACEMENT = "home_banner"
 ENABLED_KEY = "home_banner_enabled"
 AUTOPLAY_KEY = "home_banner_autoplay"
+MAX_ACTIVE_BANNERS = 4
 
 
 def lock_banner_config(db: Session) -> None:
@@ -65,8 +66,8 @@ def validate_banner(db: Session, payload: HomeBannerInput, slot_id: int | None =
     if payload.is_enabled and (payload.ends_at is None or payload.ends_at > now):
         enabled = [row for row in banner_rows(db) if row.id != slot_id and row.is_enabled and
                    (row.ends_at is None or _as_utc(row.ends_at) > now)]
-        if len(enabled) >= 3:
-            raise HTTPException(422, "最多启用 3 条未过期内容，请先停用一条")
+        if len(enabled) >= MAX_ACTIVE_BANNERS:
+            raise HTTPException(422, f"最多启用 {MAX_ACTIVE_BANNERS} 条未过期内容，请先停用一条")
 
 
 def public_banners(db: Session) -> HomeBannerList:
@@ -107,6 +108,6 @@ def public_banners(db: Session) -> HomeBannerList:
             navigation_mode=slot.navigation_mode if slot.navigation_mode in ("radial", "expand", "fade", "direct", "new_tab") else "direct",
             published_at=slot.published_at,
         ))
-        if len(result.items) == 3:
+        if len(result.items) == MAX_ACTIVE_BANNERS:
             break
     return result

@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Bell, BookOpen, CaretDown, ChartLineDown, ChartBar,
-  GithubLogo, House, List, Newspaper, Plugs, Sparkle, Star, Storefront, Tag, X,
+  Bell, BookOpen, CaretDown, ChartLineDown, ChartBar, Handshake, Info,
+  GithubLogo, List, Newspaper, Plugs, Sparkle, SquaresFour, Star, Storefront, Tag, X,
 } from "@phosphor-icons/react";
 import { alertView } from "@/lib/alert-report";
 import { GITHUB_REPOSITORY_URL } from "@/lib/community";
@@ -14,6 +14,7 @@ import { PRODUCTS_PATH } from "@/lib/catalog";
 import { REPORTS_PATH } from "@/lib/weekly-report";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
+import { trackButtonClick } from "@/lib/analytics";
 
 type HeaderProps = {
   pathnameOverride?: string;
@@ -43,7 +44,7 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
   const more = useRef<HTMLDetailsElement>(null);
   const theme = useRef<HTMLDetailsElement>(null);
   const isHome = pathname === "/";
-  const [guidesOpen, setGuidesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const closeMenu = () => {
     if (menu.current) menu.current.open = false;
     if (more.current) more.current.open = false;
@@ -73,9 +74,10 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
   else if (pathname === COMPARE_PATH || pathname.startsWith(COMPARE_PATH + "/")) current = TOOLS_PATH;
 
   const mainLinks = [
-    { href: "/", label: "首页", icon: House },
     { href: PRODUCTS_PATH, label: "报价目录", icon: Tag },
-    ...(relayHubEnabled ? [{ href: RELAYS_PATH, label: "中转站", icon: Plugs }] : []),
+    ...(relayHubEnabled ? [{ href: RELAYS_PATH, label: "AI 服务", icon: Plugs }] : []),
+  ];
+  const contentLinks = [
     { href: TOOLS_PATH, label: "AI 工具", icon: Sparkle },
     { href: NEWS_PATH, label: "AI 资讯与教程", icon: Newspaper },
   ];
@@ -86,18 +88,28 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
     { href: REPORTS_PATH, label: "价格周报", icon: ChartBar },
   ];
   const utilityLinks = [
-    { href: "/guides", label: "购买指南" },
-    { href: "/methodology", label: "数据方法" },
-    ...(advertiseEnabled ? [{ href: "/advertise", label: "商务合作" }] : []),
+    { href: "/guides", label: "购买指南", icon: BookOpen },
+    { href: "/methodology", label: "数据方法", icon: Info },
+    ...(advertiseEnabled ? [{ href: "/advertise", label: "商务合作", icon: Handshake }] : []),
   ];
   const isCurrent = (href: string) => current === href || current.startsWith(href + "/");
-  const inGuides = utilityLinks.some(({ href }) => isCurrent(href));
-  useEffect(() => { if (inGuides) setGuidesOpen(true); }, [inGuides]);
+  const inMore = [...contentLinks, watchlist, ...alertLinks, ...utilityLinks].some(({ href }) => isCurrent(href));
+  useEffect(() => { setMoreOpen(inMore); }, [inMore, pathname, queryString]);
   function navLink({ href, label, icon: Icon }: typeof mainLinks[number]) {
-    return <Link key={href} href={href} prefetch={false} onClick={closeMenu} aria-current={isCurrent(href) ? "page" : undefined}>
+    return <Link key={href} href={href} prefetch={false} className={href === RELAYS_PATH ? "directory-service-link" : undefined} onClick={() => {
+      closeMenu();
+      if (href === RELAYS_PATH) void trackButtonClick("导航入口", isHome ? "home-relays" : "directory-relays", {
+        destination: href, label, placement: isHome ? "home_navigation" : "directory_navigation",
+      });
+    }} aria-current={isCurrent(href) ? "page" : undefined}>
       <Icon size={20} weight={isCurrent(href) ? "fill" : "regular"} aria-hidden="true" /><span>{label}</span>
     </Link>;
   }
+  const secondaryNavigation = () => <>
+    <nav aria-label="AI 工具与资讯">{contentLinks.map(navLink)}</nav>
+    <nav aria-label="价格追踪">{[watchlist, ...alertLinks].map(navLink)}</nav>
+    <nav aria-label="指南与资源">{utilityLinks.map(navLink)}</nav>
+  </>;
   const submit = (
     <Link href={SHOP_SUBMIT_PATH} className="directory-submit" onClick={closeMenu} aria-current={isCurrent(SHOP_SUBMIT_PATH) ? "page" : undefined}>
       <Storefront size={20} aria-hidden="true" />申请收录
@@ -106,9 +118,7 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
 
   const homeNavigation = isHome && (
     <nav className="home-navigation" aria-label="主要导航">
-      {[...mainLinks, watchlist].map(({ href, label }) => (
-        <Link key={href} href={href} prefetch={false} aria-current={isCurrent(href) ? "page" : undefined}>{label}</Link>
-      ))}
+      {mainLinks.map(navLink)}
       <details ref={more} className="home-more" onKeyDown={event => {
         if (event.key === "Escape" && event.currentTarget.open) {
           closeMenu();
@@ -119,16 +129,7 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
         <div className="home-more-panel lg-chrome" onClick={closeMenu}>
           <LiquidGlassLayers variant="regular" cornerRadius={18} />
           <div className="lg-scroll-body home-more-grid">
-            <div>
-              <span className="directory-group-title">价格追踪</span>
-              {alertLinks.map(navLink)}
-            </div>
-            <div>
-              <span className="directory-group-title">指南与更多</span>
-              {utilityLinks.map(({ href, label }) => (
-                <Link key={href} href={href} prefetch={false}>{label}</Link>
-              ))}
-            </div>
+            {secondaryNavigation()}
           </div>
         </div>
       </details>
@@ -136,54 +137,36 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
   );
 
   const renderNavigation = (scope: "desktop" | "mobile") => {
-    const guidesPanelId = `directory-guides-panel-${scope}`;
+    const morePanelId = `directory-more-panel-${scope}`;
     return <>
       <nav className="directory-main-links" aria-label="主要导航">
         {mainLinks.map(navLink)}
       </nav>
-      <nav aria-label="价格追踪">
-        <span className="directory-group-title">价格追踪</span>
-        {navLink(watchlist)}
-        {alertLinks.map(navLink)}
-      </nav>
-      <span className="directory-group-title directory-guide-title">资源</span>
       <div
-        className="directory-guides"
-        data-open={guidesOpen ? "true" : "false"}
+        className="directory-more"
+        data-open={moreOpen ? "true" : "false"}
         onKeyDown={(event) => {
-          if (event.key !== "Escape" || !guidesOpen) return;
+          if (event.key !== "Escape" || !moreOpen) return;
           event.stopPropagation();
-          setGuidesOpen(false);
+          setMoreOpen(false);
           event.currentTarget.querySelector("button")?.focus();
         }}
       >
         <button
           type="button"
-          className="bencho-accordion-trigger flex w-full items-center gap-3 min-h-[42px] px-3 py-2 rounded-[11px] text-[0.9375rem] font-medium hover:bg-[color:var(--subtle)] transition-colors"
-          aria-expanded={guidesOpen}
-          aria-controls={guidesPanelId}
-          onClick={() => setGuidesOpen((open) => !open)}
+          className="bencho-accordion-trigger directory-more-trigger"
+          aria-expanded={moreOpen}
+          aria-controls={morePanelId}
+          data-active={inMore || undefined}
+          onClick={() => setMoreOpen((open) => !open)}
         >
-          <BookOpen size={20} className="text-[color:var(--muted)]" aria-hidden="true" />
-          <span>指南与更多</span>
+          <SquaresFour size={20} aria-hidden="true" />
+          <span>更多</span>
           <CaretDown size={14} className="bencho-accordion-chevron ml-auto text-[color:var(--muted)]" aria-hidden="true" />
         </button>
-        <div id={guidesPanelId} className="bencho-accordion" data-open={guidesOpen ? "true" : "false"} inert={!guidesOpen || undefined}>
+        <div id={morePanelId} className="bencho-accordion" data-open={moreOpen ? "true" : "false"} inert={!moreOpen || undefined}>
           <div className="bencho-accordion-inner">
-            <nav aria-label="指南与更多" onClick={closeMenu}>
-              {utilityLinks.map(({ href, label }, index) => (
-                <Link
-                  key={href}
-                  href={href}
-                  prefetch={false}
-                  className="bencho-accordion-item"
-                  style={{ "--i": index } as React.CSSProperties}
-                  aria-current={isCurrent(href) ? "page" : undefined}
-                >
-                  {label}
-                </Link>
-              ))}
-            </nav>
+            <div className="directory-more-links">{secondaryNavigation()}</div>
           </div>
         </div>
       </div>

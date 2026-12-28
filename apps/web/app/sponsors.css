@@ -286,7 +286,7 @@ html[data-brand="pricememo"] .sponsor-card:is(.sponsor-primary, .sponsor-compact
 }
 .relay-partner-card[data-logo="auto-code"] { --partner: light-dark(#005fc3, #8edcff); --glow: #41c5fd; }
 .relay-partner-card[data-logo="digitalcats"] { --partner: light-dark(#a53562, #ffaccc); --glow: #ff9fc0; }
-.relay-partner-card[data-logo="dstar"] { --partner: light-dark(#086c87, #70d7eb); --glow: #36d5c7; }
+.relay-partner-card[data-logo="dstar"] { --partner: #79f4bd; --glow: #3875f6; }
 .relay-partner-card[data-logo="llmport"] { --partner: light-dark(#185ab9, #8bbdff); --glow: #69a3ff; }
 .relay-partner-identity {
   position: relative;
@@ -509,6 +509,50 @@ html[data-brand="pricememo"] .sponsor-card:is(.sponsor-primary, .sponsor-compact
   .relay-partner-copy p { font-size: .78125rem; line-height: 1.4; }
   .relay-partner-card[data-tier="lead"] .relay-partner-copy h3 { font-size: 1.125rem; }
 }
+
+/* DStar's current deep-space identity, shared by every sponsor-card size. */
+html[data-brand="pricememo"] :is(.sponsor-card, .relay-partner-card)[data-sponsor="dstar"] {
+  --ink: #eaf1ff;
+  --muted: #b8c9e8;
+  --panel: #10172c;
+  --partner: #79f4bd;
+  position: relative;
+  overflow: hidden;
+  color: #eaf1ff;
+  border: 1px solid #34466a;
+  background: radial-gradient(ellipse at 85% 15%, #1d377b77, transparent 60%), linear-gradient(115deg, #070b17, #12182e 65%, #071723);
+  box-shadow: inset 0 1px 0 #eaf1ff18, 0 3px 16px #07112716;
+
+  :is(.sponsor-identity, .sponsor-copy, .sponsor-cta) { position: relative; z-index: 1; }
+  :is(.sponsor-name, .relay-partner-name, h3, .sponsor-rate) { color: #eaf1ff; }
+  :is(.sponsor-name, .relay-partner-name) { font-family: Georgia, "Times New Roman", serif; letter-spacing: .01em; }
+  :is(.sponsor-copy, .relay-partner-copy) p { color: #b8c9e8; }
+  :is(.sponsor-copy, .relay-partner-copy) h3 { font-family: "Noto Serif SC", "Songti SC", SimSun, serif; font-weight: 650; letter-spacing: .02em; }
+  .sponsor-logo { background: #f1f7f6; border: 1px solid #ffffff60; box-shadow: 0 0 15px #7086fb20; }
+  :is(.sponsor-disclosure, .relay-partner-disclosure) { color: #c8d9f7; background: #eaf1ff0c; border-color: #b8c9e855; }
+  :is(.sponsor-cta, .relay-partner-action) {
+    color: #061723;
+    background: linear-gradient(100deg, #79f4bd, #39d9e7 55%, #3875f6);
+    border: 0;
+    min-height: 44px;
+    box-shadow: inset 0 1px 0 #ffffff55, 0 3px 14px #39d9e723;
+    &:hover { background: linear-gradient(100deg, #9bfbd0, #63e9ef 55%, #5993ff); }
+  }
+  a:focus-visible { outline: 2px solid #eaf1ff; outline-offset: 3px; }
+  .dstar-atlas { color: #9ec7ff; opacity: .36; }
+}
+.dstar-atlas {
+  position: absolute;
+  top: 50%;
+  right: -16px;
+  translate: 0 -50%;
+  width: 250px;
+  max-width: 65%;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, #000 35%);
+}
+.sponsor-compact .dstar-atlas, .sponsor-inline .dstar-atlas { width: 190px; }
+
 /* One entrance for the lead emblem. Further motion responds to hover and focus. */
 @keyframes relay-orbit-pass {
   from { transform: rotate(-140deg) scale(.74); opacity: .12; }

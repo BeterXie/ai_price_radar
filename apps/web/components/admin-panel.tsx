@@ -34,6 +34,7 @@ import { SitePublishingPanel } from "@/components/site-publishing-panel";
 import { UsersAdminPanel } from "@/components/users-admin-panel";
 import { BotAIAdminPanel } from "@/components/bot-ai-admin-panel";
 import { ClassificationAIAdminPanel } from "@/components/classification-ai-admin-panel";
+import { FeatureNoticeAdminPanel } from "@/components/feature-notice-admin-panel";
 import { PRODUCT_CATEGORIES, type ProductCategory, PRODUCT_TABS, ALL_PRODUCTS } from "@/lib/catalog";
 
 
@@ -1108,6 +1109,8 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
           {settingsReady && verifiedKey && packetSettings && (
             <AlipayPacketSettings initial={packetSettings} adminKey={verifiedKey} adsEnabled={adSlotsEnabled} />
           )}
+
+          {verifiedKey && activeTab === "settings" && <FeatureNoticeAdminPanel key={verifiedKey} adminKey={verifiedKey} />}
 
           {/* 页面顶部横条公告 (Site Notice) */}
           <section className="data-table-frame overflow-hidden border border-[color:var(--line-strong)] bg-[color:var(--panel)]">

@@ -600,7 +600,7 @@ html[data-brand="aiprice"] {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 158px 184px;
+  grid-template-columns: repeat(3, 164px);
   gap: 8px;
   max-height: inherit;
   overflow-y: auto;

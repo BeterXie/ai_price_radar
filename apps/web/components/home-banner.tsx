@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpRight, Pause, Play, Sparkle } from "@phosphor-icons/react";
 import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
-import { BANNER_KINDS } from "@/lib/home-banner";
+import { BANNER_KINDS, MAX_HOME_BANNERS } from "@/lib/home-banner";
 import type { HomeBannerList, HomeBannerPublic } from "@/lib/types";
 
 const ROTATION_MS = 7000;
@@ -11,7 +11,7 @@ const INTRO_HOLD_MS = 5000;
 
 export function HomeBanner({ data, preview = false, mobilePreview = false }: { data: HomeBannerList; preview?: boolean; mobilePreview?: boolean }) {
   if (!data.enabled || !data.items.length) return null;
-  return <BannerCarousel key={data.items.map(item => item.id).join(",")} items={data.items.slice(0, 3)} autoplay={data.autoplay} preview={preview} mobilePreview={mobilePreview} />;
+  return <BannerCarousel key={data.items.map(item => item.id).join(",")} items={data.items.slice(0, MAX_HOME_BANNERS)} autoplay={data.autoplay} preview={preview} mobilePreview={mobilePreview} />;
 }
 
 function BannerCarousel({ items, autoplay, preview, mobilePreview }: { items: HomeBannerPublic[]; autoplay: boolean; preview: boolean; mobilePreview: boolean }) {

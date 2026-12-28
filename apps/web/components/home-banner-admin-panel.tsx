@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, ArrowClockwise, Plus, Trash } from "@phosphor-icons/react";
 import { HomeBanner } from "@/components/home-banner";
-import { BANNER_KINDS, BANNER_NAVIGATION, bannerDraft, bannerStatus, emptyBanner, localDateTime, utcDateTime } from "@/lib/home-banner";
+import { BANNER_KINDS, BANNER_NAVIGATION, MAX_HOME_BANNERS, bannerDraft, bannerStatus, emptyBanner, localDateTime, utcDateTime } from "@/lib/home-banner";
 import type { HomeBannerContent, HomeBannerContentPage, HomeBannerAdmin, HomeBannerAdminList, HomeBannerInput, HomeBannerSettings } from "@/lib/types";
 
 function errorMessage(value: unknown, fallback: string): string {
@@ -191,7 +191,7 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
       {!data ? <div className="banner-admin-loading"><span>{busy ? "加载中…" : "加载失败"}</span><button type="button" className="button-secondary" disabled={busy} onClick={() => void load()}>重试</button></div> : <>
         <div className="banner-admin-grid">
           <aside className="banner-admin-queue" aria-label="轮播内容及顺序">
-            <div className="banner-admin-section-heading"><h3>内容</h3><span>{data.items.filter(item => item.is_enabled && (!item.ends_at || new Date(item.ends_at).getTime() > Date.now())).length} / 3 启用</span><button type="button" className="banner-refresh" aria-label="刷新首页轮播" disabled={busy} onClick={refresh}><ArrowClockwise size={15} /></button></div>
+            <div className="banner-admin-section-heading"><h3>内容</h3><span>{data.items.filter(item => item.is_enabled && (!item.ends_at || new Date(item.ends_at).getTime() > Date.now())).length} / {MAX_HOME_BANNERS} 启用</span><button type="button" className="banner-refresh" aria-label="刷新首页轮播" disabled={busy} onClick={refresh}><ArrowClockwise size={15} /></button></div>
             <div className="banner-admin-list">
               {data.items.map((item, index) => <article key={item.id} className="banner-admin-item" data-selected={selectedId === item.id}>
                 <button type="button" className="banner-admin-select" disabled={busy} aria-current={selectedId === item.id ? "true" : undefined} onClick={() => edit(item)}>

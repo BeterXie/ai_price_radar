@@ -1,5 +1,7 @@
 import type { HomeBannerAdmin, HomeBannerInput, HomeBannerKind, HomeBannerNavigation } from "./types";
 
+export const MAX_HOME_BANNERS = 4;
+
 export const BANNER_NAVIGATION: Record<HomeBannerNavigation, string> = {
   radial: "中心扩散", expand: "卡片展开", fade: "淡入", direct: "直接跳转", new_tab: "新窗口",
 };
