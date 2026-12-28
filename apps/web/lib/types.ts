@@ -470,6 +470,8 @@ export type RelayStationPublic = {
   description: string;
   supported_models: string[];
   model_catalog: RelayModelCatalog;
+  model_count?: number;
+  models_deferred?: boolean;
   groups: RelayGroup[];
   price_note: string;
   billing_note: string;

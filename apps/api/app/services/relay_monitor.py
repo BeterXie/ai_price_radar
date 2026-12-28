@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from urllib.parse import quote
 
-from sqlalchemy import delete, inspect, or_, select, update
+from sqlalchemy import delete, func, inspect, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -20,7 +20,7 @@ from ..schemas import RelayHealthOut, RelayProbeSampleOut, RelayStationOut
 from .credential_crypto import decrypt_secret, encrypt_secret
 from .relay_benchmark import BENCHMARK_PROMPT, BENCHMARK_VERSION, CACHE_BENCHMARK_VERSIONS, MIN_CACHE_INPUT_TOKENS
 from .relay_key_usage import probe_usage, read_key_usage
-from .relay_pelican import relay_pelican_summary
+from .relay_pelican import relay_pelican_summaries
 from .relay_probe_metrics import ProbeStream, completion_text, input_usage, output_truncated
 
 logger = logging.getLogger(__name__)
@@ -85,13 +85,45 @@ def configure_relay(db: Session, station: RelayStation, values: dict, api_key=No
 
 
 def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
+    return relay_healths(db, [station])[station.id]
+
+
+def relay_healths(db: Session, stations: list[RelayStation]) -> dict[int, RelayHealthOut]:
+    """Read the directory's current revisions in a fixed number of queries."""
+    if not stations:
+        return {}
     now = datetime.now(timezone.utc)
+    keys = [(station.id, station.monitor_revision) for station in stations]
     rows = list(db.scalars(select(RelayProbeResult).where(
-        RelayProbeResult.station_id == station.id,
-        RelayProbeResult.revision == station.monitor_revision,
+        tuple_(RelayProbeResult.station_id, RelayProbeResult.revision).in_(keys),
         RelayProbeResult.checked_at >= now - timedelta(days=7),
         RelayProbeResult.checked_at <= now,
     ).order_by(RelayProbeResult.checked_at.desc(), RelayProbeResult.id.desc())))
+    by_station: dict[int, list[RelayProbeResult]] = {station.id: [] for station in stations}
+    for row in rows:
+        by_station[row.station_id].append(row)
+    latest = {station_id: samples[0] for station_id, samples in by_station.items() if samples}
+    missing = [key for key in keys if key[0] not in latest]
+    if missing:
+        ranked = select(
+            RelayProbeResult.id,
+            func.row_number().over(
+                partition_by=RelayProbeResult.station_id,
+                order_by=(RelayProbeResult.checked_at.desc(), RelayProbeResult.id.desc()),
+            ).label("rank"),
+        ).where(tuple_(RelayProbeResult.station_id, RelayProbeResult.revision).in_(missing)).subquery()
+        for row in db.scalars(select(RelayProbeResult).where(
+            RelayProbeResult.id.in_(select(ranked.c.id).where(ranked.c.rank == 1)),
+        )):
+            latest[row.station_id] = row
+    pelicans = relay_pelican_summaries(db, stations, now)
+    return {
+        station.id: _summarize_health(station, by_station[station.id], latest.get(station.id), pelicans[station.id], now)
+        for station in stations
+    }
+
+
+def _summarize_health(station, rows, latest, pelican, now) -> RelayHealthOut:
     def checked_time(row):
         return row.checked_at if row.checked_at.tzinfo else row.checked_at.replace(tzinfo=timezone.utc)
 
@@ -99,10 +131,6 @@ def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
     valid_7d = [row for row in rows if row.status not in DIAGNOSTIC_STATUSES]
     valid = [row for row in rows_24h if row.status not in DIAGNOSTIC_STATUSES]
     successes = [row for row in valid if row.status == "healthy"]
-    latest = rows[0] if rows else db.scalar(select(RelayProbeResult).where(
-        RelayProbeResult.station_id == station.id,
-        RelayProbeResult.revision == station.monitor_revision,
-    ).order_by(RelayProbeResult.checked_at.desc(), RelayProbeResult.id.desc()).limit(1))
     checked = latest.checked_at if latest else None
     if checked and checked.tzinfo is None:
         checked = checked.replace(tzinfo=timezone.utc)
@@ -124,7 +152,6 @@ def relay_health(db: Session, station: RelayStation) -> RelayHealthOut:
     # Keep all raw samples and average the remaining rates with equal weight.
     cache_rates = sorted(row.cached_input_tokens / row.input_tokens for row in cache_samples)
     trimmed_cache_rates = cache_rates[1:-1]
-    pelican = relay_pelican_summary(db, station, now)
     return RelayHealthOut(
         status=status,
         checked_at=checked,

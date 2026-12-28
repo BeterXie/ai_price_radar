@@ -221,7 +221,7 @@ export async function getAdSlots(placement: string, limit = 3, sponsorDomain?: s
 }
 
 export async function getRelayStations(): Promise<RelayStationListOut> {
-  return apiFetch<RelayStationListOut>(promoApiPath("/relays"), 1, { cache: "no-store" }, 10000);
+  return apiFetch<RelayStationListOut>(promoApiPath(IS_PRIMARY_SITE ? "/relays?summary=true" : "/relays"), 1, { cache: "no-store" }, 10000);
 }
 
 export async function getCorrections(query = ""): Promise<PublicCorrectionPage> {

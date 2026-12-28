@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from urllib.parse import quote
 
-from sqlalchemy import delete, nulls_first, or_, select, update
+from sqlalchemy import delete, func, nulls_first, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from ..models import RelayPelicanResult, RelayStation
@@ -309,57 +309,75 @@ def _utc(value: datetime | None) -> datetime | None:
 
 
 def relay_pelican_summary(db: Session, station: RelayStation, now: datetime) -> dict:
+    return relay_pelican_summaries(db, [station], now)[station.id]
+
+
+def relay_pelican_summaries(db: Session, stations: list[RelayStation], now: datetime) -> dict[int, dict]:
     """Return lightweight artwork metadata without reading response_html bodies."""
+    if not stations:
+        return {}
     cutoff = now - PELICAN_RETENTION
-    healthy_rows = db.execute(
+    keys = [(station.id, station.monitor_revision) for station in stations]
+    scope = tuple_(RelayPelicanResult.station_id, RelayPelicanResult.revision).in_(keys)
+    rank = func.row_number().over(
+        partition_by=RelayPelicanResult.station_id,
+        order_by=(RelayPelicanResult.checked_at.desc(), RelayPelicanResult.id.desc()),
+    ).label("rank")
+    healthy = (
         select(
+            RelayPelicanResult.station_id,
             RelayPelicanResult.id,
             RelayPelicanResult.checked_at,
             RelayPelicanResult.latency_ms,
             RelayPelicanResult.first_token_ms,
             RelayPelicanResult.probe_model,
+            rank,
         )
         .where(
-            RelayPelicanResult.station_id == station.id,
-            RelayPelicanResult.revision == station.monitor_revision,
+            scope,
             RelayPelicanResult.status == "healthy",
             RelayPelicanResult.response_html != "",
             RelayPelicanResult.checked_at >= cutoff,
             RelayPelicanResult.checked_at <= now,
         )
-        .order_by(RelayPelicanResult.checked_at.desc(), RelayPelicanResult.id.desc())
-        .limit(PELICAN_MAX_KEEP_PER_STATION)
-    ).all()
-    latest = db.execute(
+    ).subquery()
+    healthy_rows = db.execute(select(healthy).where(
+        healthy.c.rank <= PELICAN_MAX_KEEP_PER_STATION,
+    ).order_by(healthy.c.station_id, healthy.c.rank)).all()
+    latest_query = (
         select(
+            RelayPelicanResult.station_id,
             RelayPelicanResult.status,
             RelayPelicanResult.error_code,
             RelayPelicanResult.checked_at,
+            rank,
         )
-        .where(
-            RelayPelicanResult.station_id == station.id,
-            RelayPelicanResult.revision == station.monitor_revision,
-        )
-        .order_by(RelayPelicanResult.checked_at.desc(), RelayPelicanResult.id.desc())
-        .limit(1)
-    ).one_or_none()
-    artworks = [
-        RelayPelicanArtworkSummary(
+        .where(scope)
+    ).subquery()
+    latest_by_station = {row.station_id: row for row in db.execute(
+        select(latest_query).where(latest_query.c.rank == 1),
+    )}
+    by_id = {station.id: station for station in stations}
+    artworks: dict[int, list[RelayPelicanArtworkSummary]] = {station.id: [] for station in stations}
+    for row in healthy_rows:
+        artworks[row.station_id].append(RelayPelicanArtworkSummary(
             id=row.id,
             checked_at=_utc(row.checked_at),
             latency_ms=row.latency_ms,
             first_token_ms=row.first_token_ms,
-            probe_model=row.probe_model or station.probe_model,
-        )
-        for row in healthy_rows
-    ]
-    return {
-        "pelican_artworks": artworks,
-        "pelican_latest_status": latest.status if latest else None,
-        "pelican_latest_error": latest.error_code if latest else None,
-        "pelican_latest_at": _utc(latest.checked_at) if latest else None,
-        "pelican_sample_count": len(artworks),
-    }
+            probe_model=row.probe_model or by_id[row.station_id].probe_model,
+        ))
+    summaries = {}
+    for station in stations:
+        latest = latest_by_station.get(station.id)
+        summaries[station.id] = {
+            "pelican_artworks": artworks[station.id],
+            "pelican_latest_status": latest.status if latest else None,
+            "pelican_latest_error": latest.error_code if latest else None,
+            "pelican_latest_at": _utc(latest.checked_at) if latest else None,
+            "pelican_sample_count": len(artworks[station.id]),
+        }
+    return summaries
 
 
 def get_visible_pelican_artwork(db: Session, station: RelayStation, artwork_id: int) -> RelayPelicanResult | None:

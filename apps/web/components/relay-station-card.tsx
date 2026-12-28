@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { ArrowSquareOut, CaretDown } from "@phosphor-icons/react/ssr";
 import { AdLink } from "@/components/ad-link";
 import { RelayHealthPanel, RelayHealthStatus, RelayProbeIdentity } from "@/components/relay-health";
-import { RelayHistoryPanel } from "@/components/relay-history";
 import { RelayPelicanGallery } from "@/components/relay-pelican-gallery";
 import { RelayStationIcon } from "@/components/relay-station-icon";
 import { RelayModelCatalog } from "@/components/relay-model-catalog";
 import { exactTime, relativeTime } from "@/lib/format";
 import { relayGroups } from "@/lib/relay-groups";
 import type { RelayStationPublic } from "@/lib/types";
+
+const RelayHistoryPanel = dynamic(() => import("@/components/relay-history").then(module => module.RelayHistoryPanel));
+const RelayModelDetails = dynamic(() => import("@/components/relay-model-details").then(module => module.RelayModelDetails));
 
 export function RelayStationCard({ station, view = "card", initialNow, sponsorLogo }: {
   station: RelayStationPublic;
@@ -76,7 +79,7 @@ export function RelayStationCard({ station, view = "card", initialNow, sponsorLo
             {isLlmport ? <p className="relay-brand-note"><span title={station.tagline || undefined}>{station.tagline || "Codex / Cursor"}</span>{promo ? <> · 优惠码 <strong>{promo}</strong></> : " · OpenAI 兼容接口"}</p> : null}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <RelayProbeIdentity health={station.health} />
-              {station.model_catalog?.synced_at ? <span className="text-xs text-[color:var(--muted)]">{station.model_catalog.models.length}{station.model_catalog.truncated ? "+" : ""} 个模型</span> : null}
+              {station.model_catalog?.synced_at ? <span className="text-xs text-[color:var(--muted)]">{station.model_count ?? station.model_catalog.models.length}{station.model_catalog.truncated ? "+" : ""} 个模型</span> : null}
             </div>
           </div>
         </header>
@@ -118,7 +121,9 @@ export function RelayStationCard({ station, view = "card", initialNow, sponsorLo
             <p>分组倍率为站内计费系数，最终费用以官网为准。{group.source === "公开价格接口" || group.source === "模型广场" ? "公开分组不代表当前密钥均可使用。" : ""}探活数据来自已配置密钥，切换分组仅查看资料。</p>
             {group.source !== "站方填写" && automatic?.synced_at ? <p>分组同步于 <time dateTime={automatic.synced_at} title={exactTime(automatic.synced_at)}>{relativeTime(automatic.synced_at, now)}</time></p> : null}
           </div> : null}
-          {detailsOpened ? <RelayModelCatalog key={group?.id || "all"} catalog={station.model_catalog} group={group} now={now} /> : null}
+          {detailsOpened && (station.models_deferred
+            ? <RelayModelDetails key={`${station.id}:${station.updated_at}:${station.model_catalog?.checked_at}`} stationId={station.id} group={group} now={now} />
+            : <RelayModelCatalog key={group?.id || "all"} catalog={station.model_catalog} group={group} now={now} />)}
           {station.tagline ? <p className="relay-card-desc">{station.tagline}</p> : null}
           {station.tags.length > 0 ? <p className="relay-card-desc">特性：{station.tags.join("、")}</p> : null}
           {station.description ? <p className="relay-card-desc">{station.description}</p> : null}

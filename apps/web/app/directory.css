@@ -227,7 +227,6 @@ html[data-brand="pricememo"][data-theme="dark"] {
 .directory-header nav a[aria-current="page"] svg, .directory-header .directory-submit[aria-current="page"] svg { color: inherit; }
 .directory-submit { margin-top: 12px; }
 .directory-header .directory-main-links > a { min-height: 48px; font-weight: 650; }
-.directory-header a.directory-service-link > svg { color: var(--brand); }
 .directory-more { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .directory-more-trigger { width: 100%; text-align: left; }
 .directory-more-trigger[data-active="true"] { color: var(--ink); background: var(--hover); font-weight: 650; }
@@ -411,6 +410,11 @@ html[data-brand="pricememo"][data-theme="dark"] {
 }
 .directory-sponsor.sponsor-group:not([data-count="1"]):not([data-count="2"]) > :first-child .sponsor-compact {
   align-content: center;
+}
+@media (min-width: 961px) {
+  .directory-sponsor.sponsor-group.catalog-sponsors-all[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .directory-sponsor.sponsor-group.catalog-sponsors-all[data-count="3"] > :first-child { grid-column: auto; }
+  .directory-sponsor.sponsor-group.catalog-sponsors-all[data-count="3"] > :first-child .sponsor-compact { align-content: start; }
 }
 .directory-sponsor .sponsor-compact:hover { box-shadow: 0 4px 14px rgba(15, 23, 42, 0.09); }
 [data-theme="dark"] .directory-sponsor .sponsor-compact:hover { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32); }

@@ -48,6 +48,7 @@ from ..schemas import (
     QuoteActivityResponse,
     PromoClickResponse,
     RelayHistoryOut,
+    RelayModelCatalog,
     RelayPelicanArtworkOut,
     RelayStationListOut,
     CatalogResponse,
@@ -1828,11 +1829,23 @@ def record_ad_click(slot_id: int, request: Request, db: Session = Depends(get_db
 
 
 @router.get("/relays", response_model=RelayStationListOut)
-def public_relay_stations(db: Session = Depends(get_db)) -> RelayStationListOut:
+def public_relay_stations(db: Session = Depends(get_db), summary: bool = False) -> RelayStationListOut:
     if not setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True):
         return RelayStationListOut(items=[], total=0, enabled=False)
-    items = list_enabled_relay_stations(db)
+    items = list_enabled_relay_stations(db, summary=summary)
     return RelayStationListOut(items=items, total=len(items), enabled=True)
+
+
+@router.get("/relays/{station_id}/models", response_model=RelayModelCatalog)
+def public_relay_models(station_id: int, response: Response, db: Session = Depends(get_db)) -> RelayModelCatalog:
+    if not 0 < station_id <= 2**63 - 1:
+        raise HTTPException(status_code=404, detail="relay station not found")
+    station = db.get(RelayStation, station_id)
+    if (station is None or not station.is_enabled or station.review_status != "approved"
+            or not setting_enabled(db, RELAY_HUB_ENABLED_KEY, default=True)):
+        raise HTTPException(status_code=404, detail="relay station not found")
+    response.headers["Cache-Control"] = "no-store"
+    return RelayModelCatalog.model_validate(station.model_catalog or {})
 
 
 @router.get("/relays/{station_id}/history", response_model=RelayHistoryOut)

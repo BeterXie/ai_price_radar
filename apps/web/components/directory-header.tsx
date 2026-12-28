@@ -96,7 +96,7 @@ function DirectoryHeaderContent({ logo, account, relayHubEnabled, advertiseEnabl
   const inMore = [...contentLinks, watchlist, ...alertLinks, ...utilityLinks].some(({ href }) => isCurrent(href));
   useEffect(() => { setMoreOpen(inMore); }, [inMore, pathname, queryString]);
   function navLink({ href, label, icon: Icon }: typeof mainLinks[number]) {
-    return <Link key={href} href={href} prefetch={false} className={href === RELAYS_PATH ? "directory-service-link" : undefined} onClick={() => {
+    return <Link key={href} href={href} prefetch={href === RELAYS_PATH ? null : false} onClick={() => {
       closeMenu();
       if (href === RELAYS_PATH) void trackButtonClick("导航入口", isHome ? "home-relays" : "directory-relays", {
         destination: href, label, placement: isHome ? "home_navigation" : "directory_navigation",
