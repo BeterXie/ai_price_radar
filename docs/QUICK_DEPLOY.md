@@ -2,7 +2,7 @@
 
 v3.9.184 将主站桌面侧栏、首页顶部与手机底栏收拢为报价目录 / AI 服务 / 更多，保留全部次级入口，桌面点击 Logo 回首页。新增第四张纯图片 AI 服务轮播；DStar 赞助卡采用新版官网的深空视觉与单独设计的双色平面 Logo。自动更新弹窗接入后台内容、按钮和开关配置，旧消息默认关闭，内容版本更新后重新提示。配置复用 `system_settings`，无数据库迁移、采集或检测变更。保留四份 Compose、原有调度与 `COLLECTOR_RELEASE=3.9.175`，重建 API、Web、importer，按文章手册重建历史文章缓存；本版不要求完整多来源刷新。
 
-v3.9.184 切换后，先备份后台 `home-banners`、DStar 的 `ads` 配置和 `feature-notice`。将 `scripts/configure_ai_services_banner.py`、`config/homepage-ai-services-banner.json`、`scripts/configure_dstar_sponsors.py`、`config/dstar-sponsor-refresh.json` 复制进 API 容器。两脚本均先预览后带 `--apply`：前者只追加第四张站内推荐，不改旧轮播、排序和总开关；后者只更新 DStar 各赞助位的标题、说明、Logo 和按钮文案，不改推广链接、广告位次、排期或开关。图像随 Web 发布。确认原三张仍按视频 / SglblAPI / 资讯排列，第四张 `/relays` 跳转有效，DStar 推广参数保留，后台「自动弹窗消息」可编辑且旧消息关闭。回滚前停用第四张并从配置备份恢复 DStar 文案和图标；保留新的消息配置记录，不回滚数据库。
+v3.9.184 切换后，先备份后台 `home-banners`、DStar 的 `ads` 配置和 `feature-notice`。将 `scripts/configure_ai_services_banner.py`、`config/homepage-ai-services-banner.json`、`scripts/configure_dstar_sponsors.py`、`config/dstar-sponsor-refresh.json` 复制进 API 容器。两脚本均先预览后带 `--apply`：前者只追加第四张站内推荐，不改旧轮播、排序和总开关；后者仅更新 DStar 各赞助位的 Logo，保留每个广告位原有的标题、说明、按钮文案、推广链接、位次、排期和开关，拒绝夹带话术变更。图像随 Web 发布。确认原三张仍按视频 / SglblAPI / 资讯排列，第四张 `/relays` 跳转有效，DStar 原话术和推广参数保留，后台「自动弹窗消息」可编辑且旧消息关闭。回滚前停用第四张并从配置备份恢复 DStar 图标；保留新的消息配置记录，不回滚数据库。
 
 v3.9.183 保留管理员核对过的 16688 官方域名：同一数字店铺身份或现有别名链接不会被后续采集改回另一官方域名，公开商品地址随店铺官方域名输出。采集记录与身份验证仍按原规范化规则，价格库存继续更新；不同数字店铺、外站及带查询串的覆盖仍拒绝保留。无数据库迁移，保留四份 Compose、采集 pin 与原调度，重建 API、Web、importer 并重建文章缓存。涉及 pipeline，按本手册完成一次完整多来源发布。针对收录单 #1035 的后台修正须先保存相关记录，只改对应两家店的展示名、16688 地址与两条已抓到的验证服务分类；不恢复已人工屏蔽的引流商品，不改报价与观测时间。验证后续发布保留人工分类、店名和官方链接。
 

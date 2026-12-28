@@ -1,4 +1,4 @@
-"""Refresh DStar's copy using existing placement IDs and affiliate links. Dry run by default."""
+"""Refresh DStar's logo while preserving each placement's existing copy. Dry run by default."""
 import argparse
 import json
 import os
@@ -11,8 +11,8 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "dstar-sponsor
 
 def configure(patch, apply=False, opener=urlopen, api_url="http://127.0.0.1:8000"):
     key = os.environ.get("ADMIN_API_KEY", "")
-    if not key or set(patch) != {"title", "description", "image_url", "cta_text"}:
-        raise ValueError("Use existing admin credentials and the approved content-only patch")
+    if not key or set(patch) != {"image_url"}:
+        raise ValueError("Use existing admin credentials and an image-only patch; preserve the sponsor's copy")
 
     def call(path, payload=None):
         request = Request(api_url.rstrip("/") + "/api/v1/admin/" + path,
@@ -32,7 +32,7 @@ def configure(patch, apply=False, opener=urlopen, api_url="http://127.0.0.1:8000
                 continue
             saved = call(f"ads/{row['id']}", patch)
             if (any(saved[k] != v for k, v in patch.items())
-                    or any(saved[k] != row[k] for k in ("placement", "link_url", "is_enabled", "sort_order", "starts_at", "ends_at"))):
+                    or any(saved[k] != row[k] for k in ("title", "description", "cta_text", "placement", "link_url", "is_enabled", "sort_order", "starts_at", "ends_at"))):
                 raise RuntimeError("DStar campaign verification failed")
     return plan
 
