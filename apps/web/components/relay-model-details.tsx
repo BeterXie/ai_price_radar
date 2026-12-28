@@ -7,7 +7,7 @@ import type { RelayGroup, RelayModelCatalog as Catalog } from "@/lib/types";
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; catalog: Catalog };
 
 /** Mounted only when a directory card is opened. The list never sends model bodies. */
-export function RelayModelDetails({ stationId, group, now }: { stationId: number; group?: RelayGroup | null; now: number }) {
+export function RelayModelDetails({ stationId, group, now, automaticGroup = false }: { stationId: number; group?: RelayGroup | null; now: number; automaticGroup?: boolean }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -28,5 +28,6 @@ export function RelayModelDetails({ stationId, group, now }: { stationId: number
 
   if (state.status === "loading") return <p className="mt-3 text-xs text-[color:var(--muted)]" role="status">正在加载模型…</p>;
   if (state.status === "error") return <p className="mt-3 text-xs" role="status">模型加载失败 <button type="button" className="underline underline-offset-4" onClick={() => setAttempt(value => value + 1)}>重试</button></p>;
-  return <RelayModelCatalog key={group?.id || "all"} catalog={state.catalog} group={group} now={now} />;
+  const completeGroup = automaticGroup ? state.catalog.group_catalog.groups.find(item => item.id === group?.id) : group;
+  return <RelayModelCatalog key={group?.id || "all"} catalog={state.catalog} group={completeGroup ?? group} now={now} />;
 }

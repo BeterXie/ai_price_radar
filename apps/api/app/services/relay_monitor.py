@@ -346,6 +346,8 @@ def probe_relay(db: Session, station: RelayStation | ProbeTarget, *, client=None
     )
     db.add(result)
     db.commit()
+    from .relay_snapshot import request_relay_snapshot
+    request_relay_snapshot()
     return result
 
 

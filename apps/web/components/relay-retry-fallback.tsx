@@ -17,11 +17,11 @@ export function RelayRetryFallback({ advertiseEnabled }: { advertiseEnabled: boo
     let active = true;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch(`${apiBase}${promoApiPath("/relays")}`, { cache: "no-store", signal: controller.signal })
+    fetch(IS_PRIMARY_SITE ? "/relays/version" : `${apiBase}${promoApiPath("/relays")}`, { cache: "no-store", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error("relay retry"))))
       .then((data) => {
         if (!active) return;
-        if (data && Array.isArray(data.items) && data.items.length > 0) {
+        if (data && (IS_PRIMARY_SITE ? typeof data.revision === "string" : Array.isArray(data.items) && data.items.length > 0)) {
           refreshTriggeredRef.current = true;
           startRefresh(() => router.refresh());
         } else {

@@ -488,6 +488,15 @@ export type RelayStationListOut = {
   enabled: boolean;
 };
 
+export type RelayPageSnapshot = {
+  schema_version: "pricememo.relays.v1";
+  revision: string;
+  generated_at: string;
+  relays: RelayStationListOut;
+  sponsors: AdSlotListOut;
+  advertise_enabled: boolean;
+};
+
 export type RelayStationAdmin = RelayStationPublic & {
   base_url: string;
   has_api_key: boolean;

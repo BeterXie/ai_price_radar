@@ -122,7 +122,7 @@ export function RelayStationCard({ station, view = "card", initialNow, sponsorLo
             {group.source !== "站方填写" && automatic?.synced_at ? <p>分组同步于 <time dateTime={automatic.synced_at} title={exactTime(automatic.synced_at)}>{relativeTime(automatic.synced_at, now)}</time></p> : null}
           </div> : null}
           {detailsOpened && (station.models_deferred
-            ? <RelayModelDetails key={`${station.id}:${station.updated_at}:${station.model_catalog?.checked_at}`} stationId={station.id} group={group} now={now} />
+            ? <RelayModelDetails key={`${station.id}:${station.updated_at}:${station.model_catalog?.checked_at}`} stationId={station.id} group={group} now={now} automaticGroup={!station.groups.some(item => item.id === group?.id)} />
             : <RelayModelCatalog key={group?.id || "all"} catalog={station.model_catalog} group={group} now={now} />)}
           {station.tagline ? <p className="relay-card-desc">{station.tagline}</p> : null}
           {station.tags.length > 0 ? <p className="relay-card-desc">特性：{station.tags.join("、")}</p> : null}

@@ -13,10 +13,12 @@ services:
     environment:
       # Shared read-only export directory served by the /data/* feed endpoints.
       PUBLIC_DATA_DIR: /app/public-data
+      RELAY_SNAPSHOT_DIR: /app/relay-snapshots
       INDEXNOW_KEY: ${INDEXNOW_KEY:-}
     volumes:
       - ./extensions:/app/extensions:ro
       - ./apps/web/public/data:/app/public-data:ro
+      - ./data/relay-snapshots:/app/relay-snapshots
     networks:
       default:
       detector_control:
@@ -52,6 +54,7 @@ services:
       # into the standalone bundle produced by the deploy script.
       INTERNAL_API_BASE_URL: ${INTERNAL_API_BASE_URL:-http://api:8000}
       CONTENT_REVALIDATE_KEY: ${CONTENT_REVALIDATE_KEY:-}
+      RELAY_SNAPSHOT_DIR: /app/relay-snapshots
       INDEXNOW_KEY: ${INDEXNOW_KEY:-}
       BING_SITE_VERIFICATION: ${BING_SITE_VERIFICATION:-}
       BAIDU_SITE_VERIFICATION: ${BAIDU_SITE_VERIFICATION:-}
@@ -61,6 +64,7 @@ services:
       # Serve the live public snapshot feed exported by the importer instead of
       # the copy baked into the image at build time.
       - ./apps/web/public/data:/app/public/data:ro
+      - ./data/relay-snapshots:/app/relay-snapshots:ro
     networks:
       default:
       pricememo_frontend:
