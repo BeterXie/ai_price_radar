@@ -156,6 +156,10 @@ def query_popularity(db: Session, normalized_query: str, *, now: datetime | None
     """Weighted clicks per (product_id, fingerprint) for one normalized query."""
     if not normalized_query:
         return {}
+    from ..core.config import get_settings
+    if get_settings().catalog_snapshot_dir:
+        from .catalog_snapshot import read_query_popularity
+        return read_query_popularity(normalized_query)
     return _cache.get(db, now=now).get(normalized_query, {})
 
 

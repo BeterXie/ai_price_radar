@@ -107,6 +107,8 @@ export type ProductDetail = ProductCard & {
 
 export type ProductHistory = {
   trend: PriceTrendPoint[];
+  generated_at?: string | null;
+  snapshot_id?: number | null;
 };
 
 export type DeliveryPriceSummary = {

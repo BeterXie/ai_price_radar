@@ -77,8 +77,11 @@ def _cache_key(db: Session, token: str, snapshot: CatalogSnapshot | None, disabl
     )
 
 
-def get_shop_trust_signals(db: Session, shop: Shop, *, snapshot: CatalogSnapshot | None) -> ShopTrustSignals:
+def get_shop_trust_signals(db: Session, shop: Shop, *, snapshot: CatalogSnapshot | None) -> ShopTrustSignals | None:
     """Return cached signals for an already resolved public shop."""
+    if get_settings().catalog_snapshot_dir:
+        from .catalog_snapshot import read_shop_signals
+        return read_shop_signals(shop.token)
     disabled = get_disabled_source_platforms()
     key = _cache_key(db, shop.token, snapshot, disabled)
     cached, generation = _shop_signals_cache.get(key, ttl_seconds=_cache_ttl(), db=db)
@@ -101,6 +104,15 @@ def get_shop_trust_signals(db: Session, shop: Shop, *, snapshot: CatalogSnapshot
 
 def get_shop_trust_signals_for_token(db: Session, token: str) -> ShopTrustSignals | None:
     """Resolve a public shop by token and return its cached signals."""
+    if get_settings().catalog_snapshot_dir:
+        from .catalog_snapshot import read_shop_signals
+        conditions = [Shop.token == token, Shop.is_visible.is_(True)]
+        disabled = get_disabled_source_platforms()
+        if disabled:
+            conditions.append(Shop.platform.notin_(disabled))
+        if db.scalar(select(Shop.id).where(*conditions)) is None:
+            return None
+        return read_shop_signals(token)
     snapshot = get_current_snapshot(db)
     disabled = get_disabled_source_platforms()
     key = _cache_key(db, token, snapshot, disabled)
@@ -315,6 +327,7 @@ def compute_shop_trust_signals(
     *,
     snapshot: CatalogSnapshot | None,
     now: datetime | None = None,
+    market_medians: dict[tuple, Decimal] | None = None,
 ) -> ShopTrustSignals:
     moment = now or datetime.now(timezone.utc)
     lifetime_start = moment - timedelta(days=LIFETIME_WINDOW_DAYS)
@@ -383,7 +396,9 @@ def compute_shop_trust_signals(
         row for row in current
         if row.is_comparable and _available(row, stock_cutoff) and row.price is not None and row.price > 0
     ]
-    medians = _market_medians(db, snapshot, {int(row.product_id) for row in comparable})
+    medians = market_medians if market_medians is not None else _market_medians(
+        db, snapshot, {int(row.product_id) for row in comparable},
+    )
     flagged = sum(
         1 for row in comparable
         if low_price_warning(

@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 from sqlalchemy import and_, func, inspect, or_, select, update
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, load_only
 
 from ..models import (
     CatalogSnapshot,
@@ -335,7 +335,9 @@ def apply_offer_probe_result(
     db.commit()
     if offer_updated:
         from .catalog import clear_public_read_caches
-        clear_public_read_caches()
+        # Probes can arrive every few seconds. Daily trends retain their
+        # published-snapshot/TTL cadence; admin visibility edits still clear them.
+        clear_public_read_caches(clear_history=False)
     return {"ok": True, "probe_id": probe_id, "offer_id": probe.offer_id, "status": final_status, "offer_updated": offer_updated}
 
 
@@ -373,44 +375,46 @@ def enqueue_hot_16688_probes(
     click_2h_cutoff = now - timedelta(hours=2)
     click_24h_cutoff = now - timedelta(hours=24)
 
-    clicks_24h: dict[int, int] = {
-        int(offer_id): int(cnt or 0)
-        for offer_id, cnt in db.execute(
-            select(OfferClick.offer_id, func.count(OfferClick.id))
-            .where(OfferClick.offer_id.is_not(None), OfferClick.created_at >= click_24h_cutoff)
-            .group_by(OfferClick.offer_id)
-        ).all()
-        if offer_id is not None
-    }
-    clicks_2h: dict[int, int] = {
-        int(offer_id): int(cnt or 0)
-        for offer_id, cnt in db.execute(
-            select(OfferClick.offer_id, func.count(OfferClick.id))
-            .where(OfferClick.offer_id.is_not(None), OfferClick.created_at >= click_2h_cutoff)
-            .group_by(OfferClick.offer_id)
-        ).all()
-        if offer_id is not None
-    }
+    click_rows = db.execute(
+        select(OfferClick.offer_id, func.count(OfferClick.id),
+               func.count(OfferClick.id).filter(OfferClick.created_at >= click_2h_cutoff))
+        .where(OfferClick.offer_id.is_not(None), OfferClick.created_at >= click_24h_cutoff)
+        .group_by(OfferClick.offer_id)
+    ).all()
+    clicks_24h = {int(offer_id): int(day_count) for offer_id, day_count, _ in click_rows}
+    clicks_2h = {int(offer_id): int(hot_count) for offer_id, _, hot_count in click_rows}
+
+    eligible = (
+        select(Offer.id, Offer.observed_at)
+        .join(Shop, Offer.shop_id == Shop.id)
+        .join(Product, Offer.product_id == Product.id)
+        .where(
+            Offer.snapshot_id == snapshot_id, Offer.active.is_(True), Offer.approved.is_(True),
+            Shop.is_visible.is_(True), Shop.platform == "16688",
+            or_(Shop.status.is_(None), Shop.status != "closed"),
+            or_(Offer.stock_status.is_(None), Offer.stock_status != "unavailable"),
+            Product.is_visible.is_(True), Offer.observed_at < hot_stale_cutoff,
+        ).cte("hot_eligible").prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    # Materialize the eligible ID/time pairs before sorting. Otherwise LIMIT
+    # encourages PostgreSQL to walk the entire oldest-observation index and
+    # repeatedly visit unrelated snapshot/platform rows to find 1,500 hits.
+    candidates = (
+        select(eligible.c.id).order_by(eligible.c.observed_at.asc()).limit(1500)
+        .cte("hot_candidates")
+    )
 
     rows = list(
         db.scalars(
             select(Offer)
-            .join(Shop, Offer.shop_id == Shop.id)
-            .join(Product, Offer.product_id == Product.id)
-            .options(joinedload(Offer.raw_product), joinedload(Offer.shop))
-            .where(
-                Offer.snapshot_id == snapshot_id,
-                Offer.active.is_(True),
-                Offer.approved.is_(True),
-                Shop.is_visible.is_(True),
-                Shop.platform == "16688",
-                or_(Shop.status.is_(None), Shop.status != "closed"),
-                or_(Offer.stock_status.is_(None), Offer.stock_status != "unavailable"),
-                Product.is_visible.is_(True),
-                Offer.observed_at < hot_stale_cutoff,
+            .join(candidates, candidates.c.id == Offer.id)
+            .options(
+                load_only(Offer.id, Offer.raw_product_id, Offer.product_id, Offer.shop_id, Offer.price,
+                          Offer.stock_count, Offer.stock_status, Offer.observed_at, Offer.click_count, Offer.source_url),
+                joinedload(Offer.raw_product).load_only(RawProduct.source_product_key, RawProduct.source_url),
+                joinedload(Offer.shop).load_only(Shop.platform, Shop.token),
             )
             .order_by(Offer.observed_at.asc())
-            .limit(1500)
         )
     )
 

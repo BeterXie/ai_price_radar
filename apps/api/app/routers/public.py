@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 from fastapi.routing import APIRoute
+from fastapi.responses import JSONResponse
 from sqlalchemy import JSON, Text, and_, case, cast, false, func, literal, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
@@ -649,13 +650,17 @@ def product_detail(
 def product_history(
     slug: str,
     source_platform: str = Query(default="", max_length=50),
-    db: Session = Depends(_catalog_db),
+    db: Session = Depends(get_db),
 ) -> ProductHistoryResponse:
-    result = get_product_history(
-        db,
-        slug,
-        source_platform=_offer_filters(source_platform=source_platform).source_platform,
-    )
+    from ..services.catalog_snapshot import SnapshotPending
+    if not get_settings().catalog_snapshot_dir:
+        begin_catalog_read(db)
+    try:
+        result = get_product_history(
+            db, slug, source_platform=_offer_filters(source_platform=source_platform).source_platform,
+        )
+    except SnapshotPending:
+        return JSONResponse(status_code=202, content={"status": "pending"}, headers={"Retry-After": "5", "Cache-Control": "no-store"})
     if result is None:
         raise HTTPException(status_code=404, detail="product not found")
     return result

@@ -221,6 +221,8 @@ class ProductDetail(ProductCard):
 
 class ProductHistoryResponse(BaseModel):
     trend: list[PriceTrendPoint] = Field(default_factory=list)
+    generated_at: datetime | None = None
+    snapshot_id: int | None = None
 
 
 class OfferPageResponse(BaseModel):

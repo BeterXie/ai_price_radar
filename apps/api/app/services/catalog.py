@@ -12,8 +12,8 @@ import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import JSON, Float, Numeric, Row, Text, and_, any_, case, cast, false, func, literal, not_, or_, select
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy import JSON, Float, Numeric, Row, Text, and_, any_, case, cast, false, func, literal, not_, or_, select, true
+from sqlalchemy.dialects.postgresql import aggregate_order_by, array
 from sqlalchemy.orm import Session, contains_eager, defer, selectinload
 
 from ..core.config import get_settings
@@ -296,6 +296,7 @@ _offer_activity_cache = _BoundedTTLCache(maxsize=512)
 # Shop signals are independent of offer pagination and clicks, so they are kept
 # apart from _shop_detail_cache (which every recorded click clears).
 _shop_signals_cache = _BoundedTTLCache(maxsize=512)
+_trend_cache = _BoundedTTLCache(maxsize=256)
 # Completed-week reports and their week-end price windows are effectively
 # immutable, so they use a long TTL instead of the short public read TTL.
 _weekly_report_cache = _BoundedTTLCache(maxsize=128)
@@ -320,7 +321,7 @@ def clear_click_read_caches() -> None:
     _offer_activity_cache.clear()
 
 
-def clear_public_read_caches() -> None:
+def clear_public_read_caches(*, clear_history: bool = True) -> None:
     """Drop all bounded public read caches (tests, admin mutations, snapshot updates)."""
     _meta_cache.clear()
     _product_card_pages.clear()
@@ -329,6 +330,10 @@ def clear_public_read_caches() -> None:
     _market_prices.clear()
     _product_detail_cache.clear()
     _shop_signals_cache.clear()
+    if clear_history:
+        _trend_cache.clear()
+        from .catalog_snapshot import request_catalog_snapshot
+        request_catalog_snapshot()
     _weekly_report_cache.clear()
     clear_click_read_caches()
 
@@ -384,7 +389,7 @@ def begin_catalog_read(db: Session) -> None:
     generations = {cache: cache.generation() for cache in (
         _meta_cache, _product_card_pages, _catalog_groups_cache,
         _product_detail_cache, _shop_detail_cache, _offer_activity_cache,
-        _group_rankings, _market_prices, _shop_signals_cache,
+        _group_rankings, _market_prices, _shop_signals_cache, _trend_cache,
     )}
     if db.get_bind().dialect.name == "postgresql":
         db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
@@ -724,13 +729,22 @@ _TIER_WEIGHT = 64  # > max sum of per-term tiers (8 terms * 4)
 _AUXILIARY_DEMOTION = 1000
 
 
-def _title_hit_condition(variant: str):
+def _title_hit_condition(variant: str, *, postgres: bool = False):
     """Raw title contains ``variant`` outside negated/upsell contexts such as 不含X or 可升级X."""
-    text = func.lower(RawProduct.original_name)
+    original = func.lower(RawProduct.original_name)
+    text = original
     for prefix in _TITLE_NEGATION_PREFIXES:
         for joiner in ("", " "):
             text = func.replace(text, prefix + joiner + variant, " ")
-    return text.like(_literal_pattern(variant), escape="\\")
+    pattern = _literal_pattern(variant)
+    checked = text.like(pattern, escape="\\")
+    if postgres:
+        # Most titles have no negated mentions. Preserve the exact ordered
+        # replacement semantics for the exceptions, without running twenty
+        # replacements per alias on every candidate (and again for ranking).
+        has_prefix = RawProduct.original_name.op("~")("|".join(_TITLE_NEGATION_PREFIXES))
+        checked = case((has_prefix, checked), else_=true())
+    return case((original.like(pattern, escape="\\"), checked), else_=false())
 
 
 @dataclass(frozen=True)
@@ -763,7 +777,8 @@ def _search_term_conditions(term: str, variants: tuple[str, ...], *, db: Session
         return compare(_literal_pattern(variant), escape="\\")
 
     raw_title = or_(*(contains(RawProduct.original_name, variant) for variant in variants))
-    title_hit = or_(*(_title_hit_condition(variant) for variant in variants))
+    postgres = db is not None and db.get_bind().dialect.name == "postgresql"
+    title_hit = or_(*(_title_hit_condition(variant, postgres=postgres) for variant in variants))
     description = or_(*(
         contains(RawProduct.description_text, variant)
         for variant in variants
@@ -819,8 +834,12 @@ def _search_term_conditions(term: str, variants: tuple[str, ...], *, db: Session
     if other_hits:
         whens.append((or_(*other_hits), 3))
     filters = [clause for clause in (name_hit, *other_hits) if clause is not None]
+    # An OR join filter can evaluate long merchant descriptions before the
+    # cheap product/title matches. CASE makes that short circuit explicit.
+    filter_whens = [(or_(*filters), true())] if filters else []
+    filter_whens.append((raw_title, true()))
     return _TermMatch(
-        filter=or_(*filters, raw_title, description),
+        filter=case(*filter_whens, else_=description) if filters else or_(raw_title, description),
         tier=case(*whens, else_=4),
         product_ids=name_ids | brand_ids,
     )
@@ -1342,45 +1361,6 @@ def _data_quality(
     return score, label
 
 
-class _TrendCache:
-    """Thread-safe TTL + LRU cache for per-product price trend aggregation."""
-
-    def __init__(self, *, maxsize: int = 256) -> None:
-        self._maxsize = maxsize
-        self._entries: OrderedDict[tuple, tuple[float, list[PriceTrendPoint]]] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def get(self, key: tuple, *, ttl_seconds: float) -> list[PriceTrendPoint] | None:
-        if ttl_seconds <= 0:
-            return None
-        moment = time.monotonic()
-        with self._lock:
-            entry = self._entries.get(key)
-            if entry is None:
-                return None
-            stored_at, value = entry
-            if moment - stored_at > ttl_seconds:
-                del self._entries[key]
-                return None
-            self._entries.move_to_end(key)
-            return value
-
-    def put(self, key: tuple, value: list[PriceTrendPoint]) -> None:
-        moment = time.monotonic()
-        with self._lock:
-            self._entries[key] = (moment, value)
-            self._entries.move_to_end(key)
-            while len(self._entries) > self._maxsize:
-                self._entries.popitem(last=False)
-
-    def clear(self) -> None:
-        with self._lock:
-            self._entries.clear()
-
-
-_trend_cache = _TrendCache()
-
-
 def clear_price_trend_cache() -> None:
     """Reset the in-process price trend cache (tests and admin tooling)."""
     _trend_cache.clear()
@@ -1422,14 +1402,13 @@ def _weighted_median(pairs: list[tuple[Decimal, int]]) -> Decimal | None:
     return (value_at(total // 2 - 1) + value_at(total // 2)) / Decimal(2)
 
 
-def _public_history_conditions(*, currency: str = PRICE_CURRENCY, source_platform: str = "") -> list[Any]:
-    """Public visibility rules for offer_history reads (requires Offer, Shop and CatalogSnapshot joins)."""
+def _public_history_offer_conditions(*, source_platform: str = "") -> list[Any]:
+    """Visibility of the offers contributing to public history."""
     conditions: list[Any] = [
         Offer.approved.is_(True),
         _not_hidden(),
         Shop.is_visible.is_(True),
         CatalogSnapshot.published_at.is_not(None),
-        OfferHistory.currency == currency,
     ]
     if source_platform:
         conditions.append(source_platform_condition(Shop.platform, Shop.source_url, source_platform))
@@ -1437,6 +1416,10 @@ def _public_history_conditions(*, currency: str = PRICE_CURRENCY, source_platfor
     if disabled_platforms:
         conditions.append(Shop.platform.notin_(disabled_platforms))
     return conditions
+
+
+def _public_history_conditions(*, currency: str = PRICE_CURRENCY, source_platform: str = "") -> list[Any]:
+    return [*_public_history_offer_conditions(source_platform=source_platform), OfferHistory.currency == currency]
 
 
 def _comparable_price_histogram(
@@ -1503,56 +1486,87 @@ def _price_trend(
     source_platform: str = "",
     day_limit: int = 90,
 ) -> list[PriceTrendPoint]:
-    """Daily price trend computed with database-side aggregation.
-
-    offer_history grows without bound, so materializing one ORM object pair
-    per record (the previous implementation) exhausted the API container's
-    memory on busy days. The trend now collapses to one count row per day and
-    one row per (day, delivery, price) group inside the database; the Python
-    side only reconstructs medians from that bounded histogram. Results are
-    cached per product and invalidated when the current snapshot changes.
-    """
+    """Read one product's indexed history once for counts and price histograms."""
     snapshot = get_current_snapshot(db)
     ttl_seconds = float(get_settings().price_trend_cache_ttl_seconds)
     cache_key = (
+        _engine_cache_key(db),
+        frozenset(get_disabled_source_platforms()),
         product_id,
         currency,
         source_platform,
         day_limit,
         snapshot.id if snapshot is not None else None,
+        datetime.now(timezone.utc).date(),
     )
-    cached = _trend_cache.get(cache_key, ttl_seconds=ttl_seconds)
+    cached, generation = _trend_cache.get(cache_key, ttl_seconds=ttl_seconds, db=db)
     if cached is not None:
         return cached
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=day_limit)
-    conditions = [
-        Offer.product_id == product_id,
-        OfferHistory.observed_at >= cutoff,
-        *_public_history_conditions(currency=currency, source_platform=source_platform),
-    ]
-
-    bucket = _day_bucket_column(db.get_bind().dialect.name)
-
-    count_rows = db.execute(
-        select(
-            bucket.label("bucket"),
-            func.count().label("observation_count"),
-            func.sum(case((OfferHistory.stock_status == "in_stock", 1), else_=0)).label("in_stock_count"),
-        )
-        .join(Offer, OfferHistory.offer_id == Offer.id)
+    eligible = (
+        select(Offer.id, Offer.is_comparable, Offer.delivery_type)
         .join(Shop, Offer.shop_id == Shop.id)
         .join(CatalogSnapshot, Offer.snapshot_id == CatalogSnapshot.id)
-        .where(*conditions)
-        .group_by(bucket)
-    ).all()
-
-    histogram = _comparable_price_histogram(db, bucket, conditions, key=_bucket_datetime)
-
-    counts = {
-        _bucket_datetime(row.bucket): (int(row.observation_count), int(row.in_stock_count or 0))
-        for row in count_rows
-    }
+        .where(Offer.product_id == product_id, *_public_history_offer_conditions(source_platform=source_platform))
+        .cte("trend_offers").prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    dialect = db.get_bind().dialect.name
+    history = select(
+        _day_bucket_column(dialect).label("bucket"),
+        OfferHistory.price, OfferHistory.stock_status,
+    ).where(
+        OfferHistory.offer_id == eligible.c.id,
+        OfferHistory.currency == currency,
+        OfferHistory.observed_at >= cutoff,
+    ).correlate(eligible)
+    if dialect == "postgresql":
+        # OFFSET 0 keeps the per-offer index-only range lookup from being
+        # flattened into a scan/join of the entire history table.
+        history = history.offset(0).lateral("trend_history")
+        source = eligible.join(history, true())
+        bucket = history.c.bucket
+        history_price, stock = history.c.price, history.c.stock_status
+    else:
+        source = eligible.join(OfferHistory, OfferHistory.offer_id == eligible.c.id)
+        bucket = _day_bucket_column(dialect)
+        history_price, stock = OfferHistory.price, OfferHistory.stock_status
+    in_stock = stock == "in_stock"
+    delivery = func.coalesce(func.nullif(eligible.c.delivery_type, ""), "unknown")
+    price = case((and_(eligible.c.is_comparable.is_(True), in_stock, history_price > 0), history_price))
+    stmt = select(
+        bucket.label("bucket"), func.sum(case((in_stock, 1), else_=0)).label("in_stock_count"), delivery.label("delivery"),
+        price.label("price"), func.count().label("observations"),
+    ).select_from(source).group_by(bucket, delivery, price)
+    if dialect != "postgresql":
+        stmt = stmt.where(OfferHistory.currency == currency, OfferHistory.observed_at >= cutoff)
+    counts: dict[datetime, list[int]] = defaultdict(lambda: [0, 0])
+    histogram: dict[datetime, dict[str, list[tuple[Decimal, int]]]] = defaultdict(lambda: defaultdict(list))
+    if dialect == "postgresql":
+        # A product can have many distinct historical prices. Pack the bounded
+        # histograms into one row per day/delivery, rather than constructing a
+        # Python/SQLAlchemy Row for each individual price.
+        grouped = stmt.subquery("trend_prices")
+        packed = select(
+            grouped.c.bucket, grouped.c.delivery,
+            func.sum(grouped.c.observations).label("observations"),
+            func.sum(grouped.c.in_stock_count).label("in_stock_count"),
+            func.array_agg(aggregate_order_by(grouped.c.price, grouped.c.price)).filter(grouped.c.price.is_not(None)).label("prices"),
+            func.array_agg(aggregate_order_by(grouped.c.observations, grouped.c.price)).filter(grouped.c.price.is_not(None)).label("weights"),
+        ).group_by(grouped.c.bucket, grouped.c.delivery)
+        for row in db.execute(packed):
+            day = _bucket_datetime(row.bucket)
+            counts[day][0] += int(row.observations)
+            counts[day][1] += int(row.in_stock_count or 0)
+            histogram[day][row.delivery].extend(zip(row.prices or [], row.weights or []))
+    else:
+        for row in db.execute(stmt):
+            day = _bucket_datetime(row.bucket)
+            count = int(row.observations)
+            counts[day][0] += count
+            counts[day][1] += int(row.in_stock_count or 0)
+            if row.price is not None:
+                histogram[day][row.delivery].append((row.price, count))
 
     result: list[PriceTrendPoint] = []
     for day in sorted(counts):
@@ -1567,7 +1581,7 @@ def _price_trend(
             observation_count=observation_count,
         ))
 
-    _trend_cache.put(cache_key, result)
+    _trend_cache.put(cache_key, result, expected_generation=generation)
     return result
 
 
@@ -2578,6 +2592,9 @@ def get_product_history(
     *,
     source_platform: str = "",
 ) -> ProductHistoryResponse | None:
+    if get_settings().catalog_snapshot_dir:
+        from .catalog_snapshot import read_product_history
+        return read_product_history(slug, source_platform)
     product = db.scalar(select(Product).where(Product.slug == canonical_product_slug(slug), Product.is_visible.is_(True)))
     if product is None:
         return None

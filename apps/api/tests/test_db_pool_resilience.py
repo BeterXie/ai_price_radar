@@ -284,12 +284,17 @@ def test_public_concurrency_guard_sheds_excess_load_while_keeping_health_instant
     asyncio.run(scenario())
 
 
-def test_identical_cold_reads_wait_outside_database_slots_and_release_on_cancellation(monkeypatch):
+@pytest.mark.parametrize("route,budget", [
+    ("/api/v1/catalog/groups", "aggregates"),
+    ("/api/v1/products/chatgpt-plus/history", "history_reads"),
+])
+def test_identical_cold_reads_wait_outside_database_slots_and_release_on_cancellation(monkeypatch, route, budget):
     import asyncio
     from app.main import _PublicConcurrencyGuardMiddleware
 
-    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 12)
+    monkeypatch.setattr(get_settings(), "api_max_concurrent_requests", 24)
     monkeypatch.setattr(get_settings(), "public_read_cache_ttl_seconds", 30)
+    monkeypatch.setattr(get_settings(), "price_trend_cache_ttl_seconds", 3600)
 
     async def scenario():
         entered = []
@@ -297,27 +302,27 @@ def test_identical_cold_reads_wait_outside_database_slots_and_release_on_cancell
 
         async def handler(scope, receive, send):
             entered.append(scope["query_string"])
-            if scope["path"] == "/api/v1/catalog/groups":
+            if scope["path"] == route:
                 await release.wait()
 
         guard = _PublicConcurrencyGuardMiddleware(handler)
-        async def request(query, path="/api/v1/catalog/groups"):
+        async def request(query, path=route):
             await guard({"type": "http", "method": "GET", "path": path, "query_string": query}, None, None)
 
-        first = asyncio.create_task(request(b"brand=A"))
+        first = asyncio.create_task(request(b"source_platform=ldxp"))
         await asyncio.sleep(0)
-        duplicate = asyncio.create_task(request(b"brand=A"))
-        other = asyncio.create_task(request(b"brand=B"))
+        duplicate = asyncio.create_task(request(b"source_platform=ldxp"))
+        other = asyncio.create_task(request(b"source_platform=16688"))
         await asyncio.sleep(0)
-        assert entered == [b"brand=A", b"brand=B"]
-        assert guard._gate().aggregates.locked()
+        assert entered == [b"source_platform=ldxp", b"source_platform=16688"]
+        assert getattr(guard._gate(), budget)._value == (2 if budget == "aggregates" else 0)
         await request(b"click", "/api/v1/offers/7")
         first.cancel()
         await asyncio.gather(first, return_exceptions=True)
         release.set()
         await asyncio.gather(duplicate, other)
-        assert entered == [b"brand=A", b"brand=B", b"click", b"brand=A"]
-        assert not guard._gate().aggregates.locked()
+        assert entered == [b"source_platform=ldxp", b"source_platform=16688", b"click", b"source_platform=ldxp"]
+        assert not getattr(guard._gate(), budget).locked()
         assert guard._gate().pending == 0
 
     asyncio.run(scenario())
