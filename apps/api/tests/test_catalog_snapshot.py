@@ -17,6 +17,7 @@ from app.models import CatalogSnapshot, Product, Shop, UserActionLog
 from app.services import catalog_snapshot as service
 from app.services.catalog import _price_trend, clear_public_read_caches
 from app.services.search_popularity import load_click_popularity, query_popularity
+from app.services.shop_signals import compute_shop_trust_signals, get_shop_trust_signals_for_token
 from app.services.source_platform import DISABLED_SOURCE_PLATFORMS
 from test_price_trend import _add_offer, pg_trend_engine
 
@@ -260,3 +261,80 @@ def test_worker_detects_new_publication_and_committed_visibility_edit(snapshots,
     assert len(cycles) == 3
     assert cycles[1].snapshot_id > cycles[0].snapshot_id
     assert product.slug in cycles[1].products and product.slug not in cycles[2].products
+
+
+def test_shop_statistics_snapshot_matches_existing_metrics_and_never_aggregates_on_read(snapshots):
+    db, factory, _ = snapshots
+    populate_history(db)
+    hidden = db.query(Shop).filter_by(token="hidden-shop").one()
+    file = service.publish_shop_signals_snapshot(factory)
+    assert hidden.token not in file.shops
+    current = db.get(CatalogSnapshot, file.snapshot_id)
+    for token, actual in file.shops.items():
+        shop = db.query(Shop).filter_by(token=token).one()
+        expected = compute_shop_trust_signals(db, shop, snapshot=current, now=file.generated_at)
+        assert actual == expected, token
+    seen = []
+
+    def allow_visibility_only(conn, cursor, statement, parameters, context, many):
+        seen.append(statement)
+        assert "offer_history" not in statement and "raw_products" not in statement
+        assert "offers" not in statement
+
+    event.listen(db.get_bind(), "before_cursor_execute", allow_visibility_only)
+    try:
+        assert get_shop_trust_signals_for_token(db, "source-0") == file.shops["source-0"]
+        assert len(seen) == 1
+        assert get_shop_trust_signals_for_token(db, hidden.token) is None
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", allow_visibility_only)
+
+    shop = db.query(Shop).filter_by(token="source-0").one()
+    shop.is_visible = False
+    db.commit()
+    assert get_shop_trust_signals_for_token(db, shop.token) is None
+
+
+def test_missing_shop_statistics_does_not_compute_or_invent_empty_metrics(snapshots):
+    db, _, _ = snapshots
+    populate_history(db)
+    assert get_shop_trust_signals_for_token(db, "source-0") is None
+
+
+def test_shop_snapshot_failure_keeps_last_complete_metrics(snapshots, monkeypatch):
+    db, factory, directory = snapshots
+    populate_history(db)
+    first = service.publish_shop_signals_snapshot(factory)
+    body = (directory / "shop-signals.json").read_bytes()
+    with monkeypatch.context() as patch:
+        def fail(*_args):
+            raise OSError("disk error")
+        patch.setattr(service.os, "replace", fail)
+        with pytest.raises(OSError):
+            service.publish_shop_signals_snapshot(factory)
+    assert (directory / "shop-signals.json").read_bytes() == body
+    assert service.read_shop_signals("source-0") == first.shops["source-0"]
+
+
+def test_committed_edit_refreshes_shops_even_if_history_publication_fails(snapshots, monkeypatch):
+    db, factory, _ = snapshots
+    populate_history(db)
+    service.publish_history_snapshot(factory)
+    service.publish_shop_signals_snapshot(factory)
+    shop = db.query(Shop).filter_by(token="source-0").one()
+    shop.is_visible = False
+    db.commit()
+    service.request_catalog_snapshot()
+
+    def fail_history(*_args, **_kwargs):
+        raise OSError("history temporarily unavailable")
+
+    async def stop_after_cycle(_seconds):
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(service, "publish_history_snapshot", fail_history)
+    monkeypatch.setattr(service.asyncio, "sleep", stop_after_cycle)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(service.catalog_snapshot_loop(factory))
+    assert service.read_shop_signals("source-0") is None
+    assert service.read_product_history("snapshot-test").trend

@@ -17,10 +17,11 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.orm import load_only
 
 from ..core.config import get_settings
 from ..models import CatalogSnapshot, Offer, OfferHistory, Product, Shop
-from ..schemas import PriceTrendPoint, ProductHistoryResponse
+from ..schemas import PriceTrendPoint, ProductHistoryResponse, ShopTrustSignals
 from .account_plans import canonical_product_slug
 from .source_platform import (
     INDEPENDENT_SOURCE_PLATFORMS, canonical_source_platform,
@@ -56,6 +57,14 @@ class PopularitySnapshot(BaseModel):
     schema_version: Literal[1] = 1
     generated_at: datetime
     queries: dict[str, list[tuple[int, str, float]]]
+
+
+class ShopSignalsSnapshot(BaseModel):
+    schema_version: Literal[1] = 1
+    generated_at: datetime
+    snapshot_id: int | None
+    disabled_sources: list[str]
+    shops: dict[str, ShopTrustSignals]
 
 
 def request_catalog_snapshot() -> None:
@@ -179,11 +188,12 @@ def _atomic_write(filename: str, snapshot: BaseModel) -> None:
             temporary.unlink(missing_ok=True)
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _read_file(path: Path, modified: int, size: int, inode: int):
     if size > MAX_SNAPSHOT_BYTES:
         raise ValueError("Catalog snapshot exceeds size limit")
-    model = HistorySnapshot if path.name == "history.json" else PopularitySnapshot
+    model = {"history.json": HistorySnapshot, "search-popularity.json": PopularitySnapshot,
+             "shop-signals.json": ShopSignalsSnapshot}[path.name]
     return model.model_validate_json(path.read_bytes())
 
 
@@ -216,6 +226,17 @@ def read_query_popularity(query: str) -> dict[tuple[int, str], float]:
     except SnapshotPending:
         return {}
     return {(product_id, fingerprint): weight for product_id, fingerprint, weight in snapshot.queries.get(query, [])}
+
+
+def read_shop_signals(token: str) -> ShopTrustSignals | None:
+    try:
+        snapshot = _read_snapshot("shop-signals.json")
+    except SnapshotPending:
+        return None
+    if snapshot.disabled_sources != sorted(get_disabled_source_platforms()):
+        request_catalog_snapshot()
+        return None
+    return snapshot.shops.get(token)
 
 
 def _background_transaction(db) -> None:
@@ -255,6 +276,45 @@ def publish_popularity_snapshot(session_factory, *, stop: Event | None = None) -
         return snapshot
 
 
+def publish_shop_signals_snapshot(session_factory, *, stop: Event | None = None) -> ShopSignalsSnapshot:
+    from .catalog import begin_catalog_read, get_current_snapshot
+    from .shop_signals import _market_medians, compute_shop_trust_signals
+
+    with _publishing:
+        _check_cancelled(stop)
+        moment = datetime.now(timezone.utc)
+        disabled = sorted(get_disabled_source_platforms())
+        with session_factory() as db:
+            begin_catalog_read(db)
+            if db.get_bind().dialect.name == "postgresql":
+                db.connection().exec_driver_sql("SET LOCAL statement_timeout='120s'")
+                db.connection().exec_driver_sql("SET LOCAL idle_in_transaction_session_timeout='60s'")
+            current = get_current_snapshot(db)
+            snapshot_id = current.id if current is not None else None
+            products = set(db.scalars(select(Product.id).where(Product.is_visible.is_(True))))
+            # All shops share the same market. Compute its medians once.
+            medians = _market_medians(db, current, products)
+            stmt = select(Shop).where(Shop.is_visible.is_(True)).options(
+                load_only(Shop.id, Shop.token, Shop.first_seen_at),
+            ).order_by(Shop.id)
+            if disabled:
+                stmt = stmt.where(Shop.platform.notin_(disabled))
+            shops = {}
+            for shop in db.scalars(stmt).all():
+                _check_cancelled(stop)
+                shops[shop.token] = compute_shop_trust_signals(
+                    db, shop, snapshot=current, now=moment, market_medians=medians,
+                )
+        _check_cancelled(stop)
+        if disabled != sorted(get_disabled_source_platforms()):
+            request_catalog_snapshot()
+            raise BuildCancelled()
+        result = ShopSignalsSnapshot(generated_at=moment, snapshot_id=snapshot_id,
+                                     disabled_sources=disabled, shops=shops)
+        _atomic_write("shop-signals.json", result)
+        return result
+
+
 async def _publish(builder, session_factory):
     stop = Event()
     task = asyncio.create_task(asyncio.to_thread(builder, session_factory, stop=stop))
@@ -271,7 +331,7 @@ async def _publish(builder, session_factory):
 async def catalog_snapshot_loop(session_factory) -> None:
     from .search_popularity import REFRESH_SECONDS
 
-    next_history = next_popularity = next_pointer = 0.0
+    next_history = next_popularity = next_pointer = next_shops = 0.0
     published_id = None
     try:
         previous = _read_snapshot("history.json") if get_settings().catalog_snapshot_dir else None
@@ -279,6 +339,13 @@ async def catalog_snapshot_loop(session_factory) -> None:
             published_id = previous.snapshot_id
             age = (datetime.now(timezone.utc) - previous.generated_at).total_seconds()
             next_history = time.monotonic() + max(0, HISTORY_SECONDS - age)
+    except SnapshotPending:
+        pass
+    try:
+        previous_shops = _read_snapshot("shop-signals.json") if get_settings().catalog_snapshot_dir else None
+        if previous_shops is not None and previous_shops.snapshot_id == published_id:
+            age = (datetime.now(timezone.utc) - previous_shops.generated_at).total_seconds()
+            next_shops = time.monotonic() + max(0, HISTORY_SECONDS - age)
     except SnapshotPending:
         pass
     while True:
@@ -295,8 +362,10 @@ async def catalog_snapshot_loop(session_factory) -> None:
             except Exception as exc:
                 logger.warning("Catalog snapshot pointer check pending (%s)", type(exc).__name__)
             next_pointer = time.monotonic() + POLL_SECONDS
-        if _changed.is_set() or time.monotonic() >= next_history:
+        if _changed.is_set():
             _changed.clear()
+            next_history = next_shops = 0.0
+        if time.monotonic() >= next_history:
             try:
                 snapshot = await _publish(publish_history_snapshot, session_factory)
                 published_id = snapshot.snapshot_id
@@ -305,6 +374,14 @@ async def catalog_snapshot_loop(session_factory) -> None:
             except Exception as exc:
                 logger.warning("Catalog history snapshot retained (%s)", type(exc).__name__)
                 next_history = time.monotonic() + RETRY_SECONDS
+        if time.monotonic() >= next_shops:
+            try:
+                snapshot = await _publish(publish_shop_signals_snapshot, session_factory)
+                next_shops = time.monotonic() + HISTORY_SECONDS
+                logger.info("Shop signals snapshot published: %s shops, catalog %s", len(snapshot.shops), snapshot.snapshot_id)
+            except Exception as exc:
+                logger.warning("Shop signals snapshot retained (%s)", type(exc).__name__)
+                next_shops = time.monotonic() + RETRY_SECONDS
         if time.monotonic() >= next_popularity:
             try:
                 await _publish(publish_popularity_snapshot, session_factory)
