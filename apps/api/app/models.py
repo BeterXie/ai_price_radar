@@ -94,7 +94,10 @@ class CatalogSnapshot(Base):
 
 class RawProduct(Base):
     __tablename__ = "raw_products"
-    __table_args__ = (UniqueConstraint("shop_id", "source_product_key", name="uq_raw_shop_key"),)
+    __table_args__ = (
+        UniqueConstraint("shop_id", "source_product_key", name="uq_raw_shop_key"),
+        Index("ix_raw_products_shop_lifetime", "shop_id", "id", postgresql_include=("first_seen_at", "last_seen_at")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
@@ -169,10 +172,11 @@ class OfferHistory(Base):
     __tablename__ = "offer_history"
     __table_args__ = (
         Index(
-            "ix_offer_history_offer_currency_observed",
+            "ix_offer_history_offer_currency_time_id",
             "offer_id",
             "currency",
             "observed_at",
+            "id",
             postgresql_include=("price", "stock_status"),
         ),
     )

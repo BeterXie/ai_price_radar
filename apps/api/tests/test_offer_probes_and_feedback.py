@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -106,6 +106,26 @@ def env(monkeypatch):
         app.dependency_overrides.clear()
         get_settings.cache_clear()
         engine.dispose()
+
+
+def test_hot_probe_selection_does_not_fetch_merchant_payloads(env):
+    factory, _client, ids = env
+    with factory() as db:
+        offer = db.get(Offer, ids["16688"])
+        offer.raw_product.raw_json = {"description": "large merchant payload " * 5000}
+        db.commit()
+    statements = []
+    def capture(_conn, _cursor, statement, _params, _context, _many):
+        statements.append(statement)
+    with factory() as db:
+        engine = db.get_bind()
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            assert offer_probe.enqueue_hot_16688_probes(db) == 1
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        assert db.scalar(select(OfferProbeRequest.target_key)) == "G888"
+    assert not any("raw_json" in sql or "description_text" in sql for sql in statements)
 
 
 def test_internal_offer_probe_auth_claim_and_live_writeback(env):

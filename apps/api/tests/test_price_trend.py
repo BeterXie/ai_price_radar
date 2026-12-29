@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.models import CatalogSnapshot, Offer, OfferHistory, Product, RawProduct, Shop
-from app.services.catalog import _price_trend, clear_price_trend_cache
+from app.services.catalog import _price_trend, begin_catalog_read, clear_price_trend_cache, clear_public_read_caches
 
 
 def _engine():
@@ -200,6 +200,52 @@ def test_price_trend_cache_reuses_results_until_cleared():
     assert refreshed is not first
     assert refreshed[0].observation_count == 2
     assert refreshed[0].median_price == Decimal("25.00")
+
+
+def test_history_cache_isolates_engines_and_obeys_visibility_edits():
+    engines = [_engine(), _engine()]
+    now = datetime.now(timezone.utc)
+    records = []
+    for engine, price in zip(engines, (Decimal("20.00"), Decimal("70.00"))):
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            product = Product(slug="same-id", platform="OpenAI", display_name="Same numeric ID")
+            snapshot = CatalogSnapshot(source="test", published_at=now)
+            db.add_all([product, snapshot])
+            db.flush()
+            offer = _add_offer(db, product=product, snapshot=snapshot, token="same-token",
+                               history=[(price, "in_stock", now)])
+            db.commit()
+            assert _price_trend(db, product.id)[0].median_price == price
+            records.append((engine, product.id, offer.id))
+    for engine, product_id, offer_id in records:
+        with Session(engine) as db:
+            offer = db.get(Offer, offer_id)
+            offer.hidden_reason = "admin-hidden"
+            db.commit()
+            clear_public_read_caches()
+            assert _price_trend(db, product_id) == []
+        engine.dispose()
+
+
+def test_old_pinned_history_cannot_refill_cache_after_invalidation():
+    from app.services import catalog
+    engine = _engine()
+    Base.metadata.create_all(engine)
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        product = Product(slug="pinned-history", platform="OpenAI", display_name="Pinned history")
+        snapshot = CatalogSnapshot(source="test", published_at=now)
+        db.add_all([product, snapshot])
+        db.flush()
+        _add_offer(db, product=product, snapshot=snapshot, token="pinned-shop",
+                   history=[(Decimal("20.00"), "in_stock", now)])
+        db.commit()
+        begin_catalog_read(db)
+        clear_public_read_caches()
+        assert _price_trend(db, product.id)[0].observation_count == 1
+        assert not catalog._trend_cache._entries
+    engine.dispose()
 
 
 @pytest.mark.skipif(not os.getenv("TEST_POSTGRES_URL"), reason="TEST_POSTGRES_URL is not configured")

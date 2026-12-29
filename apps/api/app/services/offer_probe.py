@@ -335,7 +335,9 @@ def apply_offer_probe_result(
     db.commit()
     if offer_updated:
         from .catalog import clear_public_read_caches
-        clear_public_read_caches()
+        # Probes can arrive every few seconds. Daily trends retain their
+        # published-snapshot/TTL cadence; admin visibility edits still clear them.
+        clear_public_read_caches(clear_history=False)
     return {"ok": True, "probe_id": probe_id, "offer_id": probe.offer_id, "status": final_status, "offer_updated": offer_updated}
 
 
@@ -397,7 +399,10 @@ def enqueue_hot_16688_probes(
             select(Offer)
             .join(Shop, Offer.shop_id == Shop.id)
             .join(Product, Offer.product_id == Product.id)
-            .options(joinedload(Offer.raw_product), joinedload(Offer.shop))
+            .options(
+                joinedload(Offer.raw_product).load_only(RawProduct.source_product_key, RawProduct.source_url),
+                joinedload(Offer.shop).load_only(Shop.platform, Shop.token),
+            )
             .where(
                 Offer.snapshot_id == snapshot_id,
                 Offer.active.is_(True),

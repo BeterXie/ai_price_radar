@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, feature_notice, home_ba
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.186"
+VERSION = "3.9.187"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -170,7 +170,7 @@ _UNGATED_PREFIXES = ("/health", "/api/v1/internal/", "/api/v1/admin/", "/api/v1/
 
 class _LoopConcurrencyGate:
     __slots__ = ("sem", "max_pending", "pending", "offer_pages", "max_page_pending", "page_pending",
-                 "aggregates", "background_reads", "search_reads", "cold_reads", "shop_reads", "bulk_groups")
+                 "aggregates", "background_reads", "search_reads", "cold_reads", "shop_reads", "history_reads", "bulk_groups")
 
     def __init__(self, limit: int) -> None:
         self.sem = asyncio.Semaphore(limit)
@@ -194,6 +194,7 @@ class _LoopConcurrencyGate:
         # from occupying all slots needed by ordinary source and page reads.
         self.search_reads = asyncio.Semaphore(max(1, aggregate_slots // 2))
         self.shop_reads = asyncio.Semaphore(max(1, limit // 6))
+        self.history_reads = asyncio.Semaphore(max(1, limit // 12))
         self.bulk_groups = asyncio.Semaphore(max(1, limit // 12))
         self.cold_reads: weakref.WeakValueDictionary[tuple, asyncio.Lock] = weakref.WeakValueDictionary()
 
@@ -236,13 +237,14 @@ class _PublicConcurrencyGuardMiddleware:
         shop = route.startswith("/api/v1/shops/") and route.count("/") == 4 and route not in (
             "/api/v1/shops/cards", "/api/v1/shops/tokens",
         )
+        history = route.startswith("/api/v1/products/") and route.count("/") == 5 and route.endswith("/history")
         query = scope.get("query_string", b"")
         groups = route == "/api/v1/catalog/groups"
         product_groups = route.startswith("/api/v1/products/") and route.count("/") == 5 and route.endswith("/groups")
         product = route == "/api/v1/products" or (route.startswith("/api/v1/products/") and route.count("/") == 4)
         background_route = route in ("/api/v1/catalog/sitemap", "/api/v1/meta", "/api/v1/watch.atom")
         summary = groups or product_groups or product or background_route
-        params = QueryParams(query) if summary else QueryParams()
+        params = QueryParams(query) if summary or history else QueryParams()
         bulk_groups = (groups or product_groups) and params.get("limit") == "100"
         large_page = raw_page or bulk_groups or (route == "/api/v1/products" and params.get("limit") == "100")
         background = background_route or bulk_groups or (
@@ -260,6 +262,12 @@ class _PublicConcurrencyGuardMiddleware:
                             # Wait before reserving a shared slot or a DB connection.
                             if raw_page:
                                 await slots.enter_async_context(gate.offer_pages)
+                            if history:
+                                if get_settings().price_trend_cache_ttl_seconds > 0:
+                                    key = (route, params.get("source_platform", ""))
+                                    lock = gate.cold_reads.setdefault(key, asyncio.Lock())
+                                    await slots.enter_async_context(lock)
+                                await slots.enter_async_context(gate.history_reads)
                             if shop:
                                 await slots.enter_async_context(gate.shop_reads)
                             if summary:
