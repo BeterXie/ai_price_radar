@@ -384,8 +384,8 @@ def enqueue_hot_16688_probes(
     clicks_24h = {int(offer_id): int(day_count) for offer_id, day_count, _ in click_rows}
     clicks_2h = {int(offer_id): int(hot_count) for offer_id, _, hot_count in click_rows}
 
-    candidates = (
-        select(Offer.id)
+    eligible = (
+        select(Offer.id, Offer.observed_at)
         .join(Shop, Offer.shop_id == Shop.id)
         .join(Product, Offer.product_id == Product.id)
         .where(
@@ -394,8 +394,14 @@ def enqueue_hot_16688_probes(
             or_(Shop.status.is_(None), Shop.status != "closed"),
             or_(Offer.stock_status.is_(None), Offer.stock_status != "unavailable"),
             Product.is_visible.is_(True), Offer.observed_at < hot_stale_cutoff,
-        ).order_by(Offer.observed_at.asc()).limit(1500)
-        .cte("hot_candidates").prefix_with("MATERIALIZED", dialect="postgresql")
+        ).cte("hot_eligible").prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    # Materialize the eligible ID/time pairs before sorting. Otherwise LIMIT
+    # encourages PostgreSQL to walk the entire oldest-observation index and
+    # repeatedly visit unrelated snapshot/platform rows to find 1,500 hits.
+    candidates = (
+        select(eligible.c.id).order_by(eligible.c.observed_at.asc()).limit(1500)
+        .cte("hot_candidates")
     )
 
     rows = list(
