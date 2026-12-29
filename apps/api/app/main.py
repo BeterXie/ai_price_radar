@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, feature_notice, home_ba
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.188"
+VERSION = "3.9.189"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,8 @@ async def lifespan(_: FastAPI):
     relay_model_task = asyncio.create_task(relay_model_sync_loop(SessionLocal))
     from .services.relay_snapshot import relay_snapshot_loop
     relay_snapshot_task = asyncio.create_task(relay_snapshot_loop(SessionLocal))
+    from .services.catalog_snapshot import catalog_snapshot_loop
+    catalog_snapshot_task = asyncio.create_task(catalog_snapshot_loop(SessionLocal))
     from .services.skill_publication import publication_loop
     publication_task = asyncio.create_task(publication_loop(SessionLocal))
     from .services.indexnow import indexnow_loop
@@ -121,6 +123,7 @@ async def lifespan(_: FastAPI):
         relay_pelican_task.cancel()
         relay_model_task.cancel()
         relay_snapshot_task.cancel()
+        catalog_snapshot_task.cancel()
         with suppress(asyncio.CancelledError):
             await privacy_cleanup_task
         with suppress(asyncio.CancelledError):
@@ -131,6 +134,8 @@ async def lifespan(_: FastAPI):
             await relay_model_task
         with suppress(asyncio.CancelledError):
             await relay_snapshot_task
+        with suppress(asyncio.CancelledError):
+            await catalog_snapshot_task
         try:
             from extensions.bots.qq_gateway import qq_gateway_service
 
@@ -238,6 +243,10 @@ class _PublicConcurrencyGuardMiddleware:
             "/api/v1/shops/cards", "/api/v1/shops/tokens",
         )
         history = route.startswith("/api/v1/products/") and route.count("/") == 5 and route.endswith("/history")
+        if history and get_settings().catalog_snapshot_dir:
+            # File reads must remain available when database reads are queued.
+            await self.app(scope, receive, send)
+            return
         query = scope.get("query_string", b"")
         groups = route == "/api/v1/catalog/groups"
         product_groups = route.startswith("/api/v1/products/") and route.count("/") == 5 and route.endswith("/groups")

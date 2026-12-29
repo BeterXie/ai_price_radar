@@ -38,6 +38,7 @@ export function ProductHistoryPanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const [trend, setTrend] = useState<PriceTrendPoint[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [pending, setPending] = useState(false);
   const [attempt, retry] = useState(0);
 
   useEffect(() => {
@@ -50,11 +51,14 @@ export function ProductHistoryPanel({
   useEffect(() => {
     setTrend(previewEmpty ? [] : null);
     setLoadError(false);
+    setPending(false);
     if (previewEmpty) return;
     const target = panelRef.current;
     if (!target) return;
     let active = true;
     let requested = false;
+    let pendingRetries = 0;
+    let retryTimer: number | undefined;
     const controller = new AbortController();
 
     const load = async () => {
@@ -65,10 +69,20 @@ export function ProductHistoryPanel({
         if (sourcePlatform) query.set("source_platform", sourcePlatform);
         const suffix = query.toString() ? `?${query}` : "";
         const response = await fetch(`/api/v1/products/${encodeURIComponent(slug)}/history${suffix}`, { cache: "no-store", signal: controller.signal });
+        if (response.status === 202) {
+          if (!active) return;
+          setPending(true);
+          if (pendingRetries++ < 6) {
+            retryTimer = window.setTimeout(() => { requested = false; void load(); }, 5000);
+          } else {
+            setLoadError(true);
+          }
+          return;
+        }
         if (!response.ok) throw new Error(`API ${response.status}`);
         const data = await response.json() as Partial<ProductHistory>;
         if (!Array.isArray(data.trend) || !data.trend.every(isPriceTrendPoint)) throw new Error("Invalid history response");
-        if (active) setTrend(data.trend);
+        if (active) { setPending(false); setTrend(data.trend); }
       } catch {
         if (active) setLoadError(true);
       }
@@ -79,6 +93,7 @@ export function ProductHistoryPanel({
       return () => {
         active = false;
         controller.abort();
+        window.clearTimeout(retryTimer);
       };
     }
 
@@ -92,6 +107,7 @@ export function ProductHistoryPanel({
       active = false;
       observer.disconnect();
       controller.abort();
+      window.clearTimeout(retryTimer);
     };
   }, [previewEmpty, slug, sourcePlatform, attempt]);
 
@@ -100,12 +116,12 @@ export function ProductHistoryPanel({
   if (loadError) {
     content = (
       <div className="trend-message" role="alert">
-        历史价格暂时无法加载
+        {pending ? "历史价格正在更新" : "历史价格暂时无法加载"}
         <button type="button" className="button-tertiary" onClick={() => retry(attempt + 1)}>重新加载</button>
       </div>
     );
   } else if (trend === null) {
-    content = <div className="trend-message" role="status" aria-busy="true">正在加载历史价格…</div>;
+    content = <div className="trend-message" role="status" aria-busy="true">{pending ? "历史价格正在更新…" : "正在加载历史价格…"}</div>;
   } else if (days) {
     content = <TrendChart key={days} points={trend} days={days} />;
   } else {

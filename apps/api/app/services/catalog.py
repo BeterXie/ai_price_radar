@@ -332,6 +332,8 @@ def clear_public_read_caches(*, clear_history: bool = True) -> None:
     _shop_signals_cache.clear()
     if clear_history:
         _trend_cache.clear()
+        from .catalog_snapshot import request_catalog_snapshot
+        request_catalog_snapshot()
     _weekly_report_cache.clear()
     clear_click_read_caches()
 
@@ -2590,6 +2592,9 @@ def get_product_history(
     *,
     source_platform: str = "",
 ) -> ProductHistoryResponse | None:
+    if get_settings().catalog_snapshot_dir:
+        from .catalog_snapshot import read_product_history
+        return read_product_history(slug, source_platform)
     product = db.scalar(select(Product).where(Product.slug == canonical_product_slug(slug), Product.is_visible.is_(True)))
     if product is None:
         return None

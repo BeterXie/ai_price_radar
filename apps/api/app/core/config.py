@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     content_web_url: str = "http://web:3000"
     content_revalidate_key: str = ""
     relay_snapshot_dir: str = ""
+    catalog_snapshot_dir: str = ""
 
     @field_validator("content_revalidate_key")
     @classmethod

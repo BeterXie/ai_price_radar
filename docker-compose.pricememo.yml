@@ -14,11 +14,13 @@ services:
       # Shared read-only export directory served by the /data/* feed endpoints.
       PUBLIC_DATA_DIR: /app/public-data
       RELAY_SNAPSHOT_DIR: /app/relay-snapshots
+      CATALOG_SNAPSHOT_DIR: /app/catalog-snapshots
       INDEXNOW_KEY: ${INDEXNOW_KEY:-}
     volumes:
       - ./extensions:/app/extensions:ro
       - ./apps/web/public/data:/app/public-data:ro
       - ./data/relay-snapshots:/app/relay-snapshots
+      - ./data/catalog-snapshots:/app/catalog-snapshots
     networks:
       default:
       detector_control:
