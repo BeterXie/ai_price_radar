@@ -1,5 +1,9 @@
 # 生产快速部署
 
+v3.9.188 接续尚未切换容器的 v3.9.187 发布。v37 新历史索引已在生产成功建立，旧历史索引保留；SQLAlchemy 2.1 将 INCLUDE 元数据放在 dialect_options.postgresql_include，旧校验字段导致流程在删除旧索引前安全中止。本版使用该正式方言字段，并让 PostgreSQL 迁移与历史打包测试使用 CI 的 SITE_TEST_DATABASE_URL。不得跳过迁移校验；用本版镜像重跑 v37 后才继续 staging。沿用 v187 的查询修复、完整发布门禁与保留项。
+
+接续同一次未切换的发布时，先检查 v187 状态记录不存在 switched_at，API/Web 仍运行 v3.9.186；验证原数据库/源码备份及四个 rollback 镜像，沿用原 active timer 清单和回滚点，不重复执行备份或擅自恢复调度。在新的独立 staging 目录校验 v188 的干净提交、CI、Tag 和构建包，再安装源码、重建 API/Web/importer、重跑幂等 v37、完成候选验证及完整多来源发布。任一门禁失败保持不切换；最终仅恢复原先 active 的 timer。
+
 v3.9.187 修复报价搜索、价格历史和大店页面的查询超时。历史价格合并为一次索引范围聚合，按日打包直方图并隔离冷请求并发；搜索跳过无须执行的否定词替换和长描述匹配；热门探测候选只读取目标字段。保留历史统计、搜索相关性、报价排序、广告和检测频率。包含 v37 索引迁移 `scripts/migrate_catalog_reads_v37.py`：在线建立 `(offer_id,currency,observed_at,id) INCLUDE(price,stock_status)` 历史索引和商品生命周期覆盖索引，验证后仅替换被完整覆盖的旧历史索引，不修改业务记录。先在独立 PostgreSQL 16 连续演练两次，切换 API 前用本版 API 镜像执行；失败时不得切换容器。应用回滚保留这两个索引，不恢复数据库。
 
 v3.9.187 保留四份 Compose、原调度和 `COLLECTOR_RELEASE=3.9.175`；重建 API、Web、importer，按文章手册重建缓存。生产构建继续使用真实 AI 服务公开快照，禁止混入测试库资料。暂停原 active 的 collector 与备份 timer，允许等待发布锁超过 15 分钟，不强杀任务。本版涉及数据库索引，必须完成一次完整多来源发布门禁。验收报价目录、ChatGPT Plus 历史、大店及其分页；记录冷/热查询耗时与切换后错误日志，并核对 AI 服务 ISR、四张轮播和赞助配置保持正常。

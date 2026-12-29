@@ -43,7 +43,7 @@ def migrate(engine) -> None:
             actual = next((idx for idx in inspect(conn).get_indexes(table) if idx["name"] == name), None)
             if not actual or actual["column_names"] != keys.split(", "):
                 raise RuntimeError(f"unexpected index definition: {name}")
-            if postgres and actual.get("include_columns") != included.split(", "):
+            if postgres and actual.get("dialect_options", {}).get("postgresql_include") != included.split(", "):
                 raise RuntimeError(f"missing covering columns: {name}")
         # The new history index has the same leading keys and includes the
         # same values. Retire only this proven redundant index, after validation.

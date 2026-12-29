@@ -248,9 +248,9 @@ def test_old_pinned_history_cannot_refill_cache_after_invalidation():
     engine.dispose()
 
 
-@pytest.mark.skipif(not os.getenv("TEST_POSTGRES_URL"), reason="TEST_POSTGRES_URL is not configured")
+@pytest.mark.skipif(not (os.getenv("TEST_POSTGRES_URL") or os.getenv("SITE_TEST_DATABASE_URL")), reason="PostgreSQL integration URL is not configured")
 def test_price_trend_uses_postgres_utc_day_bucket():
-    engine = create_engine(os.environ["TEST_POSTGRES_URL"])
+    engine = create_engine(os.getenv("TEST_POSTGRES_URL") or os.environ["SITE_TEST_DATABASE_URL"])
     Base.metadata.create_all(engine)
     now = datetime.now(timezone.utc)
     observed_at = now - timedelta(days=1)
