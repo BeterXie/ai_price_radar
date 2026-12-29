@@ -4,7 +4,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.database import Base
@@ -248,10 +248,28 @@ def test_old_pinned_history_cannot_refill_cache_after_invalidation():
     engine.dispose()
 
 
-@pytest.mark.skipif(not (os.getenv("TEST_POSTGRES_URL") or os.getenv("SITE_TEST_DATABASE_URL")), reason="PostgreSQL integration URL is not configured")
-def test_price_trend_uses_postgres_utc_day_bucket():
-    engine = create_engine(os.getenv("TEST_POSTGRES_URL") or os.environ["SITE_TEST_DATABASE_URL"])
-    Base.metadata.create_all(engine)
+@pytest.fixture
+def pg_trend_engine():
+    url = os.getenv("TEST_POSTGRES_URL") or os.getenv("SITE_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("PostgreSQL integration URL is not configured")
+    schema = "price_trend_" + uuid4().hex
+    admin = create_engine(url)
+    with admin.begin() as conn:
+        conn.execute(text(f"CREATE SCHEMA {schema}"))
+    engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
+    try:
+        Base.metadata.create_all(engine)
+        yield engine
+    finally:
+        engine.dispose()
+        with admin.begin() as conn:
+            conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+        admin.dispose()
+
+
+def test_price_trend_uses_postgres_utc_day_bucket(pg_trend_engine):
+    engine = pg_trend_engine
     now = datetime.now(timezone.utc)
     observed_at = now - timedelta(days=1)
 
@@ -278,7 +296,6 @@ def test_price_trend_uses_postgres_utc_day_bucket():
 
         trend = _price_trend(db, product.id)
 
-    engine.dispose()
     assert len(trend) == 1
     assert trend[0].bucket_at.date() == observed_at.date()
     assert trend[0].observation_count == 2
