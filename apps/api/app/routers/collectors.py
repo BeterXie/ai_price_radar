@@ -126,8 +126,8 @@ def inventory(job_id: UUID, payload: InventoryBatch, db: Session = Depends(get_d
     applied = apply_inventory(db, job, payload.observations, utcnow())
     db.commit()
     if applied:
-        from ..services.catalog import clear_public_read_caches
-        clear_public_read_caches(clear_history=False)
+        from ..services.catalog import clear_shop_inventory_cache
+        clear_shop_inventory_cache()
     return {"ok": True, "applied": applied}
 
 

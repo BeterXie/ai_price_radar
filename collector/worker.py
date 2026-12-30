@@ -163,14 +163,18 @@ def checkpoint_inventory(job, cursor):
         return cursor
 
 
-def drain_inventory(job, lost):
+def drain_inventory(job, lost, *, deadline=None):
+    # A burst from a large shop can span several 400-row requests. Catch up
+    # between renewals, but always yield to lease maintenance.
     cursor = job.get("inventory_cursor", 0)
     while not lost.is_set():
+        if deadline is not None and (time.monotonic() >= deadline or job.get("draining_inventory")):
+            return
         next_cursor = checkpoint_inventory(job, cursor)
         if next_cursor <= cursor:
             return
         cursor = next_cursor
-        job["inventory_cursor"] = cursor
+        job["inventory_cursor"] = max(job.get("inventory_cursor", 0), cursor)
 
 
 def heartbeat(job, stopped, lost):
@@ -195,9 +199,7 @@ def heartbeat(job, stopped, lost):
                     atomic_json(DATA / "jobs" / str(UUID(job["id"])) / "priority.json", reply["priority_shops"])
                 except OSError as exc:
                     logger.warning("priority list deferred job=%s error=%s", job["id"], type(exc).__name__)
-            if not job.get("draining_inventory"):
-                cursor = checkpoint_inventory(job, job.get("inventory_cursor", 0))
-                job["inventory_cursor"] = max(job.get("inventory_cursor", 0), cursor)
+            drain_inventory(job, lost, deadline=time.monotonic() + 8)
 
 
 def run_command(args, lost, *, capture=False):

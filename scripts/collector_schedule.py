@@ -27,8 +27,9 @@ def main():
         raise RuntimeError('collector-results must be root:10001 with mode 02770 before scheduling')
     with (root / 'data/crawler/.refresh.lock').open('a') as lock:
         try:
-            # Enqueue must wait: skipping a busy publisher would lose a scan.
-            flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if args.action == 'publish' else 0)
+            # Full scans must wait. Hot requests stay in the durable probe
+            # queue and the next short tick can pick them up without timing out.
+            flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if args.action in ('publish', 'hot_ldxp') else 0)
             fcntl.flock(lock.fileno(), flags)
         except BlockingIOError:
             print('another publication/schedule is running; deferred')

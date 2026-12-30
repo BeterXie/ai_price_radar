@@ -66,6 +66,23 @@ def test_incremental_observations_are_acknowledged_in_order(worker, monkeypatch)
     assert batches[-1][-1]["key"] == "810" and job["inventory_cursor"] == 810
 
 
+def test_heartbeat_catches_up_multiple_batches_but_yields_to_lease(worker, monkeypatch):
+    observed = []
+    def send(job, cursor):
+        observed.append(cursor)
+        return cursor + 400
+    monkeypatch.setattr(worker, "checkpoint_inventory", send)
+    readings = iter([0, 2, 4, 9])
+    monkeypatch.setattr(worker.time, "monotonic", lambda: next(readings))
+    job = {}
+    lost = threading.Event()
+    worker.drain_inventory(job, lost, deadline=8)
+    assert observed == [0, 400, 800] and job["inventory_cursor"] == 1200
+    lost.set()
+    worker.drain_inventory(job, lost)
+    assert len(observed) == 3
+
+
 def test_worker_rejects_local_files_or_manifest_changes_before_collection(worker, monkeypatch):
     from uuid import uuid4
     job={'id':str(uuid4()),'release':'test','kind':'scan','token':'x',

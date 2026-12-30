@@ -142,12 +142,19 @@ def test_inventory_checkpoints_only_update_published_matching_offers_under_live_
 
 
 def test_inventory_dashboard_keeps_last_full_publication_after_many_retries(runtime):
+    from app.models import CatalogSnapshot
     from app.routers.admin import inventory_status
     _, factory, _, _ = runtime
     published = datetime.now(timezone.utc) - timedelta(days=1)
     with factory() as db:
+        old = CatalogSnapshot(source="ldxp", published_at=published - timedelta(days=2))
+        snapshot = CatalogSnapshot(source="ldxp", published_at=published)
+        db.add_all([old, snapshot])
+        db.flush()
         db.add(CollectorJob(id=str(uuid4()), kind="inventory", status="published", release="test",
-                            created_at=published, updated_at=published,
+                            published_snapshot_id=old.id, created_at=old.published_at, updated_at=datetime.now(timezone.utc)))
+        db.add(CollectorJob(id=str(uuid4()), kind="inventory", status="published", release="test",
+                            created_at=published, updated_at=published, published_snapshot_id=snapshot.id,
                             result_summary={"inventory_received_at": published.isoformat()}))
         for _ in range(13):
             db.add(CollectorJob(id=str(uuid4()), kind="hot_ldxp", status="failed", release="test"))

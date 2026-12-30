@@ -235,12 +235,16 @@ def test_concurrent_manual_decision_aborts_merge_without_overwriting_it(pg_engin
         assert offer.price == Decimal("30.00") and offer.snapshot_id == snapshot_id
 
 
-def test_new_snapshot_keeps_a_concurrent_review_and_publishes_other_inventory(pg_engine):
+@pytest.mark.parametrize("existing_restriction", ["", "非独立商品"])
+def test_new_snapshot_keeps_a_concurrent_review_and_publishes_other_inventory(pg_engine, existing_restriction):
     offer_id, old_snapshot = seed(pg_engine)
     with Session(pg_engine) as publisher:
         products = ensure_products(publisher)
         upsert_offer(publisher, record(token="another-shop", product_key="two", product_url="https://stage.example/two"),
                      products, old_snapshot)
+        if existing_restriction:
+            publisher.execute(update(Offer).where(Offer.id == offer_id).values(
+                approved=False, hidden_reason=existing_restriction, tags=["manual_unapproved"]))
         publisher.commit()
         staging = prepare_offer_staging(publisher)
         new_snapshot = begin_snapshot(publisher, "ldxp").id
@@ -259,7 +263,24 @@ def test_new_snapshot_keeps_a_concurrent_review_and_publishes_other_inventory(pg
         rows = db.scalars(select(Offer).order_by(Offer.id)).all()
         assert len(rows) == 2 and all(row.stock_count == 17 and row.snapshot_id == new_snapshot for row in rows)
         assert not rows[0].approved and rows[0].tags == ["manual_unapproved"]
+        assert rows[0].hidden_reason == existing_restriction
         assert rows[0].classification_confidence == 100 and rows[0].click_count == 15
+
+
+def test_changed_staged_restriction_keeps_conflict_protection(pg_engine):
+    offer_id, _ = seed(pg_engine)
+    with Session(pg_engine) as publisher:
+        staging = prepare_offer_staging(publisher)
+        staged = publisher.get(Offer, offer_id)
+        staged.snapshot_id = begin_snapshot(publisher, "ldxp").id
+        staged.hidden_reason = "新命中的下架规则"
+        staged.approved = False
+        with Session(pg_engine) as admin:
+            admin.execute(update(ApiOffer).where(ApiOffer.id == offer_id).values(tags=["manual_override"]))
+            admin.commit()
+        with pytest.raises(StagedCatalogConflict):
+            staging.apply(publisher)
+        publisher.rollback()
 
 
 def test_new_offer_and_history_merge_with_real_foreign_keys(pg_engine):
