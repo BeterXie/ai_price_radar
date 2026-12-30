@@ -1,20 +1,23 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpRight, Pause, Play, Sparkle } from "@phosphor-icons/react";
 import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
-import { BANNER_KINDS, MAX_HOME_BANNERS } from "@/lib/home-banner";
-import type { HomeBannerList, HomeBannerPublic } from "@/lib/types";
+import { BANNER_KINDS, DEFAULT_BANNER_MOTION, MAX_HOME_BANNERS } from "@/lib/home-banner";
+import type { HomeBannerList, HomeBannerMotion, HomeBannerPublic } from "@/lib/types";
 
-const ROTATION_MS = 7000;
-const INTRO_HOLD_MS = 5000;
+type Preview = "static" | "playback";
 
-export function HomeBanner({ data, preview = false, mobilePreview = false }: { data: HomeBannerList; preview?: boolean; mobilePreview?: boolean }) {
+export function HomeBanner({ data, preview, mobilePreview = false }: { data: HomeBannerList; preview?: Preview; mobilePreview?: boolean }) {
   if (!data.enabled || !data.items.length) return null;
-  return <BannerCarousel key={data.items.map(item => item.id).join(",")} items={data.items.slice(0, MAX_HOME_BANNERS)} autoplay={data.autoplay} preview={preview} mobilePreview={mobilePreview} />;
+  const motion = data.motion ?? DEFAULT_BANNER_MOTION;
+  return <BannerCarousel key={JSON.stringify([data.items.map(item => item.id), motion, preview, mobilePreview])}
+    items={data.items.slice(0, MAX_HOME_BANNERS)} autoplay={data.autoplay} motion={motion} preview={preview} mobilePreview={mobilePreview} />;
 }
 
-function BannerCarousel({ items, autoplay, preview, mobilePreview }: { items: HomeBannerPublic[]; autoplay: boolean; preview: boolean; mobilePreview: boolean }) {
+function BannerCarousel({ items, autoplay, motion, preview, mobilePreview }: {
+  items: HomeBannerPublic[]; autoplay: boolean; motion: HomeBannerMotion; preview?: Preview; mobilePreview: boolean;
+}) {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -22,7 +25,9 @@ function BannerCarousel({ items, autoplay, preview, mobilePreview }: { items: Ho
   const [pageVisible, setPageVisible] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(true);
   const [announcement, setAnnouncement] = useState("");
-  const [intro, setIntro] = useState<"expanded" | "settling" | "settled">("expanded");
+  const [intro, setIntro] = useState<"expanded" | "settling" | "settled">(
+    motion.shrink_enabled && preview !== "static" ? "expanded" : "settled"
+  );
   const rootRef = useRef<HTMLElement>(null);
   const touchRef = useRef<{ x: number; y: number } | null>(null);
   const swipeUntil = useRef(0);
@@ -33,7 +38,7 @@ function BannerCarousel({ items, autoplay, preview, mobilePreview }: { items: Ho
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     setReducedMotion(query.matches);
-    setPlaying(autoplay && !preview && !query.matches);
+    setPlaying(autoplay && preview !== "static" && !query.matches);
     const preference = () => { setReducedMotion(query.matches); if (query.matches) setPlaying(false); };
     const visibility = () => setPageVisible(!document.hidden);
     visibility();
@@ -57,25 +62,28 @@ function BannerCarousel({ items, autoplay, preview, mobilePreview }: { items: Ho
   }, [autoplay, preview]);
 
   useEffect(() => {
-    if (!hasMedia || preview || window.matchMedia("(prefers-reduced-motion: reduce)").matches || (rootRef.current?.getBoundingClientRect().width ?? 0) < 601) {
+    if (!hasMedia || !motion.shrink_enabled || preview === "static" || window.matchMedia("(prefers-reduced-motion: reduce)").matches || (rootRef.current?.getBoundingClientRect().width ?? 0) < 601) {
       setIntro("settled");
       return;
     }
     if (intro !== "expanded" || !visible || !pageVisible) return;
     const timer = window.setTimeout(() => {
       setIntro((rootRef.current?.getBoundingClientRect().width ?? 0) < 601 ? "settled" : "settling");
-    }, INTRO_HOLD_MS);
+    }, motion.shrink_delay_ms);
     return () => window.clearTimeout(timer);
-  }, [hasMedia, intro, visible, pageVisible, preview, reducedMotion]);
+  }, [hasMedia, intro, visible, pageVisible, preview, reducedMotion, motion.shrink_enabled, motion.shrink_delay_ms]);
 
   useEffect(() => {
     if (intro !== "settled" || !playing || reducedMotion || hovered || !visible || !pageVisible || items.length < 2) return;
-    const timer = window.setTimeout(() => setIndex(value => (value + 1) % items.length), ROTATION_MS);
+    const timer = window.setTimeout(() => setIndex(value => (value + 1) % items.length), motion.interval_ms);
     return () => window.clearTimeout(timer);
-  }, [index, intro, playing, reducedMotion, hovered, visible, pageVisible, items.length]);
+  }, [index, intro, playing, reducedMotion, hovered, visible, pageVisible, items.length, motion.interval_ms]);
 
   const choose = (next: number) => {
     const selected = (next + items.length) % items.length;
+    // A manual switch during the initial hold leaves the next slide at its
+    // normal height. Never run the first slide's delayed animation on it.
+    if (selected !== index && intro === "expanded") setIntro("settled");
     setPlaying(false);
     setIndex(selected);
     setAnnouncement(`第 ${selected + 1} 张，共 ${items.length} 张：${items[selected].title}`);
@@ -83,8 +91,10 @@ function BannerCarousel({ items, autoplay, preview, mobilePreview }: { items: Ho
 
   return (
     <section ref={rootRef} className="home-banner" aria-label="首页精选" aria-roledescription="轮播" data-theme={current.theme}
-      data-has-media={hasMedia} data-media={current.image_only || Boolean(current.video_url)} data-intro={preview ? "settled" : intro}
-      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      data-has-media={hasMedia} data-media={current.image_only || Boolean(current.video_url)} data-intro={intro}
+      data-height={motion.shrink_enabled ? motion.settled_height : "full"}
+      style={{ "--banner-fade": `${motion.transition_ms}ms`, "--banner-shrink-time": `${motion.shrink_duration_ms}ms` } as CSSProperties}
+      onMouseEnter={() => setHovered(!preview)} onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setPlaying(false)}
       onKeyDown={event => {
         if (!(event.target as HTMLElement).closest(".home-banner-dots")) return;
@@ -109,7 +119,7 @@ function BannerCarousel({ items, autoplay, preview, mobilePreview }: { items: Ho
             data-media={item.image_only || Boolean(item.video_url)} data-video={!item.image_only && Boolean(item.video_url)}
             id={`${instanceId}-${item.id}`} role="group" aria-roledescription="幻灯片" aria-label={`${position + 1} / ${items.length}`}
             aria-hidden={position !== index} inert={position !== index}>
-            <BannerContent item={item} preview={preview} mobilePreview={mobilePreview} priority={position === 0 && !preview}
+            <BannerContent item={item} preview={Boolean(preview)} mobilePreview={mobilePreview} priority={position === 0 && !preview}
               active={position === index && visible && pageVisible} reducedMotion={reducedMotion} onMediaInteraction={() => setPlaying(false)} />
           </article>
         ))}

@@ -343,7 +343,15 @@ export type HomeBannerInput = {
 };
 export type HomeBannerPublic = Omit<HomeBannerInput, "content_id" | "starts_at" | "ends_at" | "is_enabled"> & { id: number };
 export type HomeBannerAdmin = HomeBannerInput & { id: number; sort_order: number; click_count: number; content_available: boolean };
-export type HomeBannerSettings = { enabled: boolean; autoplay: boolean };
+export type HomeBannerMotion = {
+  interval_ms: number;
+  transition_ms: number;
+  shrink_enabled: boolean;
+  shrink_delay_ms: number;
+  shrink_duration_ms: number;
+  settled_height: "compact" | "standard" | "tall";
+};
+export type HomeBannerSettings = { enabled: boolean; autoplay: boolean; motion: HomeBannerMotion };
 export type HomeBannerList = HomeBannerSettings & { items: HomeBannerPublic[] };
 export type HomeBannerAdminList = HomeBannerSettings & { items: HomeBannerAdmin[] };
 export type HomeBannerContent = CommunitySkillSummary & { video_url: string; video_poster_url: string };

@@ -114,15 +114,28 @@ class HomeBannerContentPage(CommunitySkillPageOut):
     items: list[HomeBannerContent]
 
 
+class HomeBannerMotion(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    interval_ms: int = Field(default=7000, ge=2000, le=60000)
+    transition_ms: int = Field(default=220, ge=0, le=1500)
+    shrink_enabled: bool = True
+    shrink_delay_ms: int = Field(default=5000, ge=0, le=30000)
+    shrink_duration_ms: int = Field(default=2600, ge=100, le=10000)
+    settled_height: Literal["compact", "standard", "tall"] = "standard"
+
+
 class HomeBannerSettings(BaseModel):
     enabled: bool = False
     autoplay: bool = True
+    motion: HomeBannerMotion = Field(default_factory=HomeBannerMotion)
 
 
 class HomeBannerSettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool | None = None
     autoplay: bool | None = None
+    motion: HomeBannerMotion | None = None
 
 
 class HomeBannerList(HomeBannerSettings):

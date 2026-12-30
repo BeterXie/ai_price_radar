@@ -9,7 +9,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -48,8 +48,10 @@ def configure(config: dict, apply: bool, opener=urlopen, admin_url="http://127.0
         with opener(request, timeout=15) as response:
             return json.load(response)
 
-    domain = urlsplit(config["link_url"]).hostname
-    if (domain != "ai.sglbl.cn" or config["placement"] != "relay_hub"
+    destination = urlsplit(config["link_url"])
+    domain = destination.hostname
+    if (destination.scheme != "https" or destination.netloc != "ai.sglbl.cn" or destination.path != "/sign-up"
+            or not parse_qs(destination.query).get("aff") or config["placement"] != "relay_hub"
             or config["sponsor_name"] != "SglblAPI" or not config["is_enabled"]):
         raise ValueError("Expected the reviewed SglblAPI relay campaign")
     slots = call("ads?placement=relay_hub")
@@ -66,7 +68,7 @@ def configure(config: dict, apply: bool, opener=urlopen, admin_url="http://127.0
 
     target = {field: config[field] for field in FIELDS}
     current = matches[0] if matches else None
-    if current and (current["sponsor_name"] != config["sponsor_name"] or urlsplit(current["link_url"]).hostname != domain):
+    if current and (current["sponsor_name"] != config["sponsor_name"] or current["link_url"] != target["link_url"]):
         raise ValueError("Conflicting SglblAPI ad identity")
     # The two catalogues are independent. Check the live campaign order, including schedules.
     with opener(Request(admin_url.rstrip("/") + "/api/v1/ads?placement=relay_hub&limit=6"), timeout=15) as response:
@@ -100,18 +102,25 @@ def configure(config: dict, apply: bool, opener=urlopen, admin_url="http://127.0
     if sponsored.index((station["sort_order"], RELAY_ID)) + 1 != RELAY_RANK:
         raise ValueError("Enabling sponsorship would not put SglblAPI fourth in the directory")
 
+    if station["url"] not in ("https://ai.sglbl.cn/", "https://ai.sglbl.cn", target["link_url"]):
+        raise ValueError("Unexpected SglblAPI directory destination, check its referral before updating")
+    relay_patch = {}
+    if station["url"] != target["link_url"]:
+        relay_patch["url"] = target["link_url"]
+    if not station["is_sponsored"]:
+        relay_patch["is_sponsored"] = True
     changed = current is None or any(current.get(field) != value for field, value in target.items())
     action = "create" if current is None else "update" if changed else "unchanged"
     if apply and changed:
         current = call("ads" if current is None else f"ads/{current['id']}", target, "POST" if current is None else "PATCH")
-    if apply and not station["is_sponsored"]:
-        call(f"relays/{RELAY_ID}", {"is_sponsored": True}, "PATCH")
+    if apply and relay_patch:
+        call(f"relays/{RELAY_ID}", relay_patch, "PATCH")
     return {
         "ad_action": action,
         "ad_id": current.get("id") if current else None,
         "ad_rank": AD_RANK,
         "ad_sort_order": target["sort_order"],
-        "relay_action": "unchanged" if station["is_sponsored"] else "update",
+        "relay_action": "update" if relay_patch else "unchanged",
         "relay_id": RELAY_ID,
         "relay_rank": RELAY_RANK,
     }

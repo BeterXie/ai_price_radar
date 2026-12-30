@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, ArrowClockwise, Plus, Trash } from "@phosphor-icons/react";
 import { HomeBanner } from "@/components/home-banner";
+import { HomeBannerMotionEditor } from "@/components/home-banner-motion-editor";
 import { BANNER_KINDS, BANNER_NAVIGATION, MAX_HOME_BANNERS, bannerDraft, bannerStatus, emptyBanner, localDateTime, utcDateTime } from "@/lib/home-banner";
-import type { HomeBannerContent, HomeBannerContentPage, HomeBannerAdmin, HomeBannerAdminList, HomeBannerInput, HomeBannerSettings } from "@/lib/types";
+import type { HomeBannerContent, HomeBannerContentPage, HomeBannerAdmin, HomeBannerAdminList, HomeBannerInput, HomeBannerMotion, HomeBannerSettings } from "@/lib/types";
 
 function errorMessage(value: unknown, fallback: string): string {
   if (!value || typeof value !== "object" || !("detail" in value)) return fallback;
@@ -20,6 +21,7 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
   const headerKey = JSON.stringify(headers);
   const stableHeaders = useMemo<Record<string, string>>(() => ({ ...JSON.parse(headerKey), "Content-Type": "application/json" }), [headerKey]);
   const [data, setData] = useState<HomeBannerAdminList | null>(null);
+  const [motionDraft, setMotionDraft] = useState<HomeBannerMotion | null>(null);
   const [draft, setDraft] = useState<HomeBannerInput | null>(null);
   const [baseline, setBaseline] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -33,6 +35,7 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
   const [searchMessage, setSearchMessage] = useState("");
   const [timezone, setTimezone] = useState("");
   const dirty = draft !== null && JSON.stringify(draft) !== baseline;
+  const motionDirty = motionDraft !== null && JSON.stringify(motionDraft) !== JSON.stringify(data?.motion);
 
   const request = useCallback(async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
     const res = await fetch(`${apiBase}/api/v1/admin/${path}`, { ...options, headers: stableHeaders, credentials: "include", cache: "no-store" });
@@ -59,6 +62,7 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
     try {
       const next = await request<HomeBannerAdminList>("home-banners");
       setData(next);
+      setMotionDraft(null);
       const selected = selection === "first" ? next.items[0] : next.items.find(item => item.id === selection);
       const refreshed = selected ? bannerDraft(selected) : null;
       setSelectedId(selected?.id ?? null);
@@ -71,27 +75,28 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
   }, [request]);
 
   const refresh = () => {
-    if (dirty && !window.confirm("放弃尚未保存的更改并刷新？")) return;
+    if ((dirty || motionDirty) && !window.confirm("放弃尚未保存的更改并刷新？")) return;
     void load(selectedId);
   };
 
   useEffect(() => { void load(); setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone); }, [load]);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !motionDirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, motionDirty]);
 
-  const updateSetting = async (values: Partial<HomeBannerSettings>) => {
+  const updateSetting = async (values: { enabled?: boolean; autoplay?: boolean; motion?: Partial<HomeBannerMotion> }) => {
     setBusy(true); setError(""); setMessage("");
     try {
       const settings = await request<HomeBannerSettings>("home-banners/settings", { method: "PATCH", body: JSON.stringify(values) });
       setData(previous => previous ? { ...previous, ...settings } : previous);
+      if (values.motion) setMotionDraft(null);
       setMessage(values.enabled !== undefined
         ? settings.enabled ? "已开启 · 刷新首页生效" : "已关闭 · 刷新首页生效"
-        : "已保存");
-    } catch (e) { setError(e instanceof Error ? e.message : "开关保存失败，已保留原状态"); }
+        : values.motion ? "动效已保存 · 刷新首页生效" : "已保存");
+    } catch (e) { setError(e instanceof Error ? e.message : "设置保存失败，请重试"); }
     finally { setBusy(false); }
   };
 
@@ -184,11 +189,18 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
           <label className="banner-master-switch"><input type="checkbox" role="switch" aria-label="首页 Banner 总开关" checked={data?.enabled ?? false} disabled={busy || !data}
             onChange={e => void updateSetting({ enabled: e.target.checked })} /><span>{!data ? "未读取" : data.enabled ? "已开启" : "已关闭"}</span></label>
         </div>
-        {data && <label className="banner-autoplay"><input type="checkbox" checked={data.autoplay} disabled={busy} onChange={e => void updateSetting({ autoplay: e.target.checked })} />自动播放 <span>7 秒</span></label>}
+        {data && <label className="banner-autoplay"><input type="checkbox" checked={data.autoplay} disabled={busy} onChange={e => void updateSetting({ autoplay: e.target.checked })} />自动播放</label>}
       </div>
       {error && <p className="banner-admin-error" role="alert">{error}</p>}
       {message && <p className="banner-admin-status" role="status">{message}</p>}
       {!data ? <div className="banner-admin-loading"><span>{busy ? "加载中…" : "加载失败"}</span><button type="button" className="button-secondary" disabled={busy} onClick={() => void load()}>重试</button></div> : <>
+        <HomeBannerMotionEditor data={data} adsEnabled={adsEnabled} busy={busy} motion={motionDraft ?? data.motion}
+          dirty={motionDirty} onChange={value => setMotionDraft(JSON.stringify(value) === JSON.stringify(data.motion) ? null : value)}
+          onSave={() => {
+            if (!motionDraft) return;
+            const motion = Object.fromEntries(Object.entries(motionDraft).filter(([key, value]) => value !== data.motion[key as keyof HomeBannerMotion]));
+            void updateSetting({ motion });
+          }} />
         <div className="banner-admin-grid">
           <aside className="banner-admin-queue" aria-label="轮播内容及顺序">
             <div className="banner-admin-section-heading"><h3>内容</h3><span>{data.items.filter(item => item.is_enabled && (!item.ends_at || new Date(item.ends_at).getTime() > Date.now())).length} / {MAX_HOME_BANNERS} 启用</span><button type="button" className="banner-refresh" aria-label="刷新首页轮播" disabled={busy} onClick={refresh}><ArrowClockwise size={15} /></button></div>
@@ -212,7 +224,7 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
           {draft ? <div className="banner-admin-workspace">
             <section className="banner-admin-preview" data-device={device} aria-label="Banner 内容预览">
               <div className="banner-admin-section-heading"><h3>{selectedId === null ? "新建内容" : "预览"}</h3><span>{dirty ? "未保存" : "已保存"}</span><div className="segments" role="group" aria-label="预览尺寸"><button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>桌面</button><button type="button" aria-pressed={device === "mobile"} onClick={() => setDevice("mobile")}>手机</button></div></div>
-              <HomeBanner preview mobilePreview={device === "mobile"} data={{ enabled: true, autoplay: false, items: [{ ...draft, id: selectedId ?? 0, title: draft.title || "标题" }] }} />
+              <HomeBanner preview="static" mobilePreview={device === "mobile"} data={{ enabled: true, autoplay: false, motion: motionDraft ?? data.motion, items: [{ ...draft, id: selectedId ?? 0, title: draft.title || "标题" }] }} />
             </section>
             <form key={selectedId ?? "new"} className="banner-editor" onSubmit={save}>
               <fieldset disabled={busy} className="banner-editor-group"><legend>内容</legend><div className="banner-editor-fields">

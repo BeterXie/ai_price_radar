@@ -12,7 +12,7 @@ from ..schemas import PromoClickResponse
 from ..security import require_admin
 from ..services.community_skills import list_community_skills
 from ..services.home_banners import (
-    AUTOPLAY_KEY, ENABLED_KEY, PLACEMENT, admin_banner, banner_rows,
+    AUTOPLAY_KEY, ENABLED_KEY, MOTION_KEY, PLACEMENT, admin_banner, banner_rows,
     article_banner_media, banner_settings, lock_banner_config, public_banners, validate_banner,
 )
 from .public import _enforce_client_rate_limit
@@ -55,15 +55,20 @@ def list_banners(response: Response, db: Session = Depends(get_db)):
 @admin_router.patch("/settings", response_model=HomeBannerSettings)
 def update_settings(payload: HomeBannerSettingsUpdate, db: Session = Depends(get_db)):
     lock_banner_config(db)
-    for field, key in (("enabled", ENABLED_KEY), ("autoplay", AUTOPLAY_KEY)):
-        value = getattr(payload, field)
-        if value is None:
-            continue
-        setting = db.scalar(select(SystemSetting).where(SystemSetting.key == key))
+    changes = {}
+    if payload.enabled is not None:
+        changes[ENABLED_KEY] = "true" if payload.enabled else "false"
+    if payload.autoplay is not None:
+        changes[AUTOPLAY_KEY] = "true" if payload.autoplay else "false"
+    if payload.motion is not None and payload.motion.model_fields_set:
+        current = banner_settings(db).motion
+        changes[MOTION_KEY] = current.model_copy(update=payload.motion.model_dump(exclude_unset=True)).model_dump_json()
+    for key, value in changes.items():
+        setting = db.get(SystemSetting, key)
         if setting is None:
-            db.add(SystemSetting(key=key, value="true" if value else "false"))
+            db.add(SystemSetting(key=key, value=value))
         else:
-            setting.value = "true" if value else "false"
+            setting.value = value
     db.commit()
     return banner_settings(db)
 

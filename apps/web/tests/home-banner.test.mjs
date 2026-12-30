@@ -4,7 +4,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HomeBanner } from "../components/home-banner.tsx";
 import { getHomeBanners } from "../lib/api.ts";
-import { bannerStatus, bannerDraft, emptyBanner } from "../lib/home-banner.ts";
+import { DEFAULT_BANNER_MOTION, bannerStatus, bannerDraft, emptyBanner } from "../lib/home-banner.ts";
+import { HomeBannerMotionEditor } from "../components/home-banner-motion-editor.tsx";
 
 const item = (id, values = {}) => ({ ...emptyBanner(), id, title: `精选内容 ${id}`, link_url: "/skills", ...values });
 const render = (items, values = {}) => renderToStaticMarkup(createElement(HomeBanner, { data: { enabled: true, autoplay: true, items, ...values } }));
@@ -12,6 +13,36 @@ const render = (items, values = {}) => renderToStaticMarkup(createElement(HomeBa
 test("disabled or empty banners render nothing, including spacing and controls", () => {
   assert.equal(render([item(1)], { enabled: false }), "");
   assert.equal(render([]), "");
+});
+
+test("configured timing, height and disabled shrink apply at first paint", () => {
+  const items = [item(1, { image_only: true, image_url: "/s.webp" }), item(2)];
+  const motion = { ...DEFAULT_BANNER_MOTION, transition_ms: 0, shrink_duration_ms: 800, settled_height: "tall" };
+  const html = render(items, { motion });
+  assert.match(html, /data-height="tall"/);
+  assert.match(html, /data-intro="expanded"/);
+  assert.match(html, /--banner-fade:0ms/);
+  assert.match(html, /--banner-shrink-time:800ms/);
+  const fixed = render(items, { motion: { ...motion, shrink_enabled: false } });
+  assert.match(fixed, /data-height="full"/);
+  assert.match(fixed, /data-intro="settled"/);
+});
+
+test("motion preview runs the real intro without publishing sponsor links or tracking clicks", () => {
+  const data = { enabled: true, autoplay: true, motion: DEFAULT_BANNER_MOTION, items: [
+    item(1, { content_type: "sponsor", image_only: true, image_url: "/sg.webp", link_url: "https://example.com/join" }), item(2),
+  ] };
+  for (const preview of ["static", "playback"]) {
+    const html = renderToStaticMarkup(createElement(HomeBanner, { data, preview }));
+    assert.ok(html.includes(`data-intro="${preview === "static" ? "settled" : "expanded"}"`));
+    assert.doesNotMatch(html, /home-banner-link|example.com/);
+  }
+  const motion = { ...DEFAULT_BANNER_MOTION, interval_ms: 4500, shrink_delay_ms: 0 };
+  const settings = renderToStaticMarkup(createElement(HomeBannerMotionEditor, { data, adsEnabled: true, motion, busy: false, dirty: true }));
+  assert.match(settings, /每张 4.5 秒/);
+  assert.match(settings, /0 秒后/);
+  assert.match(settings, /试播动效/);
+  assert.match(settings, /保存动效/);
 });
 
 test("SSR exposes the first slide and makes hidden slides inert", () => {
@@ -80,7 +111,7 @@ test("banner fetch uses fresh data and safely collapses on failure", async conte
   const mockedFetch = context.mock.method(globalThis, "fetch", async () => {
     return new Response("unavailable", { status: 503 });
   });
-  assert.deepEqual(await getHomeBanners(), { enabled: false, autoplay: false, items: [] });
+  assert.deepEqual(await getHomeBanners(), { enabled: false, autoplay: false, motion: DEFAULT_BANNER_MOTION, items: [] });
   assert.equal(mockedFetch.mock.callCount(), 1);
   assert.equal(mockedFetch.mock.calls[0].arguments[1].cache, "no-store");
 });

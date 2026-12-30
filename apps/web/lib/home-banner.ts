@@ -1,6 +1,11 @@
-import type { HomeBannerAdmin, HomeBannerInput, HomeBannerKind, HomeBannerNavigation } from "./types";
+import type { HomeBannerAdmin, HomeBannerInput, HomeBannerKind, HomeBannerMotion, HomeBannerNavigation } from "./types";
 
 export const MAX_HOME_BANNERS = 4;
+
+export const DEFAULT_BANNER_MOTION: HomeBannerMotion = {
+  interval_ms: 7000, transition_ms: 220, shrink_enabled: true,
+  shrink_delay_ms: 5000, shrink_duration_ms: 2600, settled_height: "standard",
+};
 
 export const BANNER_NAVIGATION: Record<HomeBannerNavigation, string> = {
   radial: "中心扩散", expand: "卡片展开", fade: "淡入", direct: "直接跳转", new_tab: "新窗口",
