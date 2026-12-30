@@ -23,6 +23,8 @@ from common import session_for  # noqa: E402
 
 
 def test_dujiao_submission_detection_approval_and_atomic_publication(tmp_path, monkeypatch):
+    import export_snapshot
+    monkeypatch.setattr(export_snapshot, "DEFAULT_OUTPUT_DIR", tmp_path / "feed")
     database_path = tmp_path / "intake-e2e.db"
     database_url = f"sqlite:///{database_path.as_posix()}"
     engine = create_engine(database_url)

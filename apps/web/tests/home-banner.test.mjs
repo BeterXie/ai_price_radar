@@ -6,9 +6,16 @@ import { HomeBanner } from "../components/home-banner.tsx";
 import { getHomeBanners } from "../lib/api.ts";
 import { DEFAULT_BANNER_MOTION, bannerStatus, bannerDraft, emptyBanner } from "../lib/home-banner.ts";
 import { HomeBannerMotionEditor } from "../components/home-banner-motion-editor.tsx";
+import { inventoryTime } from "../components/inventory-status.tsx";
 
 const item = (id, values = {}) => ({ ...emptyBanner(), id, title: `精选内容 ${id}`, link_url: "/skills", ...values });
 const render = (items, values = {}) => renderToStaticMarkup(createElement(HomeBanner, { data: { enabled: true, autoplay: true, items, ...values } }));
+
+test("inventory dashboard reads unzoned database dates as UTC", () => {
+  assert.match(inventoryTime("2026-12-30T08:00:00"), /16:00/);
+  assert.equal(inventoryTime("2026-12-30T08:00:00Z"), inventoryTime("2026-12-30T16:00:00+08:00"));
+  assert.equal(inventoryTime("invalid"), "暂无");
+});
 
 test("disabled or empty banners render nothing, including spacing and controls", () => {
   assert.equal(render([item(1)], { enabled: false }), "");
@@ -93,6 +100,19 @@ test("whole-banner links carry the configured effect and videos wait until visib
   assert.match(html, /src="\/poster.webp"/);
   assert.doesNotMatch(html, /<video|src="\/movie.mp4"/);
   assert.match(render([item(2, { navigation_mode: "new_tab" })]), /target="_blank"/);
+});
+
+test("article slides reuse the configured cover on mobile, leaving media and sponsor layouts alone", () => {
+  const article = { content_type: "news", link_url: "/skills/story", image_url: "/story.webp" };
+  const html = render([item(1, article), item(2, { ...article, mobile_image_url: "/mobile.webp" })]);
+  assert.match(html, /home-banner-slide"[^>]*data-article="true"/);
+  assert.match(html, /home-banner-media" data-mobile="true"/);
+  assert.match(html, /src="\/story.webp"/);
+  assert.match(html, /srcSet="\/mobile.webp"/);
+  assert.match(render([item(1, { link_url: "/skills/story" })]), /data-article="true"/);
+  for (const override of [{ video_url: "/movie.mp4" }, { image_only: true }, { content_type: "sponsor" }]) {
+    assert.doesNotMatch(render([item(1, { ...article, ...override })]), /data-article="true"/);
+  }
 });
 
 test("image-only banners keep a useful title until their poster loads, with no video controls", () => {

@@ -20,7 +20,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from ..core.config import get_settings
 from ..database import SessionLocal, get_db
-from ..models import CollectorJob
+from ..models import CollectorJob, OfferProbeRequest
+from ..services.collector_inventory import InventoryObservation, apply_inventory
 from ..services.collector_protocol import MAX_COMPRESSED, parse_bundle
 
 
@@ -50,6 +51,10 @@ class Lease(BaseModel):
 class Failure(Lease):
     error: str = Field(min_length=1, max_length=500)
     retryable: bool = True
+
+
+class InventoryBatch(Lease):
+    observations: list[InventoryObservation] = Field(min_length=1, max_length=400)
 
 
 def utcnow():
@@ -97,8 +102,33 @@ def heartbeat(job_id: UUID, payload: Lease, db: Session = Depends(get_db)):
     _active(job, payload.token)
     job.lease_expires_at = utcnow() + timedelta(minutes=5)
     job.updated_at = utcnow()
+    send_priorities = job.kind == "inventory" and job.active_lane == "ldxp" and job.status == "running"
     db.commit()
+    if send_priorities:
+        pending = db.execute(
+            select(OfferProbeRequest.id, OfferProbeRequest.target_key)
+            .where(OfferProbeRequest.platform == "ldxp", OfferProbeRequest.status == "pending")
+            .order_by(OfferProbeRequest.priority, OfferProbeRequest.created_at).limit(20)
+        )
+        return {"ok": True, "priority_shops": [[rid, token] for rid, token in pending]}
     return {"ok": True}
+
+
+@router.post("/{job_id}/inventory")
+def inventory(job_id: UUID, payload: InventoryBatch, db: Session = Depends(get_db)):
+    job = db.scalar(select(CollectorJob).where(CollectorJob.id == str(job_id)).with_for_update())
+    if job is None:
+        raise HTTPException(404, "unknown collector job")
+    _active(job, payload.token)
+    if (job.kind not in ("inventory", "hot_ldxp") or job.active_lane != "ldxp" or
+            job.status != "running" or len(job.sources) != 1 or job.sources[0].get("connector") != "ldxp"):
+        raise HTTPException(409, "no active inventory scan")
+    applied = apply_inventory(db, job, payload.observations, utcnow())
+    db.commit()
+    if applied:
+        from ..services.catalog import clear_public_read_caches
+        clear_public_read_caches(clear_history=False)
+    return {"ok": True, "applied": applied}
 
 
 @router.post("/{job_id}/failure")
@@ -175,7 +205,8 @@ async def result(job_id: UUID, request: Request, x_collector_lease: str = Header
                 job = db.scalar(select(CollectorJob).where(CollectorJob.id == identity).with_for_update())
                 _active(job, x_collector_lease)
                 job.result_file = target.name
-                job.result_summary = {"sources": len(summaries), "records": sum(x["count"] for x in summaries),
+                job.result_summary = {**(job.result_summary or {}), "collected_at": utcnow().isoformat(),
+                                      "sources": len(summaries), "records": sum(x["count"] for x in summaries),
                                       "failures": sum(x["status"] != "ok" for x in summaries)}
                 job.status = "collected"
                 job.lease_expires_at = None

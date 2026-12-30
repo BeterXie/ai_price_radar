@@ -33,6 +33,39 @@ def _mock_config(original):
     return read
 
 
+def test_incremental_observations_are_acknowledged_in_order(worker, monkeypatch):
+    import sqlite3
+    job = dict(kind="inventory", token="test", id="job", created_at="2026-12-30T12:00:00+00:00")
+    with sqlite3.connect(worker.DATA / "ldxp_crawler.db") as db:
+        db.execute("CREATE TABLE candidates(token TEXT, status TEXT)")
+        db.execute("INSERT INTO candidates VALUES ('store','success'), ('failed','error')")
+        db.execute("""CREATE TABLE matches(id INTEGER PRIMARY KEY, token TEXT, product_key TEXT, product_url TEXT,
+                    collected_at TEXT, stock_count INTEGER, product_status TEXT, listed_price REAL)""")
+        for i, (shop, hour) in enumerate([("store", 11), ("failed", 12), ("store", 12), ("store", 13)], 1):
+            db.execute("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?)", (i, shop, str(i), f"https://wzyp.cn/item/{i}",
+                       f"2026-12-30T{hour}:10:00+00:00", i, "有货", 23.5))
+    monkeypatch.setattr(worker, "request", lambda *_: {"ok": False})
+    assert worker.checkpoint_inventory(job, 0) == 0
+    batches = []
+    def accept(path, body):
+        batches.append(body["observations"])
+        return {"ok": True}
+    monkeypatch.setattr(worker, "request", accept)
+    assert worker.send_inventory(job, 0) == 4
+    assert worker.send_inventory(job, 4) == 4
+    assert len(batches) == 1 and [item["key"] for item in batches[0]] == ["3", "4"]
+    assert batches[0][0]["price"] == "23.50"
+    with sqlite3.connect(worker.DATA / "ldxp_crawler.db") as db:
+        db.executemany("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?)", (
+            (i, "store", "x" * 301 if i == 5 else str(i), f"https://wzyp.cn/item/{i}",
+             "2026-12-30T13:30:00+00:00", 1, "有货", 23.5) for i in range(5, 811)
+        ))
+    job["inventory_cursor"] = 4
+    worker.drain_inventory(job, threading.Event())
+    assert [len(part) for part in batches[1:]] == [399, 400, 6]
+    assert batches[-1][-1]["key"] == "810" and job["inventory_cursor"] == 810
+
+
 def test_worker_rejects_local_files_or_manifest_changes_before_collection(worker, monkeypatch):
     from uuid import uuid4
     job={'id':str(uuid4()),'release':'test','kind':'scan','token':'x',

@@ -678,8 +678,11 @@ def test_staging_conflict_retries_the_same_artifact_without_collecting_again(run
     assert outcome["deferred"] and outcome["retry"] == 1
     db.refresh(job)
     assert (job.status, job.active_lane, job.result_file, job.attempts) == ("collected", "ldxp", artifact, 3)
-    assert job.result_summary == {"count": 1, "publication_conflict_retries": 1}
+    assert job.result_summary["count"] == job.result_summary["publication_conflict_retries"] == 1
     assert not db.scalar(select(CatalogSnapshot))
+    assert publish_ready(db, directory, release="test")["deferred"]
+    job.lease_expires_at = None
+    db.commit()
     assert publish_ready(db, directory, release="test")["published"]
     assert db.scalar(select(Offer)).stock_count == 6
     assert db.query(CatalogSnapshot).count() == 1
@@ -697,11 +700,42 @@ def test_repeated_staging_conflicts_release_the_lane_at_the_limit(runtime, monke
     monkeypatch.setattr(collector_jobs, "_publish_prepared_sources", conflict)
     for _ in range(collector_jobs.MAX_PUBLICATION_CONFLICT_RETRIES):
         assert publish_ready(db, directory, release="test")["deferred"]
+        db.refresh(job)
+        assert job.lease_expires_at is not None
+        job.lease_expires_at = None
+        db.commit()
     with pytest.raises(StagedCatalogConflict):
         publish_ready(db, directory, release="test")
     db.refresh(job)
     assert job.status == "failed" and job.active_lane is None
     assert enqueue(db, "inventory", "test")["created"]
+
+
+def test_old_bundle_cannot_undo_a_newer_inventory_observation(runtime):
+    from common import Offer, OfferHistory
+    db, directory = runtime
+    now = datetime.now(timezone.utc)
+    write_job_bundle(db, directory, {**ldxp_record(), "stock_count": 20, "listed_price": "23.50",
+                                     "observed_at": now.isoformat()})
+    publish_ready(db, directory, release="test")
+    write_job_bundle(db, directory, {**ldxp_record(), "stock_count": 0, "product_status": "缺货",
+                                     "listed_price": "22", "observed_at": (now - timedelta(hours=2)).isoformat()})
+    result = publish_ready(db, directory, release="test")
+    current = db.scalar(select(Offer).where(Offer.snapshot_id == result["snapshot_id"]))
+    assert (current.stock_count, current.stock_status, float(current.price)) == (20, "in_stock", 23.5)
+    assert db.query(OfferHistory).count() == 1
+
+
+def test_inventory_can_pass_an_older_waiting_catalog_scan(runtime):
+    db, directory = runtime
+    scan = CollectorJob(id=str(uuid4()), kind="scan", status="collected", release="test",
+                        active_lane="catalog", created_at=datetime.now(timezone.utc) - timedelta(minutes=45))
+    db.add(scan)
+    db.commit()
+    inventory = write_job_bundle(db, directory, ldxp_record())
+    assert publish_ready(db, directory, release="test")["job_id"] == inventory.id
+    db.refresh(scan)
+    assert scan.status == "collected"
 
 
 def test_publish_ready_defers_instead_of_failing_when_publication_lock_busy(runtime, monkeypatch):

@@ -93,6 +93,38 @@ def test_seed_lane_state_copies_verified_session_once(tmp_path: Path):
     assert lane.storage_state.read_text(encoding="utf-8") == '{"cookies": [2]}'
 
 
+def test_running_scan_prioritizes_only_approved_tokens_and_deduplicates_request(tmp_path: Path):
+    priority = tmp_path / "priority.json"
+    lanes, spares = build_lanes(tmp_path / "profile", tmp_path / "state.json", [], 1)
+    def outcome(lane, row):
+        if row["token"] == "S0":
+            priority.write_text('[[1, "outside"], [2, "S4"]]', encoding="utf-8")
+        if row["token"] == "S1":
+            priority.write_text('[[2, "S4"], [3, "S0"]]', encoding="utf-8")
+        return "success", ""
+    recorder = Recorder(outcome)
+    results = []
+    summary = run_lanes(candidates(5), lanes, spares, recorder.factory, [], collect(results),
+                        lane_block_limit=3, logger=LOGGER, priority_file=priority)
+    assert not summary.circuit_broken and summary.unscanned == 0
+    assert [r[1] for r in results] == ["S0", "S4", "S1", "S0", "S2", "S3"]
+
+
+@pytest.mark.parametrize("status", ["blocked", "challenge_required", "rate_limited"])
+def test_priority_never_retries_blocked_shop(tmp_path: Path, status):
+    path = tmp_path / "priority.json"
+    lanes, spares = build_lanes(tmp_path / "profile", tmp_path / "state.json", [], 1)
+    def outcome(_lane, candidate):
+        if candidate["token"] == "S0":
+            path.write_text('[[1,"S0"]]', encoding="utf-8")
+            return status, ""
+        return "success", ""
+    recorder = Recorder(outcome)
+    run_lanes(candidates(3), lanes, spares, recorder.factory, [], collect([]),
+              lane_block_limit=3, logger=LOGGER, priority_file=path)
+    assert [token for _, token in recorder.calls].count("S0") == 1
+
+
 def test_every_candidate_is_scanned_once_across_lanes(tmp_path: Path):
     proxies = [f"http://8.8.8.{index}:8800" for index in range(1, 4)]
     lanes, spares = build_lanes(tmp_path / "p", tmp_path / "s.json", proxies, 4)
@@ -159,6 +191,31 @@ def test_proxy_transport_failure_switches_to_spare_and_requeues_once(tmp_path: P
     assert all(status == "success" for _, _, status in results)
     assert not any(lane == "proxy-8.8.8.1_8800" for lane, _, _ in results)
     assert summary.unscanned == 0
+
+
+def test_priority_request_during_transport_retry_has_one_result(tmp_path: Path):
+    priority = tmp_path / "priority.json"
+    lanes, spares = build_lanes(tmp_path / "p", tmp_path / "s.json",
+                                ["http://8.8.8.1:8800", "http://8.8.8.2:8800"], 2)
+    failed = threading.Event()
+    retrying = threading.Event()
+    def outcome(lane, candidate):
+        if lane.proxy == "http://8.8.8.1:8800":
+            priority.write_text(f'[[1,"{candidate["token"]}"]]', encoding="utf-8")
+            failed.set()
+            return "network_error", "net::ERR_TUNNEL_CONNECTION_FAILED"
+        if not lane.proxy and not retrying.is_set():
+            failed.wait(3)
+            retrying.wait(3)
+        if lane.proxy:
+            retrying.set()
+        return "success", ""
+    recorder = Recorder(outcome)
+    results = []
+    summary = run_lanes(candidates(8), lanes, spares, recorder.factory, [], collect(results),
+                        lane_block_limit=3, logger=LOGGER, priority_file=priority)
+    assert failed.is_set() and retrying.is_set() and not summary.unscanned
+    assert sorted(token for _, token, _ in results) == [f"S{i}" for i in range(8)]
 
 
 def test_all_lanes_blocked_reports_circuit_break(tmp_path: Path):

@@ -14,7 +14,7 @@ from typing import Any
 from pydantic_core import from_json
 
 from .catalog_vocabulary import BRAND_ALIASES, normalize_search
-from .stock_state import is_stock_available, stock_rank, stock_state, stock_confirm_hours_from_env
+from .stock_state import stock_rank, stock_state, stock_confirm_hours_from_env
 
 
 class SnapshotUnavailable(ValueError):
@@ -137,7 +137,7 @@ class SnapshotCatalog:
         return (now or datetime.now(timezone.utc)) - self.stock_confirm
 
     def stock_state(self, offer: dict, *, now: datetime | None = None) -> str:
-        """"in_stock" only while the observation is fresh; older in-stock rows are "unconfirmed"."""
+        """Apply the same confirmation window as live quotes at read time."""
         return stock_state(offer.get("stock_status"), timestamp(offer["observed_at"]), self.stock_cutoff(now))
 
     def matching_rows(self, query: QuoteQuery, *, now: datetime | None = None) -> list[tuple[dict, dict]]:
@@ -151,7 +151,8 @@ class SnapshotCatalog:
             observed = timestamp(offer["observed_at"])
             if observed < cutoff:
                 continue
-            available = is_stock_available(offer.get("stock_status"), observed, stock_cutoff)
+            state = stock_state(offer.get("stock_status"), observed, stock_cutoff)
+            available = state == "in_stock"
             if query.brand and product["brand"] != query.brand:
                 continue
             if any(term not in offer["search_text"] for term in query.terms):
@@ -166,12 +167,11 @@ class SnapshotCatalog:
                     continue
             elif query.delivery and offer["delivery_type"] != query.delivery:
                 continue
-            if query.stock == "in_stock" and not available:
+            if query.stock and query.stock != state:
                 continue
             if any(wanted and offer.get(field) != wanted for field, wanted in (
                 ("account_access", query.access),
                 ("service_period", query.period), ("currency", query.currency),
-                ("stock_status", query.stock if query.stock != "in_stock" else ""),
             )):
                 continue
             if query.warranty == "covered" and offer.get("warranty", "unknown") in ("none", "unknown"):

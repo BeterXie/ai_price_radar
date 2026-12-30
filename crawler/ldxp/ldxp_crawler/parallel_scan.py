@@ -13,6 +13,7 @@ lane to a spare proxy and re-queue that shop once.
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import queue
 import re
@@ -130,11 +131,37 @@ def run_lanes(
     lane_block_limit: int,
     max_proxy_switches: int = 3,
     logger: logging.Logger,
+    priority_file: Optional[Path] = None,
 ) -> LaneSummary:
     """Scan ``candidates`` across lanes; ``handle_result`` returns True to stop every lane."""
-    work: "queue.Queue[tuple[Any, bool]]" = queue.Queue()
-    for candidate in candidates:
-        work.put((candidate, False))
+    approved = {row["token"]: row for row in candidates}
+    work = {token: (candidate, False) for token, candidate in approved.items()}
+    work_lock = threading.Lock()
+    running: set[str] = set()
+    blocked: set[str] = set()
+    handled: set[int] = set()
+
+    def take_next():
+        with work_lock:
+            if stop.is_set():
+                return None
+            token = next((key for key in work if key not in running), None)
+            if priority_file and priority_file.is_file():
+                try:
+                    priorities = json.loads(priority_file.read_text(encoding="utf-8"))
+                    for rid, requested in priorities:
+                        if requested not in approved or rid in handled or requested in running or requested in blocked:
+                            continue
+                        handled.add(rid)
+                        token = requested
+                        work.setdefault(token, (approved[token], False))
+                        break
+                except (OSError, ValueError, TypeError):
+                    logger.warning("优先核验列表不可读，继续原扫描顺序")
+            if token is None:
+                return None
+            running.add(token)
+            return work.pop(token)
     messages: "queue.Queue[tuple[str, Any, Any, str]]" = queue.Queue()
     stop = threading.Event()
     spare_lock = threading.Lock()
@@ -147,27 +174,31 @@ def run_lanes(
         consecutive_blocks = 0
         with scanner_factory(lane) as scanner:
             while not stop.is_set():
-                try:
-                    candidate, retried = work.get_nowait()
-                except queue.Empty:
+                task = take_next()
+                if task is None:
                     return "done", None
+                candidate, retried = task
                 result = scanner.scan_shop(candidate, keywords)
-                if lane.proxy and result.status == "network_error" and PROXY_FAILURE_RE.search(result.error or ""):
-                    logger.warning("代理出口 %s 连接失败，停用该出口：%s", lane.name, (result.error or "")[:200])
-                    if retried:
-                        messages.put(("result", candidate, result, lane.name))
+                transport_failed = lane.proxy and result.status == "network_error" and PROXY_FAILURE_RE.search(result.error or "")
+                with work_lock:
+                    if result.status in BLOCK_STATUSES:
+                        blocked.add(candidate["token"])
+                    if result.status == "rate_limited":
+                        stop.set()
+                    # Enqueue the result or its single retry before releasing
+                    # the token to either the ordinary or priority queue.
+                    if transport_failed and not retried:
+                        work[candidate["token"]] = (candidate, True)
                     else:
-                        work.put((candidate, True))
+                        messages.put(("result", candidate, result, lane.name))
+                    running.discard(candidate["token"])
+                if transport_failed:
+                    logger.warning("代理出口 %s 连接失败，停用该出口：%s", lane.name, (result.error or "")[:200])
                     replacement = next_spare() if switches_left > 0 else None
                     if replacement is not None:
                         replacement = replace(replacement, profile_dir=lane.profile_dir, storage_state=lane.storage_state)
                         return "proxy_failed", replacement
                     return "no_proxy", None
-                if result.status == "rate_limited":
-                    # Stop every lane at once; waiting for the coordinator would let
-                    # the other egress lanes keep requesting the rate-limited site.
-                    stop.set()
-                messages.put(("result", candidate, result, lane.name))
                 if result.status in BLOCK_STATUSES:
                     consecutive_blocks += 1
                     if result.status == "rate_limited" or (lane_block_limit > 0 and consecutive_blocks >= lane_block_limit):
@@ -209,6 +240,6 @@ def run_lanes(
             stop.set()
     for thread in threads:
         thread.join()
-    unscanned = work.qsize()
+    unscanned = len(work)
     every_lane_blocked = unscanned > 0 and all(reason in {"blocked", "no_proxy", "failed"} for reason in lane_reasons.values())
     return LaneSummary(stopped_by_policy or every_lane_blocked, unscanned, lane_reasons)

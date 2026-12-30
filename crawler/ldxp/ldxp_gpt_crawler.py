@@ -174,6 +174,7 @@ def add_scan_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--rescan", action="store_true", help="重新扫描成功过的店铺")
     parser.add_argument("--matched-only", action="store_true", help="只扫描已有命中商品的店铺")
+    parser.add_argument("--priority-file", type=Path, help="本轮已收录店铺的优先核验队列")
     parser.add_argument("--tokens", default="", help="仅定向扫描指定店铺 token（逗号分隔，用于热点快刷）")
     parser.add_argument("--no-retry-failed", action="store_true")
     parser.add_argument(
@@ -624,6 +625,7 @@ def run_scan(args: argparse.Namespace, db: StateDB, logger: logging.Logger) -> d
         summary = run_lanes(
             candidates, lanes, spares, scanner_for, keywords, handle_result,
             lane_block_limit=args.circuit_breaker, logger=logger,
+            priority_file=getattr(args, "priority_file", None) if args.matched_only else None,
         )
         circuit_broken = summary.circuit_broken
         if circuit_broken and not note:

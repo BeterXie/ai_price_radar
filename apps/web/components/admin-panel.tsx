@@ -26,6 +26,7 @@ import { money, stockLabel } from "@/lib/format";
 import { publicSourcePlatform } from "@/lib/source-intake.mjs";
 import { SourceDiscoveryPanel } from "@/components/source-discovery-panel";
 import { OfferClassificationReview } from "@/components/offer-classification-review";
+import { InventoryStatus, inventoryTime } from "@/components/inventory-status";
 import { SkillsAdminPanel } from "@/components/skills-admin-panel";
 import { CouponsAdminPanel } from "@/components/coupons-admin-panel";
 import { PromoAdminPanel } from "@/components/promo-admin-panel";
@@ -42,7 +43,7 @@ const API = process.env.NEXT_PUBLIC_API_BASE_URL || "";
 export type AdminTab = "sites" | "settings" | "promo" | "users" | "coupons" | "intakes" | "skills" | "discovery" | "reports" | "offers";
 type CategoryMode = "all" | "restricted" | "unclassified" | ProductCategory;
 type StatusFilter = "all" | "active" | "pending";
-type StockFilter = "all" | "in_stock" | "out_of_stock";
+type StockFilter = "all" | "in_stock" | "out_of_stock" | "unconfirmed";
 type ScopeFilter = "current" | "all";
 type OfferSort = "frontend" | "updated_desc" | "price_asc" | "price_desc";
 type ReportFilter = "open" | "resolved" | "rejected" | "all";
@@ -67,6 +68,7 @@ type AdminOffer = {
   id: number;
   shop: string;
   shop_token?: string;
+  source_platform?: string;
   title: string;
   original_category?: string | null;
   product_slug: string | null;
@@ -76,6 +78,7 @@ type AdminOffer = {
   currency: string;
   stock_count?: number | null;
   stock_status: string;
+  stock_state?: string;
   approved: boolean;
   active: boolean;
   hidden_reason?: string | null;
@@ -147,6 +150,7 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("current");
   const [offerSearch, setOfferSearch] = useState("");
   const [reclassifyingOfferId, setReclassifyingOfferId] = useState<number | null>(null);
+  const [probingShop, setProbingShop] = useState<string | null>(null);
   const [applyManualToSimilar, setApplyManualToSimilar] = useState<boolean>(true);
   const [reclassifyingAll, setReclassifyingAll] = useState(false);
   const [actionToast, setActionToast] = useState<string>("");
@@ -190,6 +194,20 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
   const headers = { "X-Admin-Key": key };
   // Child panels must use a verified credential, and remount when it changes.
   const verifiedHeaders = { "X-Admin-Key": verifiedKey };
+  async function probeShop(offer: AdminOffer) {
+    if (!offer.shop_token || probingShop) return;
+    setProbingShop(offer.shop_token);
+    try {
+      const response = await fetch(`${API}/api/v1/admin/offers/${offer.id}/probe`, { method: "POST", headers: verifiedHeaders });
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      setActionToast(result.queued ? `${offer.shop} · ${result.created ? "已加入优先核验" : "已在核验队列中"}` : "暂时无法加入核验队列");
+    } catch {
+      setActionToast("提交核验失败，请稍后再试");
+    } finally {
+      setProbingShop(null);
+    }
+  }
   const hasScrolledToIntakeRef = useRef(false);
   const offerRequestSeqRef = useRef(0);
   const settingsReady = settingsLoadState === "loaded";
@@ -1755,9 +1773,7 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
           <section className="data-table-frame overflow-hidden border border-[color:var(--line-strong)] bg-[color:var(--panel)]">
           <div className="border-b border-[color:var(--line-strong)] bg-[color:var(--subtle)] px-5 py-4">
             <h2 className="text-base font-semibold">报价与分类管理</h2>
-            <p className="mt-0.5 text-xs text-black/55">
-              前后台分类与展示顺序严格对齐。支持按品牌、产品分类及【受限/已隐藏】专区分类查看，并在每个商品项直接执行公开审批、限制隐藏、自动算法检测及目标归类。
-            </p>
+            {activeTab === "offers" && verifiedKey && <InventoryStatus api={API} adminKey={verifiedKey} />}
           </div>
 
           {/* Navigation Rails matching Frontend */}
@@ -2034,6 +2050,7 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
                 <option value="all">全部库存状态</option>
                 <option value="in_stock">仅看有货</option>
                 <option value="out_of_stock">仅看缺货</option>
+                <option value="unconfirmed">库存待确认</option>
               </select>
 
               <button
@@ -2096,7 +2113,9 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
                           {offer.brand ? `${offer.brand} / ` : ""}{offer.product_name || offer.product_slug}
                         </span>
                       )}
-                      {offer.stock_status === "in_stock" ? (
+                      {offer.stock_state === "unconfirmed" ? (
+                        <span className="status-pill status-warning">库存待确认</span>
+                      ) : offer.stock_status === "in_stock" ? (
                         <span
                           className="status-pill status-success"
                           title={offer.stock_count !== null && offer.stock_count !== undefined ? `当前在售库存 ${offer.stock_count} 件` : "在售有货"}
@@ -2174,23 +2193,18 @@ export function AdminPanel({ previewState }: { previewState?: "error" }) {
                   <div className="text-sm">
                     <span className="mono font-semibold">{money(offer.price, offer.currency)}</span>
                     <br />
-                    <span
-                      className={`text-xs ${
-                        offer.stock_status === "in_stock"
-                          ? "font-medium text-[color:var(--success)]"
-                          : offer.stock_status === "out_of_stock"
-                          ? "text-[color:var(--danger)]"
-                          : "text-black/40"
-                      }`}
-                    >
-                      {stockLabel(offer.stock_status)}
-                      {offer.stock_count !== null && offer.stock_count !== undefined
-                        ? ` · ${offer.stock_count}件`
-                        : ""}
-                    </span>
+                    <time dateTime={offer.observed_at || undefined} className="text-xs text-[color:var(--muted)]" title="最近观测时间（北京时间）">
+                      {inventoryTime(offer.observed_at)}
+                    </time>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {offer.source_platform === "ldxp" && offer.shop_token && offer.active && offer.approved && (
+                      <button type="button" onClick={() => probeShop(offer)} disabled={Boolean(probingShop)}
+                        className="tactile inline-flex items-center gap-1.5 rounded-lg border hairline px-3 py-2 text-xs disabled:opacity-50">
+                        <Storefront size={14} />{probingShop === offer.shop_token ? "提交中" : "核验店铺"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={reclassifyingOfferId === offer.id}

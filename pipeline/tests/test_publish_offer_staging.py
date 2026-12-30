@@ -235,6 +235,33 @@ def test_concurrent_manual_decision_aborts_merge_without_overwriting_it(pg_engin
         assert offer.price == Decimal("30.00") and offer.snapshot_id == snapshot_id
 
 
+def test_new_snapshot_keeps_a_concurrent_review_and_publishes_other_inventory(pg_engine):
+    offer_id, old_snapshot = seed(pg_engine)
+    with Session(pg_engine) as publisher:
+        products = ensure_products(publisher)
+        upsert_offer(publisher, record(token="another-shop", product_key="two", product_url="https://stage.example/two"),
+                     products, old_snapshot)
+        publisher.commit()
+        staging = prepare_offer_staging(publisher)
+        new_snapshot = begin_snapshot(publisher, "ldxp").id
+        for row in publisher.scalars(select(Offer)):
+            row.stock_count = 17
+            row.observed_at = utcnow()
+            row.snapshot_id = new_snapshot
+        publisher.flush()
+        with Session(pg_engine) as admin:
+            admin.execute(update(ApiOffer).where(ApiOffer.id == offer_id).values(
+                approved=False, tags=["manual_unapproved"], classification_confidence=100, click_count=15))
+            admin.commit()
+        staging.apply(publisher)
+        publisher.commit()
+    with Session(pg_engine) as db:
+        rows = db.scalars(select(Offer).order_by(Offer.id)).all()
+        assert len(rows) == 2 and all(row.stock_count == 17 and row.snapshot_id == new_snapshot for row in rows)
+        assert not rows[0].approved and rows[0].tags == ["manual_unapproved"]
+        assert rows[0].classification_confidence == 100 and rows[0].click_count == 15
+
+
 def test_new_offer_and_history_merge_with_real_foreign_keys(pg_engine):
     seed(pg_engine)
     with Session(pg_engine) as db:

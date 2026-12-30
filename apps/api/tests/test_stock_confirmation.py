@@ -362,6 +362,25 @@ def test_clicks_older_than_the_window_do_not_count(popularity_catalog):
     ]
 
 
+def test_expired_zero_is_not_a_new_confirmation_or_a_price_candidate(catalog):
+    from app.services.stock_state import stock_state
+
+    data, client = catalog
+    data.product("chatgpt-plus", "OpenAI", "ChatGPT Plus")
+    data.offer("expired", "chatgpt-plus", "Plus", "1", stock="out_of_stock", age=STALE)
+    data.offer("fresh", "chatgpt-plus", "Plus", "20")
+    params = {"sort": "price_asc"}
+    rows = client.get("/api/v1/products/chatgpt-plus/offers", params=params).json()["items"]
+    assert [r["stock_state"] for r in rows] == ["in_stock", "unconfirmed"]
+    assert rows[1]["stock_status"] == "out_of_stock" and not rows[1]["stock_confirmed"]
+    cutoff = data.now - timedelta(hours=3)
+    for state in ("out_of_stock", "in_stock"):
+        assert stock_state(state, cutoff, cutoff) == state
+        assert stock_state(state, cutoff - timedelta(microseconds=1), cutoff) == "unconfirmed"
+        assert stock_state(state, None, cutoff) == "unconfirmed"
+    assert stock_state("unavailable", None, cutoff) == "unavailable"
+
+
 def test_snapshot_catalog_treats_stale_in_stock_as_unconfirmed():
     from app.services.snapshot_catalog import QuoteQuery, SnapshotCatalog
 
@@ -408,6 +427,9 @@ def test_snapshot_catalog_treats_stale_in_stock_as_unconfirmed():
     assert [offer["id"] for _, offer in catalog.search(QuoteQuery(product="chatgpt-plus"), now=now)] == [2]
     assert [offer["id"] for _, offer in catalog.search(QuoteQuery(product="chatgpt-plus", stock="in_stock", related=True), now=now)] == [2]
     assert [offer["id"] for _, offer in catalog.search(QuoteQuery(product="chatgpt-plus", related=True), now=now)] == [2, 1, 3]
+    sold = QuoteQuery(product="chatgpt-plus", stock="out_of_stock")
+    assert [o["id"] for _, o in catalog.search(sold, now=now)] == [3]
+    assert not catalog.search(sold, now=now + timedelta(hours=3))
 
 
 def test_public_catalog_excludes_unavailable_offers_and_closed_shops(catalog):

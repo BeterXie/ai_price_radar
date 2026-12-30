@@ -70,7 +70,7 @@ export type Offer = {
   currency: string;
   stock_count: number | null;
   stock_status: string;
-  /** "in_stock" only when confirmed recently; "unconfirmed" = reported in stock but stale (待确认). */
+  /** "unconfirmed" = the last positive or negative observation has expired. */
   stock_state?: string;
   stock_confirmed?: boolean;
   auto_delivery: boolean | null;

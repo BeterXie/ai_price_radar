@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import func, inspect, or_, select, update
+from sqlalchemy import case, func, inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from common import ImportLockUnavailable, parse_dt, session_for, utcnow
@@ -225,10 +225,26 @@ def _maybe_publish_standalone_kmdian(db, result_dir: Path) -> dict | None:
 def publish_ready(db, result_dir: Path, *, release: str | None = None):
     if not release:
         raise ValueError("collector release is required for publication")
-    job = db.scalar(select(CollectorJob).where(CollectorJob.status.in_(("collected", "publishing")))
-                    .order_by(CollectorJob.created_at).with_for_update(skip_locked=True).limit(1))
+    now = utcnow()
+    # Finish files for committed snapshots first. Uncommitted, independent
+    # inventory can pass a catalog retry, but don't starve an old ready scan.
+    priority = case(
+        (CollectorJob.published_snapshot_id.is_not(None), 0),
+        (CollectorJob.status == "publishing", 1),
+        (CollectorJob.updated_at < now - timedelta(hours=2), 2),
+        (CollectorJob.kind.in_(("hot_ldxp", "inventory")), 3),
+        else_=4,
+    )
+    job = db.scalar(select(CollectorJob).where(
+        CollectorJob.status.in_(("collected", "publishing")),
+        or_(CollectorJob.status == "publishing", CollectorJob.lease_expires_at.is_(None),
+            CollectorJob.lease_expires_at <= now),
+    ).order_by(priority, CollectorJob.created_at, CollectorJob.id).with_for_update(skip_locked=True).limit(1))
     if job is None:
         db.rollback()
+        if db.scalar(select(CollectorJob.id).where(CollectorJob.status == "collected").limit(1)):
+            db.rollback()
+            return {"published": False, "deferred": True, "reason": "publication retry cooling down"}
         standalone = _maybe_publish_standalone_kmdian(db, result_dir)
         if standalone is not None:
             return standalone
@@ -296,7 +312,9 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
         job.status, job.active_lane, job.error = "failed", None, "source has no authoritative intake approval"
         db.commit()
         return {"job_id": identity, "approval_changed": True}
-    job.status = "publishing"
+    job.status, job.lease_expires_at = "publishing", None
+    job.result_summary = {**(job.result_summary or {}), "publish_started_at": now.isoformat()}
+    job.error = ""
     db.commit()
     try:
         with tempfile.TemporaryDirectory(prefix="collector-publish-") as directory:
@@ -384,6 +402,7 @@ def publish_ready(db, result_dir: Path, *, release: str | None = None):
                 if retries < MAX_PUBLICATION_CONFLICT_RETRIES:
                     job.result_summary = {**job.result_summary, "publication_conflict_retries": retries + 1}
                     job.status = "collected"
+                    job.lease_expires_at = utcnow() + timedelta(seconds=60 * (2 ** retries))
                     db.commit()
                     return {"job_id": identity, "deferred": True, "reason": str(exc), "retry": retries + 1}
             job.status, job.active_lane = "failed", None

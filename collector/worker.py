@@ -8,6 +8,7 @@ import logging
 import errno
 import os
 import signal
+import sqlite3
 from pathlib import Path
 import subprocess
 import shutil
@@ -106,11 +107,77 @@ def request(path, body):
         return response.json()
 
 
+def send_inventory(job, cursor):
+    """Read committed shop results in insertion order while the browser continues scanning."""
+    path = DATA / "ldxp_crawler.db"
+    if not path.is_file():
+        return cursor
+    start = datetime.fromisoformat(job["created_at"]).astimezone(timezone.utc).replace(microsecond=0)
+    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+    try:
+        rows = conn.execute("""
+            SELECT m.id, m.token, m.product_key, m.product_url, m.collected_at,
+                   m.stock_count, m.product_status, m.listed_price
+            FROM matches m JOIN candidates c ON c.token=m.token
+            WHERE m.id > ? AND m.collected_at >= ? AND c.status='success'
+            ORDER BY m.id LIMIT 400
+        """, (cursor, start.isoformat())).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return cursor
+    permitted = set(job["sources"][0].get("hot_tokens") or []) if job["kind"] == "hot_ldxp" else None
+    observations = []
+    for _, shop, key, url, observed_at, count, status, price in rows:
+        if permitted is not None and shop not in permitted:
+            continue
+        if any(not isinstance(value, str) or not 1 <= len(value) <= limit
+               for value, limit in ((shop, 128), (key, 300), (url, 2048))):
+            continue
+        if count is not None and (type(count) is not int or not 0 <= count <= 2147483647):
+            continue
+        try:
+            if datetime.fromisoformat(observed_at).tzinfo is None:
+                continue
+        except (TypeError, ValueError):
+            continue
+        observations.append({
+            "shop": shop, "key": key, "url": url, "observed_at": observed_at, "count": count,
+            "status": str(status or "")[:80],
+            "price": f"{price:.2f}" if isinstance(price, (int, float)) and 0.01 <= price <= 9999999999.99 else None,
+        })
+    if observations:
+        result = request(f"/api/v1/internal/collectors/{job['id']}/inventory",
+                         {"token": job["token"], "observations": observations})
+        if not result.get("ok"):
+            raise RuntimeError("inventory checkpoint was not acknowledged")
+    return rows[-1][0]
+
+
+def checkpoint_inventory(job, cursor):
+    try:
+        return send_inventory(job, cursor)
+    except Exception as exc:
+        # Losing an optional checkpoint must never revoke a healthy lease.
+        logger.warning("inventory checkpoint deferred job=%s error=%s", job["id"], type(exc).__name__)
+        return cursor
+
+
+def drain_inventory(job, lost):
+    cursor = job.get("inventory_cursor", 0)
+    while not lost.is_set():
+        next_cursor = checkpoint_inventory(job, cursor)
+        if next_cursor <= cursor:
+            return
+        cursor = next_cursor
+        job["inventory_cursor"] = cursor
+
+
 def heartbeat(job, stopped, lost):
     failures = 0
     while not stopped.wait(30):
         try:
-            request(f"/api/v1/internal/collectors/{job['id']}/heartbeat", {"token": job["token"]})
+            reply = request(f"/api/v1/internal/collectors/{job['id']}/heartbeat", {"token": job["token"]})
             failures = 0
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code in (401, 403, 409):
@@ -122,6 +189,15 @@ def heartbeat(job, stopped, lost):
         if failures >= 3:
             lost.set()
             return
+        if not failures and job["kind"] in ("inventory", "hot_ldxp") and not stopped.is_set():
+            if job["kind"] == "inventory" and "priority_shops" in reply:
+                try:
+                    atomic_json(DATA / "jobs" / str(UUID(job["id"])) / "priority.json", reply["priority_shops"])
+                except OSError as exc:
+                    logger.warning("priority list deferred job=%s error=%s", job["id"], type(exc).__name__)
+            if not job.get("draining_inventory"):
+                cursor = checkpoint_inventory(job, job.get("inventory_cursor", 0))
+                job["inventory_cursor"] = max(job.get("inventory_cursor", 0), cursor)
 
 
 def run_command(args, lost, *, capture=False):
@@ -174,8 +250,7 @@ def ldxp_scan_passes(kind, *, hot_tokens: list[str] | None = None):
     return passes
 
 
-def scan(kind, lost, *, hot_tokens: list[str] | None = None):
-    import sqlite3
+def scan(kind, lost, *, hot_tokens: list[str] | None = None, priority_file: Path | None = None):
     for index, pass_args in enumerate(ldxp_scan_passes(kind, hot_tokens=hot_tokens)):
         args = ["xvfb-run", "-a", sys.executable, "/app/ldxp_gpt_crawler.py", "scan",
                 "--db", str(DATA / "ldxp_crawler.db"), "--rescan", "--browser-profile", str(DATA / "browser_profile"),
@@ -183,6 +258,8 @@ def scan(kind, lost, *, hot_tokens: list[str] | None = None):
                 "--shop-timeout", "120", "--page-wait", "2", "--request-interval", "2",
                 "--manual-challenge-seconds", "0", "--circuit-breaker", "3",
                 "--keywords", *KEYWORDS]
+        if priority_file and kind == "inventory" and index == 0:
+            args.extend(["--priority-file", str(priority_file)])
         run_command(args, lost)
         with sqlite3.connect(str(DATA / "ldxp_crawler.db")) as db:
             row = db.execute("SELECT attempted,successful,circuit_broken FROM scan_runs ORDER BY id DESC LIMIT 1").fetchone()
@@ -246,7 +323,10 @@ def collect(job, lost):
             for spec in sources:
                 if spec["connector"] == "ldxp":
                     hot_tokens.extend(str(t).strip() for t in (spec.get("hot_tokens") or []) if str(t or "").strip())
-        scan(job["kind"], lost, hot_tokens=hot_tokens or None)
+        scan(job["kind"], lost, hot_tokens=hot_tokens or None, priority_file=directory / "priority.json")
+        if job["kind"] in ("inventory", "hot_ldxp") and job.get("created_at"):
+            job["draining_inventory"] = True
+            drain_inventory(job, lost)
         scan_done.touch()
     totals = {"bytes": 0, "count": 0}
     budget_lock = threading.Lock()
