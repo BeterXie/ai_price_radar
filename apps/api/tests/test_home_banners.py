@@ -14,12 +14,17 @@ from sqlalchemy.pool import StaticPool
 from app.core.config import get_settings
 from app.database import Base, get_db
 from app.main import app
-from app.models import AdSlot, CommunitySkill
+from app.models import AdSlot, CommunitySkill, SystemSetting
 from app.services.db_migration import ensure_home_banner_columns
+from app.services.home_banners import MOTION_KEY
 
 ADMIN = {"X-Admin-Key": "home-banner-test-key"}
 ADMIN_PATH = "/api/v1/admin/home-banners"
 PUBLIC_PATH = "/api/v1/home-banners"
+DEFAULT_MOTION = {
+    "interval_ms": 7000, "transition_ms": 220, "shrink_enabled": True,
+    "shrink_delay_ms": 5000, "shrink_duration_ms": 2600, "settled_height": "standard",
+}
 
 
 @pytest.fixture
@@ -54,7 +59,7 @@ def test_banner_master_switch_retains_content_and_does_not_leak_to_ads(setup):
     assert client.get(ADMIN_PATH).status_code == 401
     assert client.patch(ADMIN_PATH + "/settings", json={"enabled": True}).status_code == 401
     row = create(client)
-    assert client.get(PUBLIC_PATH).json() == {"enabled": False, "autoplay": True, "items": []}
+    assert client.get(PUBLIC_PATH).json() == {"enabled": False, "autoplay": True, "motion": DEFAULT_MOTION, "items": []}
     enable(client)
     public = client.get(PUBLIC_PATH)
     assert public.headers["cache-control"] == "no-store"
@@ -72,6 +77,48 @@ def test_banner_master_switch_retains_content_and_does_not_leak_to_ads(setup):
     assert saved["id"] == row["id"] and saved["is_enabled"] and saved["click_count"] == 1
     enable(client)
     assert len(client.get(PUBLIC_PATH).json()["items"]) == 1
+
+
+def test_motion_settings_are_independent_partial_updates_and_survive_toggles(setup):
+    client, _ = setup
+    row = create(client)
+    url = ADMIN_PATH + "/settings"
+    patch = {"interval_ms": 3500, "transition_ms": 0, "shrink_delay_ms": 0,
+             "shrink_duration_ms": 900, "settled_height": "tall"}
+    assert client.patch(url, json={"motion": patch}).status_code == 401
+    result = client.patch(url, headers=ADMIN, json={"autoplay": False, "motion": patch})
+    assert result.json() == {"enabled": False, "autoplay": False, "motion": {**DEFAULT_MOTION, **patch}}
+    client.patch(url, headers=ADMIN, json={"motion": {"shrink_enabled": False}})
+    enable(client)
+    public = client.get(PUBLIC_PATH).json()
+    assert public["motion"] == {**patch, "shrink_enabled": False}
+    assert public["enabled"] and not public["autoplay"]
+    assert [item["id"] for item in public["items"]] == [row["id"]]
+    assert client.get(ADMIN_PATH, headers=ADMIN).json()["motion"] == public["motion"]
+
+
+@pytest.mark.parametrize("field,invalid", [
+    ("interval_ms", 1999), ("interval_ms", 60001), ("transition_ms", 1501), ("transition_ms", -1),
+    ("shrink_enabled", "yes"), ("shrink_delay_ms", -1), ("shrink_delay_ms", 30001),
+    ("shrink_duration_ms", 0), ("shrink_duration_ms", 10001), ("settled_height", "8px"),
+    ("interval_ms", 2000.5), ("transition_ms", True), ("unrelated", 10),
+])
+def test_invalid_motion_rejects_entire_patch(setup, field, invalid):
+    client, _ = setup
+    response = client.patch(ADMIN_PATH + "/settings", headers=ADMIN,
+                            json={"enabled": True, "motion": {field: invalid}})
+    assert response.status_code == 422
+    assert client.get(PUBLIC_PATH).json() == {"enabled": False, "autoplay": True, "motion": DEFAULT_MOTION, "items": []}
+
+
+def test_malformed_stored_motion_falls_back_without_hiding_banner(setup):
+    client, db = setup
+    create(client)
+    enable(client)
+    db.add(SystemSetting(key=MOTION_KEY, value='{"interval_ms":0}'))
+    db.commit()
+    public = client.get(PUBLIC_PATH).json()
+    assert public["items"] and public["motion"] == DEFAULT_MOTION
 
 
 def test_ad_toggle_only_filters_sponsors_and_keeps_original_placement(setup):

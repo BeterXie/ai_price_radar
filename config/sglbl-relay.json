@@ -1,9 +1,9 @@
 {
   "placement": "relay_hub",
   "sponsor_name": "SglblAPI",
-  "title": "不降智的快速稳定AI中转站",
-  "description": "支持对话、编程和图像生成。按量充值或按月订阅，提供自建号池分区，价格透明。",
-  "cta_text": "冲冲冲！",
+  "title": "Claude · GPT · DeepSeek 多模型 API",
+  "description": "按量付费或包月订阅，支持对话、编程和图像生成。",
+  "cta_text": "注册体验 API",
   "link_url": "https://ai.sglbl.cn/sign-up?utm_source=pricememo&aff=KbdL",
   "image_url": "/sponsors/sglbl.svg",
   "sort_order": 27,

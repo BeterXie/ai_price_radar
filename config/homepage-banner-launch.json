@@ -18,13 +18,14 @@
     {
       "content_type": "sponsor",
       "theme": "sand",
-      "title": "SglblAPI · 连接你的 AI 工作流",
+      "title": "SglblAPI · 注册体验多模型 API",
       "description": "",
       "sponsor_name": "SglblAPI",
-      "cta_text": "了解服务",
-      "image_url": "/banners/sglbl-ai-workflow.webp",
+      "cta_text": "注册体验 API",
+      "image_url": "/banners/sglbl-api-v2.webp",
+      "mobile_image_url": "/banners/sglbl-api-mobile-v2.webp",
       "logo_url": "/sponsors/sglbl.svg",
-      "image_alt": "SglblAPI：连接你的 AI 工作流，对话、编程、图像。",
+      "image_alt": "SglblAPI 支持 Claude、GPT 和 DeepSeek，按量付费或包月订阅。注册体验 API。",
       "image_only": true,
       "navigation_mode": "new_tab"
     },

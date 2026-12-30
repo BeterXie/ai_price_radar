@@ -1,3 +1,4 @@
+import { DEFAULT_BANNER_MOTION } from "./home-banner";
 import type {
   AdSlotListOut,
   HomeBannerList,
@@ -196,7 +197,7 @@ export async function getHomeBanners(): Promise<HomeBannerList> {
   try {
     return await apiFetch<HomeBannerList>("/api/v1/home-banners", 0, { cache: "no-store" }, 1200);
   } catch {
-    return { enabled: false, autoplay: false, items: [] };
+    return { enabled: false, autoplay: false, motion: DEFAULT_BANNER_MOTION, items: [] };
   }
 }
 

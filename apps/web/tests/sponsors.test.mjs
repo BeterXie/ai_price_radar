@@ -297,7 +297,9 @@ test("relay partner board follows the live order and renders a sixth active plac
     ["sidrune", "auto-code", "digitalcats", "dstar", "sglbl", "llmport"]);
   assert.match(html, /data-logo="sglbl"[\s\S]+relay-prism[\s\S]+SglblAPI/);
   assert.equal((html.match(/href="https:\/\/ai\.sglbl\.cn\/sign-up\?utm_source=pricememo&amp;aff=KbdL"/g) || []).length, 3);
-  assert.match(html, /冲冲冲！/);
+  assert.match(html, /Claude · GPT · DeepSeek 多模型 API/);
+  assert.match(html, /aria-label="注册体验 API · SglblAPI"/);
+  assert.doesNotMatch(html, /冲冲冲！/);
   assert.equal((html.match(/赞助<\/span>/g) || []).length, 6);
   assert.match(html, /实际活动条款由广告配置提供/);
   assert.match(html, /href="https:\/\/example.com\/\?placement=relay_hub"/);
@@ -328,7 +330,7 @@ test("empty relay sponsorship stays out of the catalogue", () => {
 test("both snapshot station views reuse the SglblAPI campaign image and keep their own links without API reads", async (context) => {
   const campaign = { ...slot(23, "relay_hub"), ...JSON.parse(readFileSync(new URL("../../../config/sglbl-relay.json", import.meta.url), "utf8")) };
   const station = {
-    id: 34, name: "SglblAPI", url: "https://ai.sglbl.cn/", is_sponsored: true,
+    id: 34, name: "SglblAPI", url: campaign.link_url, is_sponsored: true,
     supported_models: [], groups: [], tags: [], health: { status: "healthy", recent_samples: [] },
   };
   let generation = 1;
@@ -337,7 +339,8 @@ test("both snapshot station views reuse the SglblAPI campaign image and keep the
   context.mock.method(fs, "readFile", async () => Buffer.from(JSON.stringify({
     schema_version: "pricememo.relays.v1", revision: "a".repeat(32), generated_at: new Date().toISOString(),
     relays: { enabled: true, total: 4, items: [
-      station, { ...station, id: 35, is_sponsored: false }, { ...station, id: 36, url: "https://ai.sglbl.cn.example.org/" },
+      station, { ...station, id: 35, is_sponsored: false, url: "https://ai.sglbl.cn/" },
+      { ...station, id: 36, url: "https://ai.sglbl.cn.example.org/" },
       { ...station, id: 1, name: "LLMPort", url: "https://llmp.org/" },
     ] },
     sponsors: { enabled: true, items: [campaign] }, advertise_enabled: false,
@@ -356,6 +359,7 @@ test("both snapshot station views reuse the SglblAPI campaign image and keep the
     assert.ok(board.includes('src="' + campaign.image_url + '"'));
     assert.ok(html.includes('src="' + campaign.image_url + '"'));
     assert.doesNotMatch(html, /\/api\/v1\/relays\/34\/icon/);
+    assert.equal((html.match(/href="https:\/\/ai\.sglbl\.cn\/sign-up\?utm_source=pricememo&amp;aff=KbdL"/g) || []).length, 2);
     assert.match(html, /href="https:\/\/ai\.sglbl\.cn\/"/);
     assert.match(html, /\/api\/v1\/relays\/35\/icon/);
     assert.match(html, /\/api\/v1\/relays\/36\/icon/);

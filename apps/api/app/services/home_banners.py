@@ -6,13 +6,16 @@ from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from ..home_banner_schemas import HomeBannerAdmin, HomeBannerInput, HomeBannerList, HomeBannerPublic, HomeBannerSettings, clean_banner_video
-from ..models import AdSlot, CommunitySkill
+from ..home_banner_schemas import (
+    HomeBannerAdmin, HomeBannerInput, HomeBannerList, HomeBannerMotion, HomeBannerPublic, HomeBannerSettings, clean_banner_video,
+)
+from ..models import AdSlot, CommunitySkill, SystemSetting
 from .promo import AD_SLOTS_ENABLED_KEY, _as_utc, is_ad_live, public_link, setting_enabled
 
 PLACEMENT = "home_banner"
 ENABLED_KEY = "home_banner_enabled"
 AUTOPLAY_KEY = "home_banner_autoplay"
+MOTION_KEY = "home_banner_motion"
 MAX_ACTIVE_BANNERS = 4
 
 
@@ -36,9 +39,20 @@ def article_banner_media(markdown: str) -> dict[str, str]:
 
 
 def banner_settings(db: Session) -> HomeBannerSettings:
+    rows = dict(db.execute(
+        select(SystemSetting.key, SystemSetting.value)
+        .where(SystemSetting.key.in_((ENABLED_KEY, AUTOPLAY_KEY, MOTION_KEY)))
+    ).all())
+    try:
+        motion = HomeBannerMotion.model_validate_json(rows.get(MOTION_KEY) or "{}")
+    except ValueError:
+        # An invalid motion setting must not take the entire carousel offline.
+        motion = HomeBannerMotion()
+    truthy = {"1", "true", "yes", "on"}
     return HomeBannerSettings(
-        enabled=setting_enabled(db, ENABLED_KEY, default=False),
-        autoplay=setting_enabled(db, AUTOPLAY_KEY, default=True),
+        enabled=(rows.get(ENABLED_KEY) or "").strip().lower() in truthy,
+        autoplay=(rows.get(AUTOPLAY_KEY) or "true").strip().lower() in truthy,
+        motion=motion,
     )
 
 
