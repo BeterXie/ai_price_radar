@@ -315,6 +315,11 @@ def _engine_cache_key(db: Session) -> tuple[int, int | None]:
     return id(getattr(bind, "engine", bind)), pinned[1].id if pinned and pinned[1] else None
 
 
+def clear_shop_inventory_cache() -> None:
+    """Refresh shop details now. Let aggregate pages use their bounded read TTL."""
+    _shop_detail_cache.clear()
+
+
 def clear_click_read_caches() -> None:
     """Drop read caches that include click/activity counters after a recorded click."""
     _shop_detail_cache.clear()

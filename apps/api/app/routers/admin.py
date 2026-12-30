@@ -555,15 +555,20 @@ def stats(db: Session = Depends(get_db)) -> AdminStats:
 
 @router.get("/inventory-status")
 def inventory_status(db: Session = Depends(get_db)) -> dict:
-    from ..models import CollectorJob, OfferProbeRequest
+    from ..models import CatalogSnapshot, CollectorJob, OfferProbeRequest
 
     inventory = CollectorJob.kind.in_(("inventory", "hot_ldxp"))
     current = db.scalar(select(CollectorJob).where(inventory).order_by(CollectorJob.created_at.desc()).limit(1))
     latest = db.scalar(select(CollectorJob.result_summary).where(
         inventory, CollectorJob.result_summary["inventory_received_at"].as_string().is_not(None),
     ).order_by(CollectorJob.created_at.desc()).limit(1)) or {}
-    published = db.scalar(select(func.max(CollectorJob.updated_at)).where(
-        CollectorJob.kind == "inventory", CollectorJob.status == "published"))
+    # Cleaning up a two-day-old result file touches the job's updated_at.
+    # The immutable published snapshot determines the actual latest full run.
+    published = db.scalar(select(CatalogSnapshot.published_at)
+                          .join(CollectorJob, CollectorJob.published_snapshot_id == CatalogSnapshot.id)
+                          .where(CollectorJob.kind == "inventory", CollectorJob.status == "published",
+                                 CatalogSnapshot.published_at.is_not(None))
+                          .order_by(CatalogSnapshot.id.desc()).limit(1))
     pending = db.scalar(select(func.count(func.distinct(OfferProbeRequest.target_key)))
                         .where(OfferProbeRequest.platform == "ldxp", OfferProbeRequest.status == "pending"))
     summary = (current.result_summary or {}) if current else {}
