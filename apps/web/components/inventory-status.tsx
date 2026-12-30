@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowClockwise } from "@phosphor-icons/react";
+import { apiTimestamp } from "@/lib/format";
 
 type InventoryStats = {
   state: string | null;
@@ -20,7 +21,8 @@ const states: Record<string, string> = {
 };
 
 export function inventoryTime(value?: string | null) {
-  return value ? new Date(value).toLocaleString("zh-CN", {
+  const time = value ? apiTimestamp(value) : NaN;
+  return Number.isFinite(time) ? new Date(time).toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }) : "暂无";
 }
@@ -32,8 +34,10 @@ export function InventoryStatus({ api, adminKey }: { api: string; adminKey: stri
   const [loading, setLoading] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
+    let pending = false;
     const load = async () => {
-      if (document.hidden) return;
+      if (document.hidden || pending) return;
+      pending = true;
       setLoading(true);
       try {
         const response = await fetch(`${api}/api/v1/admin/inventory-status`, {
@@ -45,6 +49,7 @@ export function InventoryStatus({ api, adminKey }: { api: string; adminKey: stri
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       } finally {
+        pending = false;
         if (!controller.signal.aborted) setLoading(false);
       }
     };

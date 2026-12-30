@@ -131,11 +131,20 @@ def send_inventory(job, cursor):
     for _, shop, key, url, observed_at, count, status, price in rows:
         if permitted is not None and shop not in permitted:
             continue
-        if not shop or not key or not url or not observed_at or (count is not None and not 0 <= count <= 2147483647):
+        if any(not isinstance(value, str) or not 1 <= len(value) <= limit
+               for value, limit in ((shop, 128), (key, 300), (url, 2048))):
+            continue
+        if count is not None and (type(count) is not int or not 0 <= count <= 2147483647):
+            continue
+        try:
+            if datetime.fromisoformat(observed_at).tzinfo is None:
+                continue
+        except (TypeError, ValueError):
             continue
         observations.append({
             "shop": shop, "key": key, "url": url, "observed_at": observed_at, "count": count,
-            "status": (status or "")[:80], "price": f"{price:.2f}" if price and 0.01 <= price < 10**10 else None,
+            "status": str(status or "")[:80],
+            "price": f"{price:.2f}" if isinstance(price, (int, float)) and 0.01 <= price <= 9999999999.99 else None,
         })
     if observations:
         result = request(f"/api/v1/internal/collectors/{job['id']}/inventory",
@@ -154,9 +163,18 @@ def checkpoint_inventory(job, cursor):
         return cursor
 
 
+def drain_inventory(job, lost):
+    cursor = job.get("inventory_cursor", 0)
+    while not lost.is_set():
+        next_cursor = checkpoint_inventory(job, cursor)
+        if next_cursor <= cursor:
+            return
+        cursor = next_cursor
+        job["inventory_cursor"] = cursor
+
+
 def heartbeat(job, stopped, lost):
     failures = 0
-    cursor = 0
     while not stopped.wait(30):
         try:
             reply = request(f"/api/v1/internal/collectors/{job['id']}/heartbeat", {"token": job["token"]})
@@ -177,8 +195,9 @@ def heartbeat(job, stopped, lost):
                     atomic_json(DATA / "jobs" / str(UUID(job["id"])) / "priority.json", reply["priority_shops"])
                 except OSError as exc:
                     logger.warning("priority list deferred job=%s error=%s", job["id"], type(exc).__name__)
-            cursor = checkpoint_inventory(job, cursor)
-            job["inventory_cursor"] = cursor
+            if not job.get("draining_inventory"):
+                cursor = checkpoint_inventory(job, job.get("inventory_cursor", 0))
+                job["inventory_cursor"] = max(job.get("inventory_cursor", 0), cursor)
 
 
 def run_command(args, lost, *, capture=False):
@@ -306,7 +325,8 @@ def collect(job, lost):
                     hot_tokens.extend(str(t).strip() for t in (spec.get("hot_tokens") or []) if str(t or "").strip())
         scan(job["kind"], lost, hot_tokens=hot_tokens or None, priority_file=directory / "priority.json")
         if job["kind"] in ("inventory", "hot_ldxp") and job.get("created_at"):
-            checkpoint_inventory(job, job.get("inventory_cursor", 0))
+            job["draining_inventory"] = True
+            drain_inventory(job, lost)
         scan_done.touch()
     totals = {"bytes": 0, "count": 0}
     budget_lock = threading.Lock()

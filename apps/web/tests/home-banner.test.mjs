@@ -6,9 +6,16 @@ import { HomeBanner } from "../components/home-banner.tsx";
 import { getHomeBanners } from "../lib/api.ts";
 import { DEFAULT_BANNER_MOTION, bannerStatus, bannerDraft, emptyBanner } from "../lib/home-banner.ts";
 import { HomeBannerMotionEditor } from "../components/home-banner-motion-editor.tsx";
+import { inventoryTime } from "../components/inventory-status.tsx";
 
 const item = (id, values = {}) => ({ ...emptyBanner(), id, title: `精选内容 ${id}`, link_url: "/skills", ...values });
 const render = (items, values = {}) => renderToStaticMarkup(createElement(HomeBanner, { data: { enabled: true, autoplay: true, items, ...values } }));
+
+test("inventory dashboard reads unzoned database dates as UTC", () => {
+  assert.match(inventoryTime("2026-12-30T08:00:00"), /16:00/);
+  assert.equal(inventoryTime("2026-12-30T08:00:00Z"), inventoryTime("2026-12-30T16:00:00+08:00"));
+  assert.equal(inventoryTime("invalid"), "暂无");
+});
 
 test("disabled or empty banners render nothing, including spacing and controls", () => {
   assert.equal(render([item(1)], { enabled: false }), "");

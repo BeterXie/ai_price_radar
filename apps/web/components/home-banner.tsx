@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpRight, Pause, Play, Sparkle } from "@phosphor-icons/react";
 import { LiquidGlassLayers } from "@/components/motion/liquid-glass";
 import { BANNER_KINDS, DEFAULT_BANNER_MOTION, MAX_HOME_BANNERS } from "@/lib/home-banner";
@@ -150,29 +150,29 @@ function BannerContent({ item, priority, preview, mobilePreview, active, reduced
   item: HomeBannerPublic; priority: boolean; preview: boolean; mobilePreview: boolean;
   active: boolean; reducedMotion: boolean; onMediaInteraction: () => void;
 }) {
-  const [failedImage, setFailedImage] = useState("");
+  const [failedImages, setFailedImages] = useState<string[]>([]);
   const [loadedImage, setLoadedImage] = useState("");
   const imageRef = useRef<HTMLImageElement>(null);
   const [failedLogo, setFailedLogo] = useState("");
   const [videoPlaying, setVideoPlaying] = useState(false);
-  const [failedMobileImage, setFailedMobileImage] = useState("");
-  const mobileImage = failedMobileImage === item.mobile_image_url ? "" : item.mobile_image_url;
-  const imageKey = `${item.image_url}|${mobileImage}`;
-  const hasImage = Boolean(item.image_url || mobileImage) && failedImage !== imageKey;
+  const mobileImage = failedImages.includes(item.mobile_image_url) ? "" : item.mobile_image_url;
+  const desktopImage = failedImages.includes(item.image_url) ? "" : item.image_url;
+  const imageKey = `${desktopImage}|${mobileImage}`;
+  const hasImage = Boolean(desktopImage || mobileImage);
   const imageReady = hasImage && loadedImage === imageKey;
-  const failImage = () => {
-    if (mobileImage && item.image_url && mobileImage !== item.image_url) setFailedMobileImage(mobileImage);
-    else setFailedImage(imageKey);
-  };
+  const failImage = useCallback((image: HTMLImageElement) => {
+    const failed = mobileImage && image.currentSrc === new URL(mobileImage, document.baseURI).href
+      ? mobileImage : desktopImage || mobileImage;
+    setFailedImages(current => current.includes(failed) ? current : [...current, failed]);
+  }, [desktopImage, mobileImage]);
   useEffect(() => {
     // Cached images may finish before hydration attaches the load handler.
     const image = imageRef.current;
     if (image?.complete) {
       if (image.naturalWidth > 0) setLoadedImage(imageKey);
-      else if (mobileImage && item.image_url && mobileImage !== item.image_url) setFailedMobileImage(mobileImage);
-      else setFailedImage(imageKey);
+      else failImage(image);
     }
-  }, [imageKey, item.image_url, mobileImage]);
+  }, [imageKey, failImage]);
   const showVideo = Boolean(item.video_url) && !item.image_only;
   const kind = BANNER_KINDS[item.content_type];
   // Resolve absolute same-origin links after hydration too; linked articles use paths.
@@ -204,9 +204,9 @@ function BannerContent({ item, priority, preview, mobilePreview, active, reduced
           {mobileImage && <source media={mobilePreview ? "(min-width: 0px)" : "(max-width: 600px)"} srcSet={mobileImage} />}
           {/* Admin image hosts vary; the API validates public HTTPS URLs. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img ref={imageRef} src={item.image_url || mobileImage} alt={item.image_alt} width={600} height={400}
+          <img ref={imageRef} src={desktopImage || mobileImage} alt={item.image_alt} width={600} height={400}
             loading="eager" fetchPriority={priority ? "high" : "low"} decoding="async"
-            onLoad={() => setLoadedImage(imageKey)} onError={failImage} />
+            onLoad={() => setLoadedImage(imageKey)} onError={event => failImage(event.currentTarget)} />
         </picture> : <div className="home-banner-art" aria-hidden="true">
           <span className="home-banner-orbit" /><span className="home-banner-spark"><Sparkle size={27} weight="fill" /></span>
           <div className="home-banner-art-card"><span>PRICE MEMORY <ArrowUpRight size={14} /></span><strong>{kind.art}</strong><i /><i /><i /></div>

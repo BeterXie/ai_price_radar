@@ -55,6 +55,15 @@ def test_incremental_observations_are_acknowledged_in_order(worker, monkeypatch)
     assert worker.send_inventory(job, 4) == 4
     assert len(batches) == 1 and [item["key"] for item in batches[0]] == ["3", "4"]
     assert batches[0][0]["price"] == "23.50"
+    with sqlite3.connect(worker.DATA / "ldxp_crawler.db") as db:
+        db.executemany("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?)", (
+            (i, "store", "x" * 301 if i == 5 else str(i), f"https://wzyp.cn/item/{i}",
+             "2026-12-30T13:30:00+00:00", 1, "有货", 23.5) for i in range(5, 811)
+        ))
+    job["inventory_cursor"] = 4
+    worker.drain_inventory(job, threading.Event())
+    assert [len(part) for part in batches[1:]] == [399, 400, 6]
+    assert batches[-1][-1]["key"] == "810" and job["inventory_cursor"] == 810
 
 
 def test_worker_rejects_local_files_or_manifest_changes_before_collection(worker, monkeypatch):
