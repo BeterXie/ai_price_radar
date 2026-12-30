@@ -139,7 +139,8 @@ class OfferStaging:
                AND staged.snapshot_id IS NOT NULL AND staged.snapshot_id IS DISTINCT FROM delta.old_snapshot_id
                AND live.raw_product_id = staged.raw_product_id AND live.shop_id = staged.shop_id
                AND live.source_url = staged.source_url
-               AND staged.active AND COALESCE(staged.hidden_reason, '') = ''
+               AND staged.active IS NOT DISTINCT FROM (baseline.catalog->>'active')::boolean
+               AND staged.hidden_reason IS NOT DISTINCT FROM (baseline.catalog->>'hidden_reason')
                AND (to_jsonb(live) - CAST(:fields AS text[])) =
                    (baseline.catalog - CAST(:fields AS text[]))
              RETURNING live.id
