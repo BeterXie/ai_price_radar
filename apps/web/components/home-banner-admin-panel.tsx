@@ -93,9 +93,9 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
       const settings = await request<HomeBannerSettings>("home-banners/settings", { method: "PATCH", body: JSON.stringify(values) });
       setData(previous => previous ? { ...previous, ...settings } : previous);
       if (values.motion) setMotionDraft(null);
-      setMessage(values.enabled !== undefined
-        ? settings.enabled ? "已开启 · 刷新首页生效" : "已关闭 · 刷新首页生效"
-        : values.motion ? "动效已保存 · 刷新首页生效" : "已保存");
+      if (values.enabled !== undefined) setMessage(settings.enabled ? "已开启 · 刷新首页生效" : "已关闭 · 刷新首页生效");
+      else if (values.motion) setMessage("动效已保存 · 刷新首页生效");
+      else setMessage("已保存");
     } catch (e) { setError(e instanceof Error ? e.message : "设置保存失败，请重试"); }
     finally { setBusy(false); }
   };
@@ -195,7 +195,10 @@ export function HomeBannerAdminPanel({ apiBase, headers, adsEnabled }: { apiBase
       {message && <p className="banner-admin-status" role="status">{message}</p>}
       {!data ? <div className="banner-admin-loading"><span>{busy ? "加载中…" : "加载失败"}</span><button type="button" className="button-secondary" disabled={busy} onClick={() => void load()}>重试</button></div> : <>
         <HomeBannerMotionEditor data={data} adsEnabled={adsEnabled} busy={busy} motion={motionDraft ?? data.motion}
-          dirty={motionDirty} onChange={value => setMotionDraft(JSON.stringify(value) === JSON.stringify(data.motion) ? null : value)}
+          dirty={motionDirty} onChange={value => {
+            setMotionDraft(JSON.stringify(value) === JSON.stringify(data.motion) ? null : value);
+            setMessage("");
+          }}
           onSave={() => {
             if (!motionDraft) return;
             const motion = Object.fromEntries(Object.entries(motionDraft).filter(([key, value]) => value !== data.motion[key as keyof HomeBannerMotion]));

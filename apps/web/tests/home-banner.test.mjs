@@ -37,11 +37,25 @@ test("motion preview runs the real intro without publishing sponsor links or tra
     assert.ok(html.includes(`data-intro="${preview === "static" ? "settled" : "expanded"}"`));
     assert.doesNotMatch(html, /home-banner-link|example.com/);
   }
+});
+
+test("motion editor enables trial playback only for eligible slides, independent of live autoplay", () => {
   const motion = { ...DEFAULT_BANNER_MOTION, interval_ms: 4500, shrink_delay_ms: 0 };
-  const settings = renderToStaticMarkup(createElement(HomeBannerMotionEditor, { data, adsEnabled: true, motion, busy: false, dirty: true }));
+  const sponsor = { ...item(1, { content_type: "sponsor", sponsor_name: "SglblAPI", is_enabled: true }),
+    content_available: true, click_count: 0, sort_order: 1 };
+  const editor = (items, adsEnabled = true) => renderToStaticMarkup(createElement(HomeBannerMotionEditor, {
+    data: { enabled: true, autoplay: false, motion: DEFAULT_BANNER_MOTION, items }, adsEnabled, motion, busy: false, dirty: true,
+  }));
+  const settings = editor([sponsor]);
   assert.match(settings, /每张 4.5 秒/);
   assert.match(settings, /0 秒后/);
-  assert.match(settings, /试播动效/);
+  assert.match(settings, /首张停留后缩小/);
+  const previewButton = html => html.match(/<button\b[^>]*>试播动效<\/button>/)?.[0];
+  assert.ok(previewButton(settings));
+  assert.doesNotMatch(previewButton(settings), /disabled/);
+  assert.match(previewButton(editor([sponsor], false)), /disabled/);
+  assert.match(previewButton(editor([{ ...sponsor, is_enabled: false }])), /disabled/);
+  assert.match(previewButton(editor([])), /disabled/);
   assert.match(settings, /保存动效/);
 });
 
