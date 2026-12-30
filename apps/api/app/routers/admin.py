@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 RECLASSIFY_BATCH_SIZE = 200
 
 from ..services.account_plans import canonical_product_slug
+from ..services.stock_state import as_utc, stock_confirm_cutoff, stock_rank_clause, stock_state
+from ..core.config import get_settings
 from ..services.relay_snapshot import request_relay_snapshot
 from ..database import get_db
 from ..models import (
@@ -551,6 +553,34 @@ def stats(db: Session = Depends(get_db)) -> AdminStats:
     )
 
 
+@router.get("/inventory-status")
+def inventory_status(db: Session = Depends(get_db)) -> dict:
+    from ..models import CollectorJob, OfferProbeRequest
+
+    inventory = CollectorJob.kind.in_(("inventory", "hot_ldxp"))
+    current = db.scalar(select(CollectorJob).where(inventory).order_by(CollectorJob.created_at.desc()).limit(1))
+    latest = db.scalar(select(CollectorJob.result_summary).where(
+        inventory, CollectorJob.result_summary["inventory_received_at"].as_string().is_not(None),
+    ).order_by(CollectorJob.created_at.desc()).limit(1)) or {}
+    published = db.scalar(select(func.max(CollectorJob.updated_at)).where(
+        CollectorJob.kind == "inventory", CollectorJob.status == "published"))
+    pending = db.scalar(select(func.count(func.distinct(OfferProbeRequest.target_key)))
+                        .where(OfferProbeRequest.platform == "ldxp", OfferProbeRequest.status == "pending"))
+    summary = (current.result_summary or {}) if current else {}
+    now = utcnow()
+    waiting = summary.get("collected_at") if current and current.status == "collected" else None
+    wait_seconds = max(0, int((now - as_utc(datetime.fromisoformat(waiting))).total_seconds())) if waiting else 0
+    return {
+        "state": current.status if current else None, "pending_shops": pending or 0,
+        "last_received_at": latest.get("inventory_received_at"),
+        "last_published_at": published,
+        "lag_seconds": latest.get("inventory_lag_seconds"),
+        "applied": summary.get("inventory_applied", 0),
+        "wait_seconds": wait_seconds,
+        "retries": summary.get("publication_conflict_retries", 0),
+    }
+
+
 @router.get("/offers")
 def offers(
     approved: bool | None = None,
@@ -567,6 +597,7 @@ def offers(
     response: Response = Response(),
     db: Session = Depends(get_db),
 ) -> list[dict]:
+    confirm_cutoff = stock_confirm_cutoff(get_settings().stock_confirm_hours)
     stmt = (
         select(Offer)
         .join(Offer.shop)
@@ -609,7 +640,11 @@ def offers(
         stmt = stmt.where(Offer.approved == approved)
     if active is not None:
         stmt = stmt.where(Offer.active == active)
-    if stock_status and stock_status.strip():
+    if stock_status == "unconfirmed":
+        stmt = stmt.where(Offer.stock_status.in_(("in_stock", "out_of_stock")), Offer.observed_at < confirm_cutoff)
+    elif stock_status in ("in_stock", "out_of_stock"):
+        stmt = stmt.where(Offer.stock_status == stock_status, Offer.observed_at >= confirm_cutoff)
+    elif stock_status and stock_status.strip():
         stmt = stmt.where(Offer.stock_status == stock_status.strip())
     if brand:
         stmt = stmt.where(Product.platform == brand)
@@ -641,7 +676,7 @@ def offers(
     sort_val = sort.default if hasattr(sort, "default") else str(sort or "frontend")
     if sort_val == "frontend":
         order_clauses = [
-            case((Offer.stock_status == "in_stock", 0), else_=1),
+            stock_rank_clause(Offer.stock_status, Offer.observed_at, confirm_cutoff),
             case((Offer.currency == "CNY", 0), else_=1),
             nullslast(Offer.price.asc()),
             Offer.observed_at.desc(),
@@ -664,6 +699,7 @@ def offers(
         "id": x.id,
         "shop": x.shop.name or x.shop.token,
         "shop_token": x.shop.token,
+        "source_platform": x.shop.platform,
         "title": x.raw_product.original_name,
         "original_category": x.raw_product.original_category,
         "product_slug": x.product.slug if x.product else None,
@@ -673,6 +709,7 @@ def offers(
         "currency": x.currency,
         "stock_count": x.stock_count,
         "stock_status": x.stock_status,
+        "stock_state": stock_state(x.stock_status, x.observed_at, confirm_cutoff),
         "approved": x.approved,
         "active": x.active,
         "hidden_reason": x.hidden_reason,

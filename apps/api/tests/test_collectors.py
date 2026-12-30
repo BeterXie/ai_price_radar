@@ -76,6 +76,88 @@ def test_auth_version_fencing_and_exclusive_lease(runtime):
     assert client.post(f'/api/v1/internal/collectors/{identity}/heartbeat', headers={"X-Collector-Worker-Key": KEY}, json={"token": first['token']}).status_code == 409
 
 
+def test_inventory_checkpoints_only_update_published_matching_offers_under_live_lease(runtime):
+    from app.models import CatalogSnapshot, Offer, OfferHistory, OfferProbeRequest, Product, RawProduct, Shop
+    from app.routers.admin import inventory_status
+
+    client, factory, identity, _ = runtime
+    now = datetime.now(timezone.utc)
+    url = "https://wzyp.cn/item/abc123"
+    with factory() as db:
+        job = db.get(CollectorJob, identity)
+        job.kind, job.active_lane = "inventory", "ldxp"
+        job.created_at = now - timedelta(minutes=5)
+        job.sources = [{"connector": "ldxp", "source": "/data/ldxp_crawler.db", "intake_ids": []}]
+        snapshot = CatalogSnapshot(source="ldxp", published_at=now)
+        shop = Shop(token="store", name="test", source_url="https://wzyp.cn/shop/store", platform="ldxp")
+        product = Product(slug="one", platform="test", display_name="one")
+        db.add_all([snapshot, shop, product])
+        db.flush()
+        raw = RawProduct(shop_id=shop.id, source_product_key="abc123", original_name="one", source_url=url)
+        db.add(raw)
+        db.flush()
+        offer = Offer(shop_id=shop.id, product_id=product.id, snapshot_id=snapshot.id, raw_product_id=raw.id,
+                      source_url=url, stock_status="out_of_stock", stock_count=0, price=22, tags=["manual_override"],
+                      observed_at=now - timedelta(hours=6))
+        db.add(offer)
+        db.flush()
+        db.add(OfferProbeRequest(offer_id=offer.id, target_key="store", platform="ldxp",
+                                 created_at=now - timedelta(minutes=1), priority=1))
+        db.commit()
+        offer_id = offer.id
+    lease = claim(client).json()
+    beat = client.post(f"/api/v1/internal/collectors/{identity}/heartbeat",
+                       headers={"X-Collector-Worker-Key": KEY}, json={"token": lease["token"]})
+    assert beat.json()["priority_shops"][0][1] == "store"
+    row = dict(shop="store", key="abc123", url=url, count=20, status="有货", price="23.50",
+               observed_at=(now - timedelta(seconds=3)).isoformat())
+
+    def send(*items, token=lease["token"]):
+        return client.post(f"/api/v1/internal/collectors/{identity}/inventory",
+                           headers={"X-Collector-Worker-Key": KEY}, json={"token": token, "observations": items})
+
+    assert send(row, token="a" * 48).status_code == 409
+    assert send({**row, "url": url + "x"}, {**row, "shop": "other"}).json()["applied"] == 0
+    assert send({**row, "observed_at": (now + timedelta(days=1)).isoformat()}).json()["applied"] == 0
+    assert send(row, row).json()["applied"] == 1
+    assert send(row).json()["applied"] == 0
+    assert send({**row, "count": 0, "observed_at": (now - timedelta(seconds=6)).isoformat()}).json()["applied"] == 0
+    with factory() as db:
+        offer = db.get(Offer, offer_id)
+        assert (offer.stock_status, offer.stock_count, float(offer.price)) == ("in_stock", 20, 23.5)
+        assert offer.tags == ["manual_override"]
+        assert db.query(OfferHistory).count() == 1
+        assert db.get(CollectorJob, identity).result_summary["inventory_applied"] == 1
+        assert db.query(OfferProbeRequest).one().status == "done"
+        stats = inventory_status(db)
+        assert stats["applied"] == 1 and stats["pending_shops"] == 0 and stats["lag_seconds"] >= 3
+        offer.approved = False
+        db.commit()
+    assert send({**row, "count": 0, "observed_at": now.isoformat()}).json()["applied"] == 0
+    with factory() as db:
+        job = db.get(CollectorJob, identity)
+        job.active_lane, job.kind = "catalog", "scan"
+        db.commit()
+    assert send(row).status_code == 409
+
+
+def test_inventory_dashboard_keeps_last_full_publication_after_many_retries(runtime):
+    from app.routers.admin import inventory_status
+    _, factory, _, _ = runtime
+    published = datetime.now(timezone.utc) - timedelta(days=1)
+    with factory() as db:
+        db.add(CollectorJob(id=str(uuid4()), kind="inventory", status="published", release="test",
+                            created_at=published, updated_at=published,
+                            result_summary={"inventory_received_at": published.isoformat()}))
+        for _ in range(13):
+            db.add(CollectorJob(id=str(uuid4()), kind="hot_ldxp", status="failed", release="test"))
+        db.commit()
+        summary = inventory_status(db)
+        assert summary["last_published_at"].replace(tzinfo=timezone.utc) == published
+        assert summary["last_received_at"] == published.isoformat()
+        assert summary["state"] == "failed"
+
+
 def test_lane_filter_keeps_ldxp_and_catalog_workers_apart(runtime):
     client, factory, identity, _ = runtime
     ldxp = str(uuid4())

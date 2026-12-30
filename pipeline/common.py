@@ -503,13 +503,25 @@ def upsert_offer(
     shop.source_score = int(record.get("source_score") or shop.source_score or 0)
     shop.status = str(record.get("shop_status") or "success")
     shop.consecutive_failures = int(record.get("consecutive_failures") or 0)
-    shop.last_seen_at = observed_at
-    shop.last_success_at = parse_dt(record.get("last_success_at")) if record.get("last_success_at") else observed_at
+    success_at = parse_dt(record.get("last_success_at")) if record.get("last_success_at") else observed_at
+    if incoming_platform != "ldxp" or not shop.last_seen_at or parse_dt(shop.last_seen_at) < observed_at:
+        shop.last_seen_at = observed_at
+    if incoming_platform != "ldxp" or not shop.last_success_at or parse_dt(shop.last_success_at) < success_at:
+        shop.last_success_at = success_at
 
     if batch is not None:
         raw, offer = batch.products.get((shop.id, key), (None, None))
     else:
         raw = db.scalar(select(RawProduct).where(RawProduct.shop_id == shop.id, RawProduct.source_product_key == key))
+        offer = db.scalar(select(Offer).where(Offer.raw_product_id == raw.id)) if raw is not None else None
+    # Checkpoints may already have delivered a later observation before
+    # staging began. Carry the row forward without replaying stale metadata.
+    if incoming_platform == "ldxp" and offer is not None and parse_dt(offer.observed_at) > observed_at:
+        if snapshot_id is not None:
+            offer.snapshot_id = snapshot_id
+        if collected_offer_ids is not None:
+            collected_offer_ids.add(offer.id)
+        return False, False
     created = raw is None
     if raw is None:
         raw = RawProduct(shop_id=shop.id, source_product_key=key, original_name=str(record.get("product_name") or ""), first_seen_at=observed_at)
@@ -635,8 +647,6 @@ def upsert_offer(
     except Exception:
         logging.getLogger(__name__).warning("classification_arbiter hook failed during upsert_offer; holding offer for review", exc_info=True)
         result.confidence = min(result.confidence, 65)
-    if batch is None:
-        offer = db.scalar(select(Offer).where(Offer.raw_product_id == raw.id))
     count_raw = record.get("stock_count")
     try: count = int(float(count_raw)) if count_raw not in (None, "") else None
     except (TypeError, ValueError): count = None

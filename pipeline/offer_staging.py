@@ -87,16 +87,14 @@ class OfferStaging:
                 for column in self.offer_columns
                 if column not in {"id", "raw_product_id", "shop_id", "created_at", "click_count"}
             )
-            # Allow concurrent live-probe updates that only advance observation columns
-            # (price/currency/stock_count/stock_status/observed_at) with a newer observed_at,
-            # while still aborting with StagedCatalogConflict if any moderation, classification,
-            # or non-observation field changed concurrently.
+            # Most rows merge in one statement. Only recheck the rows which
+            # changed outside the observation columns while staging.
             non_obs_strip = (
                 " - 'click_count' - 'updated_at'"
                 " - 'price' - 'currency' - 'stock_count' - 'stock_status' - 'observed_at'"
             )
-            result = db.execute(text(
-                f"UPDATE {self.offers} live SET {assignments} "
+            conflicts = db.scalars(text(
+                f"WITH merged AS (UPDATE {self.offers} live SET {assignments} "
                 "FROM pg_temp.offers staged "
                 "JOIN pg_temp._catalog_offer_baseline baseline ON baseline.id=staged.id "
                 "JOIN pg_temp._catalog_offer_delta delta ON delta.id=staged.id "
@@ -105,17 +103,52 @@ class OfferStaging:
                 "(to_jsonb(live) - 'click_count' - 'updated_at') = baseline.catalog "
                 f"OR ((to_jsonb(live){non_obs_strip}) = (baseline.catalog{non_obs_strip}) "
                 "AND live.observed_at > (baseline.catalog->>'observed_at')::timestamptz)"
-                ")"
-            ))
-            if result.rowcount != expected:
-                raise StagedCatalogConflict(
-                    "offer catalog changed during local preparation; retry publication"
-                )
+                ") RETURNING live.id) "
+                "SELECT d.id FROM pg_temp._catalog_offer_delta d LEFT JOIN merged ON merged.id=d.id "
+                "WHERE NOT d.snapshot_only AND merged.id IS NULL"
+            )).all()
+            if conflicts:
+                self._preserve_catalog_edits(db, conflicts)
         history_columns = ", ".join(quote(column) for column in self.history_columns)
         db.execute(text(
             f"INSERT INTO {self.history} ({history_columns}) "
             f"SELECT {history_columns} FROM pg_temp.offer_history"
         ))
+
+
+    def _preserve_catalog_edits(self, db: Session, conflicts: list[int]) -> None:
+        """Rebase observations onto reviewed offers. Never reinstate a removed identity."""
+        review_fields = [
+            "product_id", "tags", "risk_flags", "classification_confidence", "delivery_type",
+            "is_comparable", "service_period", "warranty", "use_scenarios", "item_fingerprint",
+            "active", "approved", "hidden_reason", "click_count", "updated_at",
+        ]
+        observations = ["observed_at", "price", "currency", "stock_count", "stock_status"]
+        update_observation = ", ".join(
+            f"{field} = CASE WHEN staged.observed_at > live.observed_at THEN staged.{field} ELSE live.{field} END"
+            for field in observations
+        )
+        merged = set(db.scalars(text(f"""
+            UPDATE {self.offers} AS live
+               SET snapshot_id = staged.snapshot_id, updated_at = GREATEST(live.updated_at, staged.updated_at),
+                   {update_observation}
+              FROM pg_temp.offers AS staged
+              JOIN pg_temp._catalog_offer_baseline AS baseline ON baseline.id = staged.id
+              JOIN pg_temp._catalog_offer_delta AS delta ON delta.id = staged.id
+             WHERE live.id = staged.id AND live.id = ANY(:ids)
+               AND staged.snapshot_id IS NOT NULL AND staged.snapshot_id IS DISTINCT FROM delta.old_snapshot_id
+               AND live.raw_product_id = staged.raw_product_id AND live.shop_id = staged.shop_id
+               AND live.source_url = staged.source_url
+               AND staged.active AND COALESCE(staged.hidden_reason, '') = ''
+               AND (to_jsonb(live) - CAST(:fields AS text[])) =
+                   (baseline.catalog - CAST(:fields AS text[]))
+             RETURNING live.id
+        """), {"ids": conflicts, "fields": review_fields + observations}))
+        unmatched = sorted(set(conflicts) - merged)
+        if unmatched:
+            raise StagedCatalogConflict(
+                f"offer identity or snapshot changed during preparation, ids={unmatched[:8]}; retry publication"
+            )
 
 
 def prepare_offer_staging(db: Session) -> OfferStaging | None:

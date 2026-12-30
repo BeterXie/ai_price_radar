@@ -1,10 +1,8 @@
 """One definition of public stock availability.
 
-An offer reported ``in_stock`` only counts as available while its observation
-is younger than ``STOCK_CONFIRM_HOURS``. Older ``in_stock`` observations are
-"库存待确认" (``unconfirmed``): they rank after confirmed stock by default but
-participate in explicit price sorts. They never count toward stock totals
-or lowest prices.
+Both positive and negative observations expire to 库存待确认. Keep the
+original observation for audit and ordering. A last-known zero never gains
+visibility in price sorts just because it aged out.
 
 This module has no database or settings imports so the publisher pipeline can
 reuse it; callers pass the cutoff they computed from their own configuration.
@@ -23,6 +21,7 @@ DEFAULT_STOCK_CONFIRM_HOURS = 3.0
 MAX_STOCK_CONFIRM_HOURS = 24 * 30
 
 IN_STOCK = "in_stock"
+OUT_OF_STOCK = "out_of_stock"
 UNCONFIRMED = "unconfirmed"
 
 
@@ -47,12 +46,12 @@ def stock_confirm_cutoff(hours: float, reference: datetime | None = None) -> dat
 
 
 def stock_state(stock_status: str | None, observed_at: datetime | None, cutoff: datetime) -> str:
-    """Return ``in_stock``, ``unconfirmed`` or the original non-stock status."""
-    if stock_status != IN_STOCK:
+    """Only explicit inventory observations expire. Delistings stay delisted."""
+    if stock_status not in (IN_STOCK, OUT_OF_STOCK):
         return stock_status or "unknown"
     if observed_at is None or as_utc(observed_at) < cutoff:
         return UNCONFIRMED
-    return IN_STOCK
+    return stock_status
 
 
 def is_stock_available(stock_status: str | None, observed_at: datetime | None, cutoff: datetime) -> bool:

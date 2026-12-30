@@ -43,6 +43,10 @@ def main():
                    '-v', str(data) + ':/data/collector-results',
                    '-v', str(root / 'apps/web/public/data') + ':/workspace/apps/web/public/data',
                    '-w', '/workspace/pipeline']
+        if args.action == 'publish':
+            # A timed-out docker client can leave its container running. Docker
+            # enforces the single publisher even after the host lock is lost.
+            command += ['--name', 'ai-price-radar-collector-publisher']
         command += ['ai-price-radar-importer', 'python', 'collector_jobs.py']
         if args.action in ('publish', 'status'):
             command += [args.action]

@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 
 import publish_catalog
 from app.database import Base as ApiBase
-from app.models import NotificationOutbox, Report, SourceIntake
+from app.models import NotificationOutbox, Report, SourceIntake, User
 from common import Base, CatalogSnapshot, Offer, utcnow
 from connectors import CONNECTORS
 from publish_catalog import (
@@ -53,7 +53,7 @@ def retry_db(request, monkeypatch, tmp_path):
     try:
         Base.metadata.create_all(engine)
         ApiBase.metadata.create_all(engine, tables=[
-            Report.__table__, SourceIntake.__table__, NotificationOutbox.__table__,
+            User.__table__, Report.__table__, SourceIntake.__table__, NotificationOutbox.__table__,
         ])
         with Session(engine) as db:
             yield db
@@ -272,6 +272,7 @@ def test_retry_result_does_not_overwrite_manual_decision_or_send_onboarded_mail(
     def loader(_source):
         # Reproduce a decision made after scheduling and before result persistence.
         db.execute(text("UPDATE source_intakes SET status=:status WHERE id=:id"), {"status": decision, "id": intake.id})
+        db.commit()
         yield goods(clock[0], "PRO5", "G pro5x 官方充值")
 
     monkeypatch.setitem(CONNECTORS, "16688", loader)

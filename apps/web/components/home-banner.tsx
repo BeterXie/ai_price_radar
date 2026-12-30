@@ -8,6 +8,11 @@ import type { HomeBannerList, HomeBannerMotion, HomeBannerPublic } from "@/lib/t
 
 type Preview = "static" | "playback";
 
+function isArticleSlide(item: HomeBannerPublic) {
+  return !item.image_only && !item.video_url && item.content_type !== "sponsor"
+    && (item.content_type === "news" || item.link_url.startsWith("/skills/"));
+}
+
 export function HomeBanner({ data, preview, mobilePreview = false }: { data: HomeBannerList; preview?: Preview; mobilePreview?: boolean }) {
   if (!data.enabled || !data.items.length) return null;
   const motion = data.motion ?? DEFAULT_BANNER_MOTION;
@@ -92,6 +97,7 @@ function BannerCarousel({ items, autoplay, motion, preview, mobilePreview }: {
   return (
     <section ref={rootRef} className="home-banner" aria-label="首页精选" aria-roledescription="轮播" data-theme={current.theme}
       data-has-media={hasMedia} data-media={current.image_only || Boolean(current.video_url)} data-intro={intro}
+      data-article={isArticleSlide(current)}
       data-height={motion.shrink_enabled ? motion.settled_height : "full"}
       style={{ "--banner-fade": `${motion.transition_ms}ms`, "--banner-shrink-time": `${motion.shrink_duration_ms}ms` } as CSSProperties}
       onMouseEnter={() => setHovered(!preview)} onMouseLeave={() => setHovered(false)}
@@ -116,6 +122,7 @@ function BannerCarousel({ items, autoplay, motion, preview, mobilePreview }: {
       <div className="home-banner-stage" aria-live="off">
         {items.map((item, position) => (
           <article className="home-banner-slide" key={item.id} data-active={position === index} data-theme={item.theme}
+            data-article={isArticleSlide(item)}
             data-media={item.image_only || Boolean(item.video_url)} data-video={!item.image_only && Boolean(item.video_url)}
             id={`${instanceId}-${item.id}`} role="group" aria-roledescription="幻灯片" aria-label={`${position + 1} / ${items.length}`}
             aria-hidden={position !== index} inert={position !== index}>
@@ -148,17 +155,24 @@ function BannerContent({ item, priority, preview, mobilePreview, active, reduced
   const imageRef = useRef<HTMLImageElement>(null);
   const [failedLogo, setFailedLogo] = useState("");
   const [videoPlaying, setVideoPlaying] = useState(false);
-  const imageKey = `${item.image_url}|${item.mobile_image_url}`;
-  const hasImage = Boolean(item.image_url || item.mobile_image_url) && failedImage !== imageKey;
+  const [failedMobileImage, setFailedMobileImage] = useState("");
+  const mobileImage = failedMobileImage === item.mobile_image_url ? "" : item.mobile_image_url;
+  const imageKey = `${item.image_url}|${mobileImage}`;
+  const hasImage = Boolean(item.image_url || mobileImage) && failedImage !== imageKey;
   const imageReady = hasImage && loadedImage === imageKey;
+  const failImage = () => {
+    if (mobileImage && item.image_url && mobileImage !== item.image_url) setFailedMobileImage(mobileImage);
+    else setFailedImage(imageKey);
+  };
   useEffect(() => {
     // Cached images may finish before hydration attaches the load handler.
     const image = imageRef.current;
     if (image?.complete) {
       if (image.naturalWidth > 0) setLoadedImage(imageKey);
+      else if (mobileImage && item.image_url && mobileImage !== item.image_url) setFailedMobileImage(mobileImage);
       else setFailedImage(imageKey);
     }
-  }, [imageKey]);
+  }, [imageKey, item.image_url, mobileImage]);
   const showVideo = Boolean(item.video_url) && !item.image_only;
   const kind = BANNER_KINDS[item.content_type];
   // Resolve absolute same-origin links after hydration too; linked articles use paths.
@@ -185,14 +199,14 @@ function BannerContent({ item, priority, preview, mobilePreview, active, reduced
         {item.description && <p className="home-banner-description">{item.description}</p>}
         <span className="home-banner-cta">{item.cta_text}<ArrowUpRight size={18} aria-hidden="true" /></span>
       </div>}
-      <div className="home-banner-media" data-mobile={item.image_only || Boolean(item.mobile_image_url || item.video_url)} data-video={showVideo} aria-busy={hasImage && !imageReady}>
-        {hasImage ? <picture className="home-banner-picture">
-          {item.mobile_image_url && <source media={mobilePreview ? "(min-width: 0px)" : "(max-width: 600px)"} srcSet={item.mobile_image_url} />}
+      <div className="home-banner-media" data-mobile={isArticleSlide(item) || item.image_only || Boolean(mobileImage || item.video_url)} data-video={showVideo} aria-busy={hasImage && !imageReady}>
+        {hasImage ? <picture key={imageKey} className="home-banner-picture">
+          {mobileImage && <source media={mobilePreview ? "(min-width: 0px)" : "(max-width: 600px)"} srcSet={mobileImage} />}
           {/* Admin image hosts vary; the API validates public HTTPS URLs. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img ref={imageRef} src={item.image_url || item.mobile_image_url} alt={item.image_alt} width={600} height={400}
+          <img ref={imageRef} src={item.image_url || mobileImage} alt={item.image_alt} width={600} height={400}
             loading="eager" fetchPriority={priority ? "high" : "low"} decoding="async"
-            onLoad={() => setLoadedImage(imageKey)} onError={() => setFailedImage(imageKey)} />
+            onLoad={() => setLoadedImage(imageKey)} onError={failImage} />
         </picture> : <div className="home-banner-art" aria-hidden="true">
           <span className="home-banner-orbit" /><span className="home-banner-spark"><Sparkle size={27} weight="fill" /></span>
           <div className="home-banner-art-card"><span>PRICE MEMORY <ArrowUpRight size={14} /></span><strong>{kind.art}</strong><i /><i /><i /></div>
