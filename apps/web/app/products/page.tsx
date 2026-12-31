@@ -3,7 +3,7 @@ import { SITE_URL } from "@/lib/site";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { permanentRedirect } from "next/navigation";
 import { ProductCatalogPage } from "@/components/product-catalog-page";
-import { getProduct } from "@/lib/api";
+import { getProductForPage } from "@/lib/api";
 import { getProductSeoContent } from "@/lib/product-seo";
 import { BRAND_TABS, type BrandName, brandCatalogPath, canonicalProductSlug, STANDALONE_PRODUCTS } from "@/lib/catalog";
 
@@ -20,7 +20,14 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   const standalone = STANDALONE_PRODUCTS.find((item) => item.label === (lastValue(params.brand) || lastValue(params.platform)));
   const slug = lastValue(params.product) || standalone?.slug || "";
   if (slug) {
-    const product = await getProduct(slug, "comparable=true");
+    const product = await getProductForPage(slug, "comparable=true");
+    if (product === "busy") {
+      return {
+        title: "商品报价",
+        alternates: { canonical: `${SITE_URL}/products/${encodeURIComponent(canonicalProductSlug(slug))}` },
+        robots: { index: false, follow: true },
+      };
+    }
     if (!product) return { title: "产品不存在", robots: { index: false, follow: true } };
     const seo = getProductSeoContent(product.slug, product.display_name, product.description);
     const canonical = `${SITE_URL}/products/${encodeURIComponent(product.slug)}`;

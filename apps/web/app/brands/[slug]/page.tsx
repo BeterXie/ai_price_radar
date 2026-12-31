@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProductCatalogPage } from "@/components/product-catalog-page";
-import { getProducts } from "@/lib/api";
+import { getProducts, isCatalogBusy } from "@/lib/api";
 import { brandCatalogPath, brandFromSlug } from "@/lib/catalog";
 import { getBrandSeoContent } from "@/lib/brand-seo";
 import { SITE_URL } from "@/lib/site";
@@ -21,7 +21,15 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const hasParams = Object.keys(filters).length > 0;
   // Filtered pages are always noindex. For a canonical URL the first
   // matching product is enough to determine whether the brand has offers.
-  const index = !hasParams && (await getProducts(new URLSearchParams({ brand, limit: "1" }).toString())).offer_count > 0;
+  let index = false;
+  if (!hasParams) {
+    try {
+      index = (await getProducts(new URLSearchParams({ brand, limit: "1" }).toString())).offer_count > 0;
+    } catch (error) {
+      if (!isCatalogBusy(error)) throw error;
+      return { title, description, alternates: { canonical } };
+    }
+  }
   return {
     title, description,
     alternates: { canonical },

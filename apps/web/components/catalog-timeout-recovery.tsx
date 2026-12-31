@@ -39,6 +39,17 @@ export function scheduleCatalogRecovery(refresh: () => void) {
   return cancel;
 }
 
+export function CatalogRetryButton() {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  return (
+    <button type="button" className="button-primary" disabled={pending}
+      onClick={() => startTransition(() => router.refresh())}>
+      {pending ? "正在读取报价…" : "重新读取报价"}
+    </button>
+  );
+}
+
 export function CatalogTimeoutRecovery() {
   const router = useRouter();
   const attempted = useRef(false);

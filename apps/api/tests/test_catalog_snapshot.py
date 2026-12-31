@@ -3,10 +3,12 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -105,6 +107,28 @@ def assert_same_history(db):
 
 def test_batch_history_preserves_counts_visibility_and_source_medians(snapshots):
     assert_same_history(snapshots[0])
+
+
+def test_catalog_canceled_read_is_retryable_but_other_database_errors_propagate(snapshots, monkeypatch):
+    from app.routers import public
+
+    populate_history(snapshots[0])
+    client = TestClient(app)
+    cause = RuntimeError("private query detail")
+    cause.sqlstate = "57014"
+
+    def fail(*args, **kwargs):
+        raise OperationalError("SELECT private", {}, cause)
+
+    monkeypatch.setattr(public, "get_catalog_group_page", fail)
+    response = client.get("/api/v1/catalog/groups?q=test")
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "6"
+    assert response.headers["cache-control"] == "no-store"
+    assert "private" not in response.text and "items" not in response.json()
+    cause.sqlstate = "08006"
+    with pytest.raises(OperationalError):
+        client.get("/api/v1/catalog/groups?q=test")
 
 
 def test_postgres_batch_history_matches_existing_utc_statistics(pg_trend_engine):
@@ -261,6 +285,40 @@ def test_worker_detects_new_publication_and_committed_visibility_edit(snapshots,
     assert len(cycles) == 3
     assert cycles[1].snapshot_id > cycles[0].snapshot_id
     assert product.slug in cycles[1].products and product.slug not in cycles[2].products
+
+
+def test_history_backoff_survives_pointer_polls_and_edits_while_shop_signals_refresh(snapshots, monkeypatch):
+    db, factory, _ = snapshots
+    populate_history(db)
+    clock = [0]
+    histories, shops = [], []
+    publish_shop = service.publish_shop_signals_snapshot
+
+    def unavailable(*_args, **_kwargs):
+        histories.append(clock[0])
+        raise OSError("history unavailable")
+
+    def publish(*args, **kwargs):
+        shops.append(clock[0])
+        return publish_shop(*args, **kwargs)
+
+    async def next_cycle(_seconds):
+        clock[0] += 10
+        if clock[0] == 20:
+            service.request_catalog_snapshot()
+        if clock[0] > 60:
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(service, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(service, "POLL_SECONDS", 0)
+    monkeypatch.setattr(service, "RETRY_SECONDS", 60)
+    monkeypatch.setattr(service, "publish_history_snapshot", unavailable)
+    monkeypatch.setattr(service, "publish_shop_signals_snapshot", publish)
+    monkeypatch.setattr(service.asyncio, "sleep", next_cycle)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(service.catalog_snapshot_loop(factory))
+    assert histories == [0, 60]
+    assert shops == [0, 20]
 
 
 def test_shop_statistics_snapshot_matches_existing_metrics_and_never_aggregates_on_read(snapshots):

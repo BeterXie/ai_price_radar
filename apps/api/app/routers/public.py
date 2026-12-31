@@ -6,10 +6,11 @@ import hmac
 import html
 import ipaddress
 import json
+import logging
 import math
 import re
 import urllib.parse
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -36,7 +37,7 @@ from ..models import (
     UserActionLog,
 )
 from ..security import get_current_user, get_token_from_request, require_current_user
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from ..schemas import (
     AlipayPacketContent,
@@ -174,9 +175,21 @@ _click_router = APIRouter(tags=["public"], route_class=_ClickRoute)
 settings = get_settings()
 
 
-def _catalog_db(db: Session = Depends(get_db)) -> Session:
-    begin_catalog_read(db)
-    return db
+def _catalog_db(db: Session = Depends(get_db)) -> Iterator[Session]:
+    try:
+        begin_catalog_read(db)
+        yield db
+    except OperationalError as exc:
+        # A canceled read has no valid result. Let get_db roll back the
+        # transaction and keep the same backoff as the public queue guard.
+        if getattr(exc.orig, "sqlstate", None) != "57014":
+            raise
+        logging.getLogger(__name__).warning("Catalog read canceled by PostgreSQL (57014)")
+        raise HTTPException(
+            status_code=503,
+            detail="报价查询繁忙，请稍后重试。",
+            headers={"Cache-Control": "no-store", "Retry-After": "6"},
+        ) from None
 
 
 def _snapshot_or_404(db: Session, snapshot_id: int | None):

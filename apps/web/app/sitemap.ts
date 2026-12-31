@@ -95,7 +95,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   const [catalog, meta, skillsData, weeklyReports] = await Promise.all([
-    apiFetch<SitemapCatalog>("/api/v1/catalog/sitemap"),
+    // Leave room for the catalog queue's Retry-After and one bounded retry.
+    apiFetch<SitemapCatalog>("/api/v1/catalog/sitemap", 1, undefined, 16000),
     getMeta(),
     IS_PRIMARY_SITE ? getAllSkills() : Promise.resolve({ items: [] } as unknown as CommunitySkillPage),
     getWeeklyReports().catch(() => []),
