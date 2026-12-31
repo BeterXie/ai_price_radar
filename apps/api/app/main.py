@@ -21,7 +21,7 @@ from .routers import admin, auth, collectors, discovery, feature_notice, home_ba
 from .seed import seed
 
 settings = get_settings()
-VERSION = "3.9.195"
+VERSION = "3.9.196"
 PRIVACY_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
@@ -287,11 +287,11 @@ class _PublicConcurrencyGuardMiddleware:
                                     key: tuple = (route, query)
                                     sort = params.get("sort", "")
                                     search_pages = groups and params.get("q") and sort in ("", "default", "relevance")
-                                    stock_pages = (
-                                        bulk_groups and params.get("in_stock") == "true"
+                                    bulk_pages = (
+                                        bulk_groups and (params.get("in_stock") == "true" or params.get("product"))
                                         and sort in ("", "default") and not (params.get("q") or params.get("exclude"))
                                     )
-                                    if (search_pages or stock_pages) and not params.get("updated_within_hours"):
+                                    if (search_pages or bulk_pages) and not params.get("updated_within_hours"):
                                         # Pages share a ranking. Serialize cold fills before
                                         # taking the aggregate or DB budgets.
                                         key = (route, tuple(sorted((k, v) for k, v in params.items() if k != "offset")))

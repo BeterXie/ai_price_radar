@@ -3,7 +3,7 @@ import { SITE_URL } from "@/lib/site";
 import { permanentRedirect } from "next/navigation";
 import { canonicalProductSlug } from "@/lib/catalog";
 import { ProductCatalogPage } from "@/components/product-catalog-page";
-import { getProduct } from "@/lib/api";
+import { getProductForPage } from "@/lib/api";
 import { getProductSeoContent } from "@/lib/product-seo";
 import { ensureMetaDescription, formatSeoTitle, formatSeoTitleString } from "@/lib/seo-text";
 
@@ -13,11 +13,18 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: SearchParams }): Promise<Metadata> {
   const [{ slug }, rawParams] = await Promise.all([params, searchParams]);
-  const product = await getProduct(slug, "comparable=true");
+  const hasParams = Object.keys(rawParams).length > 0;
+  const product = await getProductForPage(slug, "comparable=true");
+  if (product === "busy") {
+    return {
+      title: "商品报价",
+      alternates: { canonical: `${SITE_URL}/products/${encodeURIComponent(canonicalProductSlug(slug))}` },
+      robots: hasParams ? { index: false, follow: false } : undefined,
+    };
+  }
   if (!product) return { title: "产品不存在", robots: { index: false, follow: true } };
   const seo = getProductSeoContent(product.slug, product.display_name, product.description);
   const canonical = `${SITE_URL}/products/${encodeURIComponent(product.slug)}`;
-  const hasParams = Object.keys(rawParams).length > 0;
   const indexable = product.offer_count > 0 && !hasParams;
   const rawTitle = `${product.display_name} 比价｜价格、库存与店铺`;
   const comparableSummary = product.offer_count > 0

@@ -161,7 +161,7 @@ function buildGuideEntries(): MetadataRoute.Sitemap {
 export async function buildGoogleSitemapEntries(): Promise<MetadataRoute.Sitemap> {
   const [articlePages, catalog, meta, skills] = await Promise.all([
     getAllPublishedArticles(),
-    apiFetch<SitemapCatalog>("/api/v1/catalog/sitemap"),
+    apiFetch<SitemapCatalog>("/api/v1/catalog/sitemap", 1, undefined, 16000),
     getMeta(),
     IS_PRIMARY_SITE ? getAllSkills() : Promise.resolve([] as MinimalSkillEntry[]),
   ]);

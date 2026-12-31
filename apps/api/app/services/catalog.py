@@ -287,7 +287,7 @@ class _GroupRankingCache(_BoundedTTLCache):
 _meta_cache = _BoundedTTLCache(maxsize=32)
 _product_card_pages = _BoundedTTLCache(maxsize=128)
 _catalog_groups_cache = _BoundedTTLCache(maxsize=256)
-# Search and stock pages share compact rankings, never merchant descriptions.
+# Search and bulk pages share compact rankings, never merchant descriptions.
 _group_rankings = _GroupRankingCache(maxsize=32)
 _market_prices = _BoundedTTLCache(maxsize=2)
 _product_detail_cache = _BoundedTTLCache(maxsize=256)
@@ -1724,14 +1724,14 @@ def get_catalog_group_page(
     ttl_seconds = float(get_settings().public_read_cache_ttl_seconds)
     effective_search = q or filters.search
     share_search = bool(effective_search) and filters.sort in ("", "default", "relevance")
-    share_stock = (
-        filters.in_stock and filters.sort in ("", "default") and limit == 100
+    share_bulk = (
+        (filters.in_stock or product_slug) and filters.sort in ("", "default") and limit == 100
         and not (effective_search or filters.exclude)
     )
     ranking_key = None
     if (
         ttl_seconds > 0 and snapshot is not None and _pinned_read(db)
-        and (share_search or share_stock)
+        and (share_search or share_bulk)
         and filters.updated_within_hours is None and offset + limit <= _RANKING_ROWS
     ):
         ranking_key = (

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CatalogScrollNav } from "@/components/catalog-scroll-nav";
-import { CatalogTimeoutRecovery } from "@/components/catalog-timeout-recovery";
+import { CatalogRetryButton, CatalogTimeoutRecovery } from "@/components/catalog-timeout-recovery";
 import { BrandCatalogFrame } from "@/components/brand-catalog";
 import { IS_PRIMARY_SITE } from "@/lib/brands";
 import { notFound } from "next/navigation";
@@ -14,7 +14,7 @@ import { PlatformIcon } from "@/components/platform-icon";
 import { filterValues, offerQuery, ProductWorkspace, single, type RawSearchParams } from "@/components/product-workspace";
 import { ReportForm } from "@/components/report-form";
 import { RelayCatalogPage } from "@/components/relay-catalog-page";
-import { getCatalogGroups, getMeta, getProduct, getRelayStations } from "@/lib/api";
+import { getCatalogGroups, getMeta, getProduct, getProductForPage, getRelayStations } from "@/lib/api";
 import { getContextualAds, getKmdianSponsor } from "@/lib/contextual-ads";
 import { exactTime, relativeTime } from "@/lib/format";
 import { normalizeSearchQuery } from "@/lib/search";
@@ -52,10 +52,21 @@ export async function ProductCatalogPage({ rawParams, productSlug = "", catalogB
   let detailQuery = offerQuery(rawParams);
   const searchQuery = normalizeSearchQuery(single(rawParams, "q"));
   const [initialProduct, metaResult] = await Promise.all([
-    productSlug ? getProduct(productSlug, detailQuery.toString()) : Promise.resolve(null),
+    productSlug ? getProductForPage(productSlug, detailQuery.toString()) : Promise.resolve(null),
     getMeta().catch(() => null),
   ]);
   const meta = metaResult || EMPTY_META;
+  if (initialProduct === "busy") {
+    return (
+      <main id="main-content" className="catalog-page shell">
+        <section className="catalog-empty" role="alert">
+          <h1>报价暂时无法加载</h1>
+          <CatalogRetryButton />
+          <Link href="/products" prefetch={false}>返回报价目录</Link>
+        </section>
+      </main>
+    );
+  }
   if (productSlug && !initialProduct) notFound();
   let product = initialProduct;
   // Widen a product's default scope only when it has related offers and the

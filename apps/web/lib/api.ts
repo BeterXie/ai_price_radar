@@ -137,6 +137,22 @@ export const getProduct = cache(async function getProduct(slug: string, query = 
   }
 });
 
+export function isCatalogBusy(error: unknown): boolean {
+  return (error instanceof ApiError && [502, 503, 504].includes(error.status))
+    || (error instanceof Error && error.name === "TimeoutError");
+}
+
+// Metadata and page content read the same product. Only a real 404
+// means the product does not exist. A busy reader has no stock verdict.
+export async function getProductForPage(slug: string, query: string): Promise<ProductDetail | null | "busy"> {
+  try {
+    return await getProduct(slug, query);
+  } catch (error) {
+    if (isCatalogBusy(error)) return "busy";
+    throw error;
+  }
+}
+
 export const getOffer = cache(async function getOffer(id: string): Promise<OfferDetail | null> {
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return null;
   try {

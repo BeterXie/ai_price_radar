@@ -10,6 +10,9 @@ import { scheduleCatalogRecovery } from "../components/catalog-timeout-recovery.
 import { BRAND_TABS, PRODUCT_TABS, ALL_PRODUCTS } from "../lib/catalog.ts";
 import { buildSearchHref } from "../lib/search.ts";
 import RelaysPage from "../app/relays/page.tsx";
+import { generateMetadata as productMetadata } from "../app/products/[slug]/page.tsx";
+import { generateMetadata as filteredMetadata } from "../app/products/page.tsx";
+import { generateMetadata as brandMetadata } from "../app/brands/[slug]/page.tsx";
 
 test("offer scope defaults to directly comparable offers", () => {
   const query = offerQuery({});
@@ -416,6 +419,47 @@ test("catalog recovery waits for visibility, refreshes once and cancels on navig
       else globalThis[k] = v;
     }
   }
+});
+
+test("a busy quote reader keeps the product route distinct from a missing product", async (context) => {
+  let status = 503;
+  const calls = [];
+  context.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url).includes("/meta")) return Response.json(mockCatalogMetadata());
+    calls.push(new URL(url));
+    if (status === 0) throw new DOMException("busy", "TimeoutError");
+    return new Response(null, { status, headers: { "Retry-After": "6" } });
+  });
+  const productSlug = "claude-pro";
+  const rawParams = { q: "Max", source_platform: "ldxp", in_stock: "true" };
+  const params = Promise.resolve({ slug: productSlug });
+  const searchParams = Promise.resolve({ product: productSlug });
+  const filtered = await productMetadata({ params, searchParams });
+  assert.equal(filtered.title, "商品报价");
+  assert.deepEqual(filtered.robots, { index: false, follow: false });
+  assert.equal(new URL(filtered.alternates.canonical).pathname, "/products/claude-pro");
+  const redirect = await filteredMetadata({ searchParams });
+  assert.deepEqual(redirect.robots, { index: false, follow: true });
+  assert.equal(redirect.alternates.canonical, filtered.alternates.canonical);
+  const alias = await productMetadata({ params: Promise.resolve({ slug: "chatgpt-pro-5x" }), searchParams: Promise.resolve({}) });
+  assert.equal(new URL(alias.alternates.canonical).pathname, "/products/chatgpt-pro-100");
+  assert.notEqual(alias.robots?.index, false);
+  const brand = await brandMetadata({ params: Promise.resolve({ slug: "claude" }), searchParams: Promise.resolve({}) });
+  assert.ok(brand.alternates?.canonical);
+  for (status of [503, 502, 504, 0]) {
+    calls.length = 0;
+    const nodes = catalogDescendants(await ProductCatalogPage({ productSlug, rawParams }));
+    assert.ok(nodes.some((node) => node.type?.name === "CatalogRetryButton"));
+    assert.ok(nodes.some((node) => node.props?.role === "alert"));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].pathname, "/api/v1/products/claude-pro");
+    for (const [key, value] of Object.entries(rawParams)) assert.equal(calls[0].searchParams.get(key), value);
+  }
+  status = 404;
+  assert.equal((await productMetadata({ params, searchParams })).title, "产品不存在");
+  await assert.rejects(ProductCatalogPage({ productSlug, rawParams }), /404/);
+  status = 500;
+  await assert.rejects(ProductCatalogPage({ productSlug, rawParams }), /API 500/);
 });
 
 test("only a timed-out catalog can recover without user input; empty filters stay empty", async (context) => {

@@ -332,18 +332,19 @@ async def catalog_snapshot_loop(session_factory) -> None:
     from .search_popularity import REFRESH_SECONDS
 
     next_history = next_popularity = next_pointer = next_shops = 0.0
-    published_id = None
+    history_retry_at = 0.0
+    seen_id = None
     try:
         previous = _read_snapshot("history.json") if get_settings().catalog_snapshot_dir else None
         if previous is not None:
-            published_id = previous.snapshot_id
+            seen_id = previous.snapshot_id
             age = (datetime.now(timezone.utc) - previous.generated_at).total_seconds()
             next_history = time.monotonic() + max(0, HISTORY_SECONDS - age)
     except SnapshotPending:
         pass
     try:
         previous_shops = _read_snapshot("shop-signals.json") if get_settings().catalog_snapshot_dir else None
-        if previous_shops is not None and previous_shops.snapshot_id == published_id:
+        if previous_shops is not None and previous_shops.snapshot_id == seen_id:
             age = (datetime.now(timezone.utc) - previous_shops.generated_at).total_seconds()
             next_shops = time.monotonic() + max(0, HISTORY_SECONDS - age)
     except SnapshotPending:
@@ -357,23 +358,31 @@ async def catalog_snapshot_loop(session_factory) -> None:
                 with session_factory() as db:
                     return latest_snapshot_id(db)
             try:
-                if await asyncio.to_thread(pointer) != published_id:
+                current_id = await asyncio.to_thread(pointer)
+                if current_id != seen_id:
+                    # A slow or failed history build must not keep triggering
+                    # fresh shop builds for the very same catalog publication.
+                    seen_id = current_id
                     _changed.set()
             except Exception as exc:
                 logger.warning("Catalog snapshot pointer check pending (%s)", type(exc).__name__)
             next_pointer = time.monotonic() + POLL_SECONDS
         if _changed.is_set():
             _changed.clear()
-            next_history = next_shops = 0.0
+            # Keep the retry interval even if a new edit arrives during
+            # backoff. Shop visibility changes can still publish immediately.
+            next_history = history_retry_at
+            next_shops = 0.0
         if time.monotonic() >= next_history:
             try:
                 snapshot = await _publish(publish_history_snapshot, session_factory)
-                published_id = snapshot.snapshot_id
+                seen_id = snapshot.snapshot_id
+                history_retry_at = 0.0
                 next_history = time.monotonic() + HISTORY_SECONDS
-                logger.info("Catalog history snapshot published: %s products, catalog %s", len(snapshot.products), published_id)
+                logger.info("Catalog history snapshot published: %s products, catalog %s", len(snapshot.products), seen_id)
             except Exception as exc:
                 logger.warning("Catalog history snapshot retained (%s)", type(exc).__name__)
-                next_history = time.monotonic() + RETRY_SECONDS
+                next_history = history_retry_at = time.monotonic() + RETRY_SECONDS
         if time.monotonic() >= next_shops:
             try:
                 snapshot = await _publish(publish_shop_signals_snapshot, session_factory)

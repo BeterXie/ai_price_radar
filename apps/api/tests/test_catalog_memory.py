@@ -206,7 +206,8 @@ def test_stock_rankings_are_shared_across_offsets_only_within_the_same_scope(lar
             catalog.clear_public_read_caches()
 
 
-def test_interleaved_filtered_pages_keep_small_rankings_within_the_row_budget(large_catalog, monkeypatch):
+@pytest.mark.parametrize("in_stock", [True, False])
+def test_interleaved_filtered_pages_keep_small_rankings_within_the_row_budget(large_catalog, monkeypatch, in_stock):
     from app.services import catalog
 
     engine, _, _ = large_catalog
@@ -221,7 +222,7 @@ def test_interleaved_filtered_pages_keep_small_rankings_within_the_row_budget(la
 
         def page(n, offset=0):
             return get_catalog_group_page(db, product_slug="memory-product", limit=100, offset=offset,
-                                          filters=OfferFilters(in_stock=True, max_price=Decimal(100 + n)))
+                                          filters=OfferFilters(in_stock=in_stock, max_price=Decimal(100 + n)))
 
         for i in range(10):
             assert page(i)[1] == 160
@@ -232,6 +233,32 @@ def test_interleaved_filtered_pages_keep_small_rankings_within_the_row_budget(la
         assert len(ranks) == 11
         page(1, 100)
         assert len(ranks) == 12
+
+
+def test_mixed_inventory_export_matches_uncached_pages_and_expires_on_time(large_catalog, monkeypatch):
+    from app.services import catalog
+
+    engine, _, _ = large_catalog
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        db.execute(update(Offer).where(Offer.id == 1).values(observed_at=now - timedelta(hours=2)))
+        db.execute(update(Offer).where(Offer.id == 2).values(stock_status="out_of_stock"))
+        db.commit()
+        catalog.begin_catalog_read(db)
+        opts = dict(product_slug="memory-product", limit=100, filters=OfferFilters())
+        monkeypatch.setattr(catalog, "_stock_cutoff", lambda *_: now - timedelta(hours=3))
+        first = get_catalog_group_page(db, offset=0, **opts)
+        last = get_catalog_group_page(db, offset=100, **opts)
+        assert first[1:4] == last[1:4] == (160, 160, 159)
+        assert last[0][-1].representative.stock_state == "out_of_stock"
+        with monkeypatch.context() as bypass:
+            bypass.setattr(catalog.get_settings(), "public_read_cache_ttl_seconds", 0)
+            assert get_catalog_group_page(db, offset=0, **opts) == first
+            assert get_catalog_group_page(db, offset=100, **opts) == last
+        monkeypatch.setattr(catalog, "_stock_cutoff", lambda *_: now - timedelta(hours=1))
+        expired = get_catalog_group_page(db, offset=100, **opts)
+        assert expired[1:4] == (160, 160, 158)
+        assert expired[0][-2].representative.stock_state == "unconfirmed"
 
 
 def test_explicit_price_sort_matches_descriptions_without_relevance_sql(large_catalog):
