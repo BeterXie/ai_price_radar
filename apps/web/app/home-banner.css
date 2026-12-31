@@ -145,6 +145,15 @@
   }
   .home-banner-slide[data-article="true"] .home-banner-picture { position: absolute; inset: 0; }
   .home-banner-slide[data-article="true"] .home-banner-picture img { object-fit: cover; border-radius: 0; }
+  /* A shared article cover can have its own headline. Soften it under the
+     mobile copy, keeping the upper right clear for the artwork. */
+  .home-banner-slide[data-article="true"] .home-banner-picture:not(:has(source))::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: rgb(5 13 24 / .42);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    --cover-mask: linear-gradient(105deg, #000 55%, transparent 78%), linear-gradient(transparent 22%, #000 80%);
+    -webkit-mask-image: var(--cover-mask); mask-image: var(--cover-mask);
+  }
   .home-banner-slide[data-article="true"] .home-banner-art { display: none; }
   .home-banner-slide[data-article="true"] .home-banner-copy {
     position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: flex-start;
@@ -182,6 +191,9 @@
   .home-banner-slide[data-article="true"] .home-banner-copy { padding-inline: 22px; }
 }
 @media (prefers-reduced-transparency: reduce) {
+  .home-banner-slide[data-article="true"] .home-banner-picture:not(:has(source))::after {
+    background: #081323; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
   .home-banner-slide[data-article="true"] .home-banner-badge { background: #152638; color: white; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (max-width: 700px) { .home-banner-placement { padding-top: 16px; } .home-banner { border-radius: 22px; } }
